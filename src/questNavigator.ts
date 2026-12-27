@@ -1,0 +1,305 @@
+import { getDesiredCombatRange, isRanged } from './classes.ts'
+import { rideChoice } from './mounts.ts'
+import { matchesQuest, quests, type Hero, type Motion, type Foe } from './game.ts'
+import {
+  arch,
+  town,
+  nest,
+  arenaRadius,
+  distance,
+  floorAt,
+  clamp,
+  meadow,
+  ironwood,
+  type Point,
+} from './world/land.ts'
+import type { Assist } from './assist.ts'
+
+export const staging = { x: arch.x + 4, z: arch.z }
+const eastApproach = { x: 16, z: 0 }
+const road = [
+  staging,
+  { x: -15, z: 0 },
+  eastApproach,
+  { x: 22, z: 0 },
+  { x: 29, z: 0 },
+  meadow,
+  { x: 106, z: 0 },
+  ironwood,
+]
+const heading = (a: Point, b: Point) => Math.atan2(b.x - a.x, a.z - b.z)
+const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
+type Mode = 'npc' | 'boss' | 'hunt' | 'scout'
+type Hooks = {
+  mount: () => void
+  select: (id: string) => void
+  interact: (index: number) => void
+  announce: (message: string) => void
+}
+
+// The main road is a chain. Enter and leave on the nearest side of the two flat fields.
+export function route(p: Point, goal: Point) {
+  const sign = Math.sign(goal.x - p.x)
+  const nodes = road.filter((n) => (n.x - p.x) * sign > 2 && (goal.x - n.x) * sign > 2)
+  if (sign < 0) nodes.reverse()
+  // Side approaches (especially the Quartermaster) must align before crossing the posts.
+  if (goal.x >= 49 && p.x >= 14 && p.x < 21 && Math.abs(p.z) > 1.25) nodes.unshift(eastApproach)
+  if (distance(p, goal) < 35 && p.x > 27 && goal.x > 27) return []
+  // Route crossing segments around the fountain, including north-south arrivals.
+  const result: Point[] = []
+  let from = p
+  for (const to of [...nodes, goal]) {
+    const dx = to.x - from.x,
+      dz = to.z - from.z,
+      len = Math.hypot(dx, dz)
+    const u = -(from.x * dx + from.z * dz) / (len * len)
+    const side = (from.z * dx - from.x * dz) / len
+    if (u > 0 && u < 1 && Math.abs(side) < 5 && len > 5) {
+      const k = (side < 0 ? -7 : 7) / len
+      result.push({ x: -dz * k, z: dx * k })
+    }
+    if (to !== goal) result.push(to)
+    from = to
+  }
+  return result
+}
+export class QuestNavigator {
+  mode?: Mode
+  destination?: Point
+  nodes: Point[] = []
+  label = ''
+  report = -1
+  private bridle = false
+  private quest = -1
+  private progress = 0
+  private npc = 0
+  private wait = 0
+  private stalled = 0
+  private last?: Point
+  private airborne = false
+  private detour = false
+  private target = ''
+  private auto: Assist
+  private hooks: Hooks
+  constructor(auto: Assist, hooks: Hooks) {
+    this.auto = auto
+    this.hooks = hooks
+  }
+  get active() {
+    return !!this.mode
+  }
+  start(p: Hero, choice: 'default' | 'shop' | 'objective' | 'stable' | 'bridle' = 'default') {
+    this.cancel(p)
+    if (this.auto.enabled) this.auto.toggle(p)
+    this.hooks.select('')
+    const returnTrip = choice === 'default' && this.report === p.quest
+    this.report = -1
+    this.quest = p.quest
+    this.progress = p.progress
+    this.bridle = choice === 'bridle' && p.bridle === 1
+    this.mode = this.bridle
+      ? 'hunt'
+      : choice === 'stable' || returnTrip || !p.quest || (p.quest === 5 && choice === 'shop')
+        ? 'npc'
+        : p.quest === 6
+          ? 'boss'
+          : p.quest === 4
+            ? 'scout'
+            : 'hunt'
+    this.npc = choice === 'stable' ? 2 : returnTrip ? 0 : p.quest === 5 ? 1 : p.progress
+    if (!p.growth.legacy && !this.bridle && choice !== 'stable' && (p.quest === 2 || !p.quest)) {
+      this.mode = 'npc'
+      this.npc = p.quest === 2 ? 3 : 0
+    }
+    const npc = town[this.npc]
+    this.destination =
+      this.mode === 'npc'
+        ? [
+            { x: 0, z: 2.95 },
+            { x: -2.95, z: 0 },
+            { x: 0, z: -2.95 },
+            { x: 2.95, z: 0 },
+          ].map((v) => ({ x: npc.x + v.x, z: npc.z + v.z }))[this.npc]
+        : this.mode === 'boss'
+          ? staging
+          : this.bridle
+            ? meadow
+            : quests[p.quest].goal
+    this.label =
+      this.mode === 'npc'
+        ? npc.name
+        : this.mode === 'boss'
+          ? 'Sanctum entrance'
+          : this.mode === 'scout'
+            ? 'Scout the arch'
+            : this.bridle || p.quest < 3
+              ? 'Verdant Meadow'
+              : 'Ironwood Plains'
+    this.nodes = this.mode === 'scout' ? [] : route(p, this.destination)
+    // From behind the Sanctum, travel around the perimeter on Skywing.
+    this.detour = this.mode === 'boss' && p.x < staging.x
+    if (this.detour) {
+      this.nodes = []
+      const side = p.z < 0 ? -1 : 1
+      if (p.x < nest.x + arenaRadius && distance(p, nest) > arenaRadius) {
+        const angle = Math.atan2(Math.abs(p.z), p.x - nest.x)
+        for (let a = angle; a > 0.15; a -= 0.45)
+          this.nodes.push({ x: nest.x + 58 * Math.cos(a), z: side * 58 * Math.sin(a) })
+      }
+      this.nodes.push({ x: staging.x + 12, z: 0 })
+    }
+    this.wait = this.stalled = 0
+    this.last = undefined
+    this.airborne =
+      this.detour || this.mode === 'scout' || Math.abs(p.z) > 42 || p.x < arch.x - 2 || p.x > 194
+  }
+  cancel(p: Hero) {
+    if (!this.mode) return
+    if (this.auto.enabled) this.auto.toggle(p)
+    this.hooks.select('')
+    this.target = ''
+    this.mode = undefined
+    this.destination = undefined
+    this.nodes = []
+  }
+  tick(dt: number, p: Hero, foes: Foe[], m: Motion) {
+    const mode = this.mode
+    if (!mode) return
+    if (m.x || m.z || m.lift) return this.cancel(p)
+    if (
+      (this.bridle && p.bridle !== 1) ||
+      p.quest !== this.quest ||
+      (mode === 'hunt' && p.progress < this.progress) ||
+      (!p.quest && this.progress !== p.progress)
+    ) {
+      if (mode === 'hunt' && !this.bridle && p.quest !== 6 && (p.growth.legacy || p.quest !== 2))
+        this.report = p.quest
+      this.cancel(p)
+      return
+    }
+    this.progress = p.progress
+    this.wait -= dt
+    const mount = () => {
+      if (!p.cds[6] && this.wait <= 0) {
+        this.wait = 0.65
+        this.hooks.mount()
+      }
+    }
+    if (mode === 'hunt') {
+      let nearest: Foe | undefined
+      for (const f of foes) {
+        if (!f.hp || f.evading || f.boss || (this.bridle ? f.level > 3 : !matchesQuest(p.quest, f)))
+          continue
+        if (f.id === this.target) {
+          nearest = f
+          break
+        }
+        if (!nearest || distance(p, f) < distance(p, nearest)) nearest = f
+      }
+      if (nearest) {
+        if (this.target !== nearest.id) {
+          this.target = nearest.id
+          this.nodes = route(p, nearest)
+        }
+        this.destination = nearest
+        this.label = nearest.kind
+        if (this.auto.enabled) {
+          this.auto.target = this.target
+          if (this.auto.settings.move || distance(p, nearest) <= getDesiredCombatRange(p.role)) return
+          this.auto.toggle(p)
+        }
+      } else {
+        this.target = ''
+        this.destination = this.bridle ? meadow : quests[p.quest].goal
+        this.label = 'Waiting for targets'
+        if (this.auto.enabled) this.auto.toggle(p)
+      }
+    }
+    const goal = this.destination!
+    if (this.detour) {
+      while (this.nodes.length && distance(p, this.nodes[0]) < 5) this.nodes.shift()
+      if (!this.nodes.length) this.detour = false
+    }
+    const d = distance(p, goal)
+    m.pitch = 0
+    if (p.riding >= 0 && !p.flying && (mode === 'scout' || d < 10)) {
+      mount()
+      return
+    }
+    if (mode === 'scout') {
+      if (!p.flying) {
+        mount()
+        return
+      }
+      m.lift = clamp((40 - p.y) * 0.18, -1, 1)
+    } else {
+      if (this.airborne && rideChoice(p) >= 6 && !p.flying && (this.detour || d > 12)) {
+        mount()
+        return
+      }
+      if (p.flying) {
+        m.lift = clamp((floorAt(p.x, p.z) + (d < 22 ? 2 : 10) - p.y) * 0.26, -1, 1)
+        if (d < 12 && !this.detour && (mode !== 'boss' || p.x >= staging.x)) {
+          if (p.y - floorAt(p.x, p.z) < 5) {
+            this.airborne = false
+            mount()
+          }
+          return
+        }
+      }
+      if (!p.flying && p.y > floorAt(p.x, p.z) + 0.3) return
+      if (
+        mode === 'hunt' &&
+        this.target &&
+        d < (!isRanged(p.role) && this.auto.settings.move ? 10 : getDesiredCombatRange(p.role)) &&
+        !p.flying
+      ) {
+        this.nodes = []
+        this.hooks.select(this.target)
+        this.auto.toggle(p)
+        this.auto.bridle = this.bridle
+        this.auto.target = this.target
+        return
+      }
+    }
+    while (this.nodes.length && distance(p, this.nodes[0]) < 2.2) this.nodes.shift()
+    if (!this.detour && mode !== 'scout' && d < 0.24) {
+      this.nodes = []
+      if (mode === 'hunt') return
+      const face = heading(p, mode === 'boss' ? nest : town[this.npc])
+      m.face = face
+      if (p.speed > 0.2 || Math.abs(wrap(face - p.yaw)) > 0.06) return
+      this.cancel(p)
+      if (mode === 'npc') this.hooks.interact(this.npc)
+      else this.hooks.announce('Arrived at Titan’s Sanctum — Prepare potions & engage the Boss when ready!')
+      return
+    }
+    if (p.flying && !this.detour) this.nodes = []
+    let next = this.nodes[0] ?? goal
+    // Avoid cutting through the arch pillars or town corner posts on diagonal approaches.
+    if (!p.flying) {
+      for (const x of [-22, 22, arch.x])
+        for (const side of [-1, 1]) {
+          const post = { x, z: side * (x === arch.x ? 8 : 5) }
+          if (
+            distance(p, post) < 5 &&
+            distance(next, post) > 2 &&
+            Math.abs(wrap(heading(p, next) - heading(p, post))) < 0.55
+          ) {
+            next = { x: p.x, z: post.z - side * 3 }
+          }
+        }
+      const step = heading(p, next)
+      if (floorAt(p.x + Math.sin(step) * 1.4, p.z - Math.cos(step) * 1.4) > p.y + 1.26) this.airborne = true
+      if (!this.last || distance(this.last, p) > 0.45) {
+        this.last = { x: p.x, z: p.z }
+        this.stalled = 0
+      } else if ((this.stalled += dt) > 1.3 && d > 12) this.airborne = true
+    }
+    const angle = heading(p, next) - m.yaw
+    const speed = clamp((this.detour ? distance(p, next) : d) / (p.flying ? 28 : 3), 0, 1)
+    m.x = Math.sin(angle) * speed
+    m.z = Math.cos(angle) * speed
+    m.fast = d > 10
+  }
+}

@@ -1,0 +1,264 @@
+#expeditions {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 3;
+  color: #fff1d0;
+  font: 600 13px Inter;
+}
+#expeditions section:not(:empty),
+#realmCall:not(:empty),
+#finder article,
+#expeditionKey {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px solid #dbac67;
+  border-radius: 12px;
+  background: linear-gradient(140deg, #18213af7, #100c1df5);
+  box-shadow:
+    0 6px 20px #0006,
+    inset 0 0 0 3px #15162d;
+  padding: 13px;
+}
+#expeditions button,
+#expeditions select,
+#expeditionKey {
+  font: 700 12px Inter;
+  cursor: pointer;
+  padding: 9px;
+  color: #ffe7a2;
+  background: linear-gradient(#463655, #231e39);
+  border: 1px solid #ae8654;
+  border-radius: 7px;
+  pointer-events: auto;
+}
+#expeditions button:hover,
+#expeditionKey:hover {
+  background: #725126;
+}
+#hud #expeditionKey {
+  position: relative;
+  width: 100%;
+  margin-top: 7px;
+  padding: 7px;
+  color: #ffe098;
+}
+#finder {
+  position: absolute;
+  inset: 0;
+  background: #0c0616a8;
+  display: grid;
+  place-items: center;
+  pointer-events: auto;
+}
+#finder article {
+  width: min(690px, 96%);
+  max-height: 94%;
+  overflow: auto;
+}
+#finder header,
+#expeditions h2 {
+  font: bold 20px Cinzel;
+  color: #ffda87;
+  text-align: center;
+  margin: 4px;
+}
+#finder header button {
+  position: absolute;
+  right: 10px;
+  top: 9px;
+}
+.routes {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr;
+  gap: 10px;
+  margin-top: 12px;
+}
+.routes > div {
+  padding: 14px;
+  border-radius: 9px;
+  border: 1px solid #ab82ce77;
+  background: radial-gradient(ellipse at top, #523876, #221935);
+}
+.routes > div + div {
+  background: radial-gradient(ellipse at top, #822e29, #26131f);
+}
+.routes small,
+#encounterBar small {
+  color: #ffcf77;
+  letter-spacing: 1px;
+}
+.routes label {
+  display: block;
+  padding: 10px 0;
+}
+.routes p,
+#prize p {
+  font-weight: 500;
+  line-height: 1.4;
+  color: #e3ddf6;
+}
+.routes select {
+  width: 100%;
+  background: #261733 !important;
+}
+#expeditions :is(#realmCall, #prompt, #prize, #encounterBar) {
+  left: 50%;
+  transform: translateX(-50%);
+  text-align: center;
+}
+#realmCall {
+  top: 15%;
+  width: min(94%, 620px);
+}
+#expeditions :is(#prompt, #prize):not(:empty) {
+  top: 38%;
+  width: min(450px, 89%);
+  pointer-events: auto;
+  z-index: 4;
+}
+#prize div {
+  margin-top: 9px;
+}
+#hud.inBattle :is(#north, #quest, #foldQuest, #target, #party, #npc, #mini, #autoStatus, #notifications) {
+  display: none !important;
+}
+#encounterBar:not(:empty) {
+  top: 8px;
+  width: min(41%, 445px);
+  padding: 7px !important;
+}
+#encounterBar strong {
+  display: block;
+  font: 700 16px Cinzel;
+}
+#encounterBar b {
+  color: #ffb687;
+}
+.life,
+.break {
+  height: 10px;
+  background: #291628;
+  border-radius: 5px;
+  position: relative;
+  overflow: hidden;
+  margin: 3px 0;
+}
+.life i,
+.break i {
+  height: 100%;
+  display: block;
+  background: linear-gradient(#ff9d55, #c4203a);
+}
+.life:after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(90deg, transparent 0 calc(20% - 2px), #27162f calc(20% - 2px) 20%);
+}
+.break {
+  height: 4px;
+}
+.break i {
+  background: #7ee7ff;
+}
+#scores:not(:empty) {
+  right: 12px;
+  top: 90px;
+  width: 225px;
+  font-size: 11px;
+  text-align: right;
+  padding: 7px !important;
+}
+#scores div {
+  display: flex;
+  justify-content: space-between;
+  margin: 3px 0;
+  padding: 5px;
+  background: linear-gradient(90deg, #85463c var(--share), #ffffff0c var(--share));
+}
+#scores div.mine {
+  color: #76efff;
+  outline: 1px solid;
+}
+#scores button {
+  padding: 5px 10px;
+}
+#scores:not(:has(div)) {
+  width: auto;
+}
+@media (max-height: 540px), (max-width: 900px) {
+  #expeditions {
+    font-size: 11px;
+  }
+  #expeditions h2,
+  #finder header {
+    font-size: 16px;
+  }
+  #hud.inBattle #menuKey {
+    right: 9px;
+  }
+  #scores:not(:empty) {
+    right: 6px;
+    top: 63px;
+    transform-origin: top right;
+    transform: scale(0.79);
+  }
+  #scores div {
+    padding: 2px;
+  }
+  #encounterBar:not(:empty) {
+    top: 4px;
+    padding: 4px !important;
+  }
+  #encounterBar strong {
+    font-size: 13px;
+  }
+  #expeditions :is(#prompt, #prize):not(:empty) {
+    top: 24%;
+    width: min(44%, 380px);
+  }
+  #expeditions #prize p {
+    margin: 4px 0;
+  }
+  #drawer {
+    max-height: calc(100% - 69px);
+  }
+}
+@media (max-width: 560px) and (orientation: portrait) {
+  .routes {
+    grid-template-columns: 1fr;
+  }
+  #encounterBar:not(:empty) {
+    top: 68px;
+    width: 93%;
+  }
+  #scores:not(:empty) {
+    top: 150px;
+  }
+  #expeditions :is(#prompt, #prize):not(:empty) {
+    top: 35%;
+    width: 92%;
+  }
+}
+
+#hud:has(#finder:not([hidden])) :is(#menuKey, #notifications, #realmCall) {
+  display: none !important;
+}
+#expeditions #scores:not(:has(div)) {
+  width: auto;
+}
+#hud.inBattle:has(#prize:not(:empty)) #notifications:has(.lootResult) {
+  display: block !important;
+  top: 67%;
+  pointer-events: none;
+}
+#hud.inBattle #notifications > div:not(.lootResult) {
+  display: none;
+}
+
+#finder details {
+  padding: 12px 8px 0;
+  color: #ffde95;
+  cursor: pointer;
+}

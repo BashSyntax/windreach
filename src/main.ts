@@ -1,0 +1,403 @@
+import { storageProvider } from './backend/storage.ts'
+import { accountGate } from './ui/account.ts'
+import { chooseCharacter } from './ui/creation.ts'
+import './style.css'
+import { Timer } from 'three'
+import { Link } from './link.ts'
+import { createView, prepareView } from './world/view.ts'
+import { hud } from './ui/hud.ts'
+import { clamp } from './world/land.ts'
+
+declare global {
+  interface Window {
+    windreachBoot: { files: Promise<void>; step(n: number): Promise<void>; ready(): Promise<void> }
+  }
+}
+const splash = window.windreachBoot
+await splash.files
+await Promise.all(
+  [...document.querySelectorAll<HTMLLinkElement>('link[as="style"]')].map((css) =>
+    css.sheet ? undefined : new Promise((resolve) => css.addEventListener('load', resolve, { once: true })),
+  ),
+)
+await Promise.all(
+  ['700 16px Cinzel', '500 16px Inter', '700 16px Inter'].map((f) => document.fonts.load(f)),
+)
+await splash.step(1)
+const canvas = document.querySelector<HTMLCanvasElement>('#world')!
+const prepared = await prepareView(canvas, () => splash.step(2))
+await splash.step(3)
+const storage = storageProvider()
+const role = storage.mode === 'supabase' ? await accountGate(storage) : await chooseCharacter(storage)
+const link = new Link(storage.mode === 'supabase' ? storage : undefined)
+link.hero.role = role
+const view = createView(link, prepared)
+const timer = new Timer()
+timer.connect(document)
+const controller = new AbortController()
+const { signal } = controller
+const ui = hud(link, view, signal)
+const held = new Set<string>()
+const actions = ['KeyR', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'KeyH', 'KeyF', 'Digit5']
+const camera = view.input
+const touches = new Map<number, { x: number; y: number }>()
+function span() {
+  const [a, b] = touches.values()
+  return Math.hypot(a.x - b.x, a.y - b.y)
+}
+let pinch = 0
+let drag = false,
+  moved = 0,
+  dx = 0,
+  dy = 0,
+  stickX = 0,
+  stickY = 0
+const axis = (positive: string, negative: string) => Number(held.has(positive)) - Number(held.has(negative))
+let jumpUntil = 0,
+  jumpReset = 0,
+  interactAt = 0,
+  delayedTurn = 0
+function queueJump() {
+  jumpReset = link.hero.resetSeq
+  jumpUntil = performance.now() + 90
+}
+const auto = ui.assist.auto
+const quest = ui.navigator
+let lastReset = 0
+function frame() {
+  if (lastReset !== link.hero.resetSeq) {
+    lastReset = link.hero.resetSeq
+    quest.cancel(link.hero)
+    if (auto.enabled) auto.toggle(link.hero)
+    view.world.nav.cancel()
+    view.world.clear()
+    link.selected = ''
+    view.resetPose()
+    camera.yaw = link.hero.yaw
+    // An input received after the respawn packet can precede its first rendered frame.
+    if (jumpReset !== lastReset) jumpUntil = 0
+    delayedTurn = interactAt = 0
+  }
+  timer.update()
+  const dt = clamp(timer.getDelta(), 0, 0.1)
+  const controls = !ui.modal()
+  if (controls) {
+    camera.pitch = clamp(camera.pitch + axis('ArrowDown', 'ArrowUp') * dt, -0.3, 1.04)
+  }
+  link.motion = {
+    x: controls ? axis('KeyD', 'KeyA') + stickX : 0,
+    z: controls ? axis('KeyW', 'KeyS') + stickY : 0,
+    lift: controls ? (performance.now() < jumpUntil ? 1 : axis('Space', 'KeyC')) : 0,
+    pitch: clamp((camera.pitch - 0.158) * 1.55, -1, 1),
+    fast:
+      controls && (held.has('ShiftLeft') || held.has('ShiftRight') || Math.hypot(stickX, stickY) > 0.98),
+    yaw: camera.yaw,
+  }
+  if (controls) {
+    // Accumulate the short tap interval, then ease it into a held orbit.
+    const tapping = interactAt > 0 && performance.now() - interactAt < 155
+    if (tapping) delayedTurn += dt * 2.32
+    else if (delayedTurn) {
+      const extra = delayedTurn * (1 - Math.exp(-dt * 11))
+      link.motion.yaw += extra
+      delayedTurn -= extra
+      if (delayedTurn < 0.0001) delayedTurn = 0
+    }
+    link.motion.manual = !!(
+      link.motion.x ||
+      link.motion.z ||
+      link.motion.lift ||
+      view.world.nav.destination
+    )
+    view.world.nav.steer(
+      link.motion,
+      link.hero,
+      dt,
+      clamp((tapping ? 0 : axis('KeyE', 'KeyQ')) + axis('ArrowRight', 'ArrowLeft'), -1, 1),
+    )
+    quest.tick(dt, link.hero, link.state.foes, link.motion)
+    const waypoint = quest.nodes[0] ?? quest.destination
+    if (waypoint && !drag && Math.abs(view.world.nav.turn) < 0.01) {
+      const target = link.motion.face ?? Math.atan2(waypoint.x - link.hero.x, link.hero.z - waypoint.z)
+      const flank = auto.enabled
+        ? clamp((8 - Math.hypot(waypoint.x - link.hero.x, waypoint.z - link.hero.z)) / 5) * 1.04
+        : 0
+      const delta = target + flank - link.motion.yaw
+      const turn = Math.atan2(Math.sin(delta), Math.cos(delta)) * (1 - Math.exp(-dt * 4))
+      const { x, z } = link.motion
+      link.motion.x = x * Math.cos(turn) - z * Math.sin(turn)
+      link.motion.z = z * Math.cos(turn) + x * Math.sin(turn)
+      link.motion.yaw += turn
+    }
+    camera.yaw = link.motion.yaw
+    if (auto.enabled) {
+      if (view.world.nav.destination) auto.yield()
+      else {
+        auto.tick(dt, link.hero, link.state.foes, link.motion, (skill, id) => {
+          link.selected = id
+          link.act(skill)
+        })
+        if (auto.target) link.selected = auto.target
+      }
+    }
+  }
+  view.world.nav.beacon = auto.enabled ? undefined : quest.destination
+  link.advance(dt)
+  ui.update(dt)
+  view.draw(dt)
+  if (link.hero.id !== 'guest' && document.getElementById('boot')) void splash.ready()
+}
+window.addEventListener(
+  'keydown',
+  (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return
+    if (e.repeat) {
+      if (!ui.modal()) e.preventDefault()
+      return
+    }
+    const selected = link.selected
+    if (
+      !ui.modal() &&
+      quest.active &&
+      [
+        'Escape',
+        'KeyW',
+        'KeyA',
+        'KeyS',
+        'KeyD',
+        'KeyF',
+        'KeyZ',
+        'Tab',
+        'Space',
+        'KeyC',
+        'KeyR',
+        'KeyG',
+        'KeyT',
+        'Digit1',
+        'Digit2',
+        'Digit3',
+        'Digit4',
+        'Digit5',
+      ].includes(e.code)
+    ) {
+      const hunting = auto.enabled
+      quest.cancel(link.hero)
+      if (e.code === 'Escape' || (e.code === 'KeyZ' && hunting)) return
+    }
+    if (ui.key(e.code)) {
+      if (['Enter', 'Escape'].includes(e.code)) e.preventDefault()
+      return
+    }
+    if (e.code === 'KeyE' && ui.assist.nearby() >= 0) interactAt = performance.now()
+    if (e.code === 'KeyF' && auto.enabled) ui.assist.key('KeyZ')
+    if (e.code === 'Digit6') link.act(5)
+    if (e.code === 'Space') queueJump()
+    if (e.code === 'Tab') {
+      e.preventDefault()
+      view.world.cycle()
+      return
+    }
+    if (['KeyW', 'KeyA', 'KeyS', 'KeyD'].includes(e.code)) view.world.nav.cancel()
+    held.add(e.code)
+    if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault()
+    const i = actions.indexOf(e.code)
+    if (i >= 0) {
+      if (auto.enabled) auto.yield()
+      view.world.nav.cancel()
+      link.act(i, selected)
+    }
+    if (e.code === 'KeyG' || e.code === 'KeyT') {
+      if (!e.shiftKey && link.hero.riding >= 3 && link.hero.mounts.includes(link.hero.riding))
+        link.act('mountSkill', e.code === 'KeyG' ? '0' : '1')
+      else if (e.code === 'KeyG') link.act('gather')
+    }
+  },
+  { signal },
+)
+window.addEventListener(
+  'keyup',
+  (e) => {
+    held.delete(e.code)
+    if (e.code === 'KeyE' && interactAt) {
+      if (performance.now() - interactAt < 155) {
+        delayedTurn = 0
+        if (!ui.modal()) ui.assist.interact()
+      }
+      interactAt = 0
+    }
+  },
+  { signal },
+)
+function release() {
+  view.world.nav.cancel()
+  delayedTurn = interactAt = 0
+  touches.clear()
+  drag = false
+  jumpUntil = 0
+  held.clear()
+  stickX = stickY = 0
+  link.motion = { x: 0, z: 0, yaw: camera.yaw, fast: false, lift: 0 }
+  link.advance(0.04)
+}
+window.addEventListener('blur', release, { signal })
+canvas.addEventListener('contextmenu', (e) => e.preventDefault(), { signal })
+canvas.addEventListener(
+  'pointerdown',
+  (e) => {
+    if (ui.modal()) return
+    canvas.setPointerCapture(e.pointerId)
+    if (e.pointerType === 'touch') {
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      if (touches.size >= 2) {
+        moved = 6
+        pinch = span()
+        return
+      }
+    }
+    drag = true
+    moved = 0
+    dx = e.clientX
+    dy = e.clientY
+  },
+  { signal },
+)
+canvas.addEventListener(
+  'pointermove',
+  (e) => {
+    if (!drag) return
+    const touch = touches.get(e.pointerId)
+    if (touch) {
+      touch.x = e.clientX
+      touch.y = e.clientY
+    }
+    if (touches.size >= 2) {
+      const now = span()
+      camera.zoom = clamp((camera.zoom * pinch) / Math.max(1, now), 0.69, 1.8)
+      pinch = now
+      return
+    }
+    const x = e.clientX - dx,
+      y = e.clientY - dy
+    if (moved < 6 && Math.hypot(x, y) < 6) return
+    moved = 6
+    dx = e.clientX
+    dy = e.clientY
+    camera.yaw -= x * 0.0053
+    camera.pitch = clamp(camera.pitch - y * 0.004, -0.3, 1.04)
+  },
+  { signal },
+)
+canvas.addEventListener(
+  'pointerup',
+  (e) => {
+    touches.delete(e.pointerId)
+    if (touches.size) {
+      const [rest] = touches.values()
+      dx = rest.x
+      dy = rest.y
+      moved = 6
+      return
+    }
+    if (drag && moved < 6 && e.button === 0 && Math.hypot(e.clientX - dx, e.clientY - dy) < 6) {
+      quest.cancel(link.hero)
+      const friend = view.world.pick(e.clientX, e.clientY)
+      if (auto.enabled) auto.yield()
+      if (friend.startsWith('npc')) ui.assist.interact(Number(friend.at(-1)))
+      else if (friend) ui.social.open(e.clientX, e.clientY)
+    }
+    drag = false
+  },
+  { signal },
+)
+canvas.addEventListener(
+  'pointercancel',
+  (e) => {
+    touches.delete(e.pointerId)
+    drag = false
+  },
+  { signal },
+)
+canvas.addEventListener(
+  'wheel',
+  (e) => {
+    camera.zoom = clamp(camera.zoom + e.deltaY * 0.001, 0.69, 1.8)
+  },
+  { signal },
+)
+const stick = document.querySelector<HTMLElement>('#stick')!
+const pad = document.getElementById('pad')!
+let thumb = -1
+function joystick(e: PointerEvent) {
+  const box = stick.getBoundingClientRect()
+  stickX = clamp((e.clientX - box.x - box.width / 2) / 32, -1, 1)
+  stickY = clamp((box.y + box.height / 2 - e.clientY) / 32, -1, 1)
+  stick.querySelector('i')!.style.transform = 'translate(' + stickX * 24 + 'px,' + -stickY * 24 + 'px)'
+}
+pad.addEventListener(
+  'pointerdown',
+  (e) => {
+    if (thumb !== -1) return
+    thumb = e.pointerId
+    quest.cancel(link.hero)
+    view.world.nav.cancel()
+    pad.setPointerCapture(e.pointerId)
+    const bounds = pad.getBoundingClientRect()
+    stick.style.left = clamp(e.clientX - bounds.left, 46, bounds.width - 46) - 46 + 'px'
+    stick.style.top = clamp(e.clientY - bounds.top, 46, bounds.height - 46) - 46 + 'px'
+    joystick(e)
+  },
+  { signal },
+)
+pad.addEventListener(
+  'pointermove',
+  (e) => {
+    if (e.pointerId === thumb) joystick(e)
+  },
+  { signal },
+)
+pad.addEventListener(
+  'lostpointercapture',
+  (e) => {
+    if (e.pointerId !== thumb) return
+    thumb = -1
+    stick.style.left = stick.style.top = ''
+    stickX = stickY = 0
+    stick.querySelector('i')!.style.transform = ''
+  },
+  { signal },
+)
+for (const [name, key] of [
+  ['jump', 'Space'],
+  ['lower', 'KeyC'],
+  ['boost', 'ShiftLeft'],
+]) {
+  const el = document.getElementById(name)!
+  el.addEventListener(
+    'pointerdown',
+    (e) => {
+      quest.cancel(link.hero)
+      el.setPointerCapture(e.pointerId)
+      if (key === 'Space') queueJump()
+      held.add(key)
+    },
+    { signal },
+  )
+  el.addEventListener('lostpointercapture', () => held.delete(key), { signal })
+}
+view.renderer.setAnimationLoop(frame)
+function dispose() {
+  view.renderer.setAnimationLoop(null)
+  controller.abort()
+  timer.dispose()
+  link.dispose()
+  ui.dispose()
+  view.dispose()
+}
+window.addEventListener(
+  'pagehide',
+  (e) => {
+    if (!e.persisted) dispose()
+  },
+  { signal },
+)
+if (import.meta.hot) import.meta.hot.dispose(dispose)

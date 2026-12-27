@@ -1,0 +1,48 @@
+{
+  "name": "dragon-mmorpg",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "icons": "node server/icons.mjs",
+    "preview": "vite preview",
+    "test": "node --test tests/*.test.ts",
+    "playtest": "npm run build && node tests/browser.mjs && node tests/warrior.mjs && node tests/flight.mjs && node tests/peers.mjs && node tests/plains.mjs && node tests/navigation.mjs",
+    "playtest:ascension": "npm run build && node tests/ascension.mjs",
+    "playtest:online": "node tests/online.mjs",
+    "playtest:endgame": "npm run build && node tests/endgame.mjs",
+    "playtest:field": "npm run build && node tests/field.mjs",
+    "playtest:haven": "npm run build && node tests/haven.mjs",
+    "playtest:shadow": "npm run build && node tests/shadow.mjs",
+    "playtest:progression": "npm run build && node tests/progression.mjs",
+    "playtest:heroes": "npm run build && node tests/heroes.mjs && node tests/stables.mjs",
+    "playtest:creatures": "node tests/creatures.mjs && node tests/creatures.mjs --touch",
+    "format": "prettier --write src server tests vite.config.ts"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.187.0",
+    "@types/ws": "^8.18.2",
+    "playwright": "^1.66.1",
+    "prettier": "^3.10.3",
+    "sharp": "^0.35.6",
+    "typescript": "~7.0.2",
+    "vite": "^8.4.3"
+  },
+  "dependencies": {
+    "@fontsource/cinzel": "^5.3.1",
+    "@fontsource/inter": "^5.3.2",
+    "@supabase/supabase-js": "^2.120.1",
+    "postprocessing": "^6.39.6",
+    "simplex-noise": "^4.0.3",
+    "three": "^0.187.0",
+    "three-mesh-bvh": "^0.10.1",
+    "ws": "^8.23.3"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  }
+}

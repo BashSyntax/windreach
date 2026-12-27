@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,maximum-scale=1.0,user-scalable=no,viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#020617" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Cpath%20fill%3D%22%23101e31%22%20stroke%3D%22%23f2be68%22%20stroke-width%3D%223%22%20d%3D%22M32%202%2061%2018v28L32%2062%203%2046V18Z%22/%3E%3Cpath%20fill%3D%22%23ffda7d%22%20d%3D%22M26%2030%205%2018l10%2018%2012%204%205%2014%205-14%2012-4%2010-18-21%2012-6-19Z%22/%3E%3Cpath%20fill%3D%22%2331dbd7%22%20d%3D%22m32%2024-4%209%204%208%204-8Z%22/%3E%3C/svg%3E"
+    />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/icon-180.png" />
+    <title>Windreach • Dragon Realms</title>
+  </head>
+  <body>
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: #020617;
+      }
+      #boot {
+        position: fixed;
+        inset: 0;
+        height: 100dvh;
+        z-index: 9999;
+        display: grid;
+        place-items: center;
+        overflow: hidden;
+        box-sizing: border-box;
+        padding: max(12px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right))
+          max(12px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+        color: #fff4cf;
+        background: radial-gradient(ellipse at 50% 46%, #204563 0, #0c1e38 32%, #020617 75%);
+        font:
+          500 14px system-ui,
+          sans-serif;
+        text-align: center;
+        transition: opacity 0.35s;
+      }
+      #boot:before,
+      #boot:after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        background:
+          radial-gradient(circle at 22% 30%, #ffe6ab 0 1px, transparent 1.5px) 0 0/153px 173px,
+          radial-gradient(circle at 75% 41%, #80faff 0 0.8px, transparent 1.3px) 0 0/87px 137px;
+        opacity: 0.3;
+        pointer-events: none;
+      }
+      #boot:after {
+        background: linear-gradient(#24506a66, #020617);
+        clip-path: polygon(
+          0 50%,
+          9% 60%,
+          14% 57%,
+          30% 78%,
+          42% 74%,
+          53% 85%,
+          66% 70%,
+          72% 75%,
+          89% 46%,
+          93% 53%,
+          100% 40%,
+          100% 100%,
+          0 100%
+        );
+        opacity: 0.75;
+      }
+      #boot .seal {
+        width: min(24vh, 45vw, 170px);
+        display: block;
+        margin: auto;
+        filter: drop-shadow(0 0 16px #48daff66);
+      }
+      #boot .orbit {
+        animation: orbit 18s linear infinite;
+        transform-origin: center;
+      }
+      @keyframes orbit {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      #boot section {
+        width: min(94%, 485px);
+        position: relative;
+        z-index: 1;
+      }
+      #boot h1 {
+        font:
+          700 clamp(31px, 7.3vw, 61px) Georgia,
+          serif;
+        text-shadow: 0 4px 30px #80d8ff44;
+        letter-spacing: 0.045em;
+        margin: 5px 0 0;
+      }
+      #boot small {
+        font: 600 11px system-ui;
+        letter-spacing: 0.42em;
+        color: #eac185;
+      }
+      #bootStep {
+        margin: clamp(18px, 5vh, 50px) 0 11px;
+        letter-spacing: 0.03em;
+        color: #e5f5ff;
+      }
+      #boot .track {
+        padding: 3px;
+        border: 1px solid #a98853;
+        border-radius: 6px;
+        background: #020617;
+      }
+      #bootBar {
+        height: 6px;
+        border-radius: 4px;
+        transform: scaleX(0);
+        transform-origin: left;
+        background: linear-gradient(90deg, #18889d, #7efff6, #fff0b8);
+        box-shadow: 0 0 12px #65ddec;
+        transition: transform 0.16s;
+      }
+      #boot .stats {
+        display: flex;
+        justify-content: space-between;
+        color: #b8dfec;
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+        gap: 5px;
+        margin: 10px 0;
+        flex-wrap: wrap;
+      }
+      #bootSize {
+        color: #ffdc9e;
+        font-size: 13px;
+      }
+      #bootTip {
+        margin: 5vh 0 0;
+        color: #aabed5;
+        font:
+          italic 15px Georgia,
+          serif;
+      }
+      #boot button {
+        background: #ffda91;
+        border: 0;
+        border-radius: 5px;
+        padding: 10px 26px;
+        color: #102338;
+        font-weight: bold;
+      }
+      @media (max-height: 500px) {
+        #boot .seal {
+          width: 20vh;
+        }
+        #boot h1 {
+          font-size: 32px;
+        }
+        #bootStep,
+        #bootTip {
+          margin-top: 14px;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #boot .orbit {
+          animation: none;
+        }
+      }
+    </style>
+    <div id="boot" role="status">
+      <section>
+        <svg class="seal" viewBox="0 0 160 160" fill="none" stroke="#f8cf8f">
+          <g class="orbit">
+            <circle cx="80" cy="80" r="69" opacity=".55" />
+            <circle cx="80" cy="80" r="63" stroke-width="5" stroke-dasharray="1 7.25" />
+            <circle cx="80" cy="80" r="56" stroke="#7be5e6" />
+            <path
+              d="M80 2 87 22 80 31 73 22ZM80 158 87 138 80 129 73 138ZM2 80 22 73 31 80 22 87ZM158 80 138 73 129 80 138 87Z"
+              fill="#243a52"
+            />
+            <path d="M30 30 80 45 130 30 115 80 130 130 80 115 30 130 45 80Z" opacity=".45" />
+          </g>
+          <path
+            fill="#f3c075"
+            d="M30 56 64 66 80 100 96 66 130 56 116 73 98 79 110 78 80 125 50 78 62 79 44 73Z"
+          />
+          <path fill="#85faf2" stroke="white" d="M80 36 90 65 80 85 70 65Z" />
+        </svg>
+        <h1>WINDREACH</h1>
+        <small>DRAGON REALMS</small>
+        <div id="bootStep">Downloading Game Files</div>
+        <div class="track"><div id="bootBar"></div></div>
+        <div class="stats">
+          <span id="bootBytes">Measuring game files…</span><span id="bootRate"></span
+          ><b id="bootPercent"></b>
+        </div>
+        <div id="bootSize"></div>
+        <button hidden id="bootRetry" onclick="location.reload()">Try again</button>
+        <p id="bootTip">Follow the east road from Haven to find the meadow.</p>
+      </section>
+    </div>
+    <script>
+      ;(() => {
+        const el = (id) => document.getElementById('boot' + id),
+          root = el('')
+        const tips = [
+          'At level 3, visit the Stable Master for First Bridle.',
+          'Tap the quest card to travel to your next objective.',
+          'Move or jump to take control during Auto-Battle.',
+        ]
+        let tip = 0,
+          progress = 0,
+          manifest,
+          finished = false,
+          failed = false,
+          stage = 0
+        const ticker = setInterval(() => (el('Tip').textContent = tips[tip++ % tips.length]), 4300)
+        const format = (n) =>
+          n >= 1000000 ? (n / 1000000).toFixed(2) + ' MB' : (n / 1000).toFixed(2) + ' KB'
+        function bar(n) {
+          progress = Math.max(progress, Math.floor(n))
+          el('Bar').style.transform = 'scaleX(' + progress / 100 + ')'
+          el('Percent').textContent = progress + '% overall'
+        }
+        const seen = new Map()
+        function update(entries) {
+          for (const entry of entries)
+            if (
+              entry.decodedBodySize ||
+              entry.responseStatus === 304 ||
+              entry.responseStatus === 200 ||
+              entry.deliveryType === 'cache'
+            )
+              seen.set(new URL(entry.name).pathname, entry)
+          if (!manifest || failed || finished) return
+          let bytes = 0,
+            wire = 0,
+            cached = 0,
+            begin = Infinity,
+            end = 0
+          for (const [key, size] of Object.entries(manifest.files)) {
+            const e = seen.get(key)
+            if (!e) continue
+            // A validated cached module can have a zero-length 304 response.
+            bytes += Math.min(size, e.decodedBodySize || size)
+            if (!e.transferSize || !e.encodedBodySize || e.responseStatus === 304) cached++
+            else {
+              wire += e.encodedBodySize
+              begin = Math.min(begin, e.startTime)
+              end = Math.max(end, e.responseEnd)
+            }
+          }
+          const pct = bytes / manifest.totalBytes
+          if (bytes) el('Bytes').textContent = format(bytes) + ' / ' + format(manifest.totalBytes)
+          el('Rate').textContent =
+            cached === manifest.count
+              ? 'Loaded from cache'
+              : wire && end > begin
+                ? format((wire * 1000) / (end - begin)) + '/s' + (cached ? ' · ' + cached + ' cached' : '')
+                : cached
+                  ? 'Cached · ' + cached + ' files'
+                  : ''
+          if (!stage) {
+            bar(75 * pct)
+            el('Bytes').textContent += bytes ? ' · ' + Math.round(100 * pct) + '%' : ''
+          }
+        }
+        const observer = new PerformanceObserver((list) => update(list.getEntries()))
+        observer.observe({ type: 'resource', buffered: true })
+        function fail() {
+          if (finished) return
+          failed = true
+          el('Step').textContent = 'Windreach couldn’t load. Check your connection and retry.'
+          el('Retry').hidden = false
+        }
+        const timeout = setTimeout(fail, 45000)
+        const error = (e) => {
+          if (e.target?.tagName === 'SCRIPT' || e.target?.tagName === 'LINK' || e.error) fail()
+        }
+        window.addEventListener('error', error, true)
+        window.addEventListener('unhandledrejection', fail)
+        const files = fetch('/loading-manifest.json', { cache: 'no-store' })
+          .then((r) => r.json())
+          .then((data) => {
+            if (!(data.totalBytes > 0)) throw Error('Missing game manifest')
+            manifest = data
+            el('Size').textContent =
+              'Download size · ' +
+              format(data.totalBytes) +
+              ' · ' +
+              data.totalBytes.toLocaleString('en-US') +
+              ' bytes'
+            update(performance.getEntriesByType('resource'))
+          })
+        const paint = () =>
+          new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+        window.windreachBoot = {
+          files,
+          async step(n) {
+            if (failed) return
+            update(performance.getEntriesByType('resource'))
+            stage = n
+            el('Step').textContent = [
+              '',
+              'Compiling Shaders & Procedural Textures',
+              'Generating Windreach Terrain & Sanctum',
+              'Connecting to Realm Server',
+            ][n]
+            bar([0, 75, 84, 94][n])
+            await paint()
+          },
+          async ready() {
+            if (finished || failed) return
+            finished = true
+            clearInterval(ticker)
+            clearTimeout(timeout)
+            observer.disconnect()
+            window.removeEventListener('unhandledrejection', fail)
+            window.removeEventListener('error', error, true)
+            bar(100)
+            el('Step').textContent = '100% — Ready!'
+            await paint()
+            root.style.opacity = '0'
+            root.style.pointerEvents = 'none'
+            setTimeout(() => root.remove(), 350)
+          },
+        }
+      })()
+    </script>
+
+    <canvas id="world" aria-label="Windreach Vale"></canvas>
+    <main id="hud"></main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

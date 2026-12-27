@@ -1,0 +1,192 @@
+import { DatabaseSync } from 'node:sqlite'
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { once } from 'node:events'
+import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { WebSocket } from 'ws'
+import { town, distance } from '../src/world/land.ts'
+import { host } from '../server/realm.ts'
+import type { ServerMessage, Command } from '../src/game.ts'
+
+test(
+  'two live clients see a shared encounter, chat and a single saved quest reward',
+  { timeout: 14000 },
+  async () => {
+    const { dir, connect, close } = await fixture()
+    try {
+      const db = new DatabaseSync(join(dir, 'characters.sqlite'))
+      db.prepare('INSERT INTO profiles(token,data) VALUES(?,?)').run(
+        'first',
+        JSON.stringify({ story: 2, name: 'Kael', level: 2 }),
+      )
+      db.close()
+      const p = await connect('first'),
+        q = await connect()
+      const first = await p.next('state')
+      assert.equal(first.data.heroes.length, 2)
+      const chat = q.next('chat')
+      p.send({ type: 'chat', text: 'Ride out' })
+      assert.equal((await chat).text, 'Ride out')
+      const invite = q.next('party_invite')
+      p.send({ type: 'party_invite', to: first.data.heroes.find((h) => h.id === q.id)!.name })
+      const sent = (await invite).request
+      const joined = p.next('party_invite_response')
+      q.send({ type: 'party_invite_response', id: sent.id, reply: 'accept' })
+      assert.equal((await joined).reply, 'accept')
+      const privateChat = p.next('chat')
+      const receiver = first.data.heroes.find((h) => h.id === p.id)!
+      q.send({ type: 'chat', text: '/w ' + receiver.name + ' hello' })
+      assert.equal((await privateChat).text, '[Whisper] hello')
+      let seq = 0
+      for (const goal of [{ x: 6, z: 0 }, town[0], town[1]]) {
+        for (;;) {
+          const here = (await p.next('state')).data.heroes.find((h) => h.id === p.id)!
+          const reached = distance(here, goal) < 3
+          p.send({
+            type: 'move',
+            seq: ++seq,
+            motion: {
+              yaw: Math.atan2(goal.x - here.x, here.z - goal.z),
+              x: 0,
+              z: reached ? 0 : 1,
+              lift: 0,
+              fast: true,
+            },
+          })
+          if (reached) break
+        }
+        if (goal === town[0]) p.send({ type: 'act', action: 'elder' })
+      }
+      p.send({ type: 'act', action: 'lockGear', lock: '1,1' })
+      p.send({ type: 'act', action: 'merchant' })
+      p.send({ type: 'act', action: 'allocate', lock: '1,1,1,2' })
+      p.send({ type: 'act', action: 'train', lock: '5,0' })
+      p.send({ type: 'act', action: 'autoSkill', lock: '7,0' })
+      const seen = q.next('state')
+      p.send({ type: 'act', action: 6 })
+      let state = await seen
+      while (!state.data.heroes.find((h) => h.id === p.id)?.flying) state = await q.next('state')
+      assert.equal(state.data.heroes.find((h) => h.id === p.id)?.riding, 8)
+      assert.equal(state.data.heroes.find((h) => h.id === p.id)?.xp, 60)
+      assert.equal(state.data.heroes.find((h) => h.id === q.id)?.xp, 0)
+      assert.equal(state.data.heroes.find((h) => h.id === p.id)!.potions, 10)
+      p.socket.close()
+      await once(p.socket, 'close')
+      const after = await connect(p.token)
+      const next = await after.next('state')
+      assert.equal(next.data.heroes.length, 2)
+      const h = next.data.heroes.find((h) => h.id === after.id)!
+      assert.deepEqual(h.growth.stats, [1, 1, 1, 2])
+      assert.equal(h.growth.ranks[5], 1)
+      assert.ok(!h.growth.allowed.includes(7))
+      assert.equal(h.gold, 25)
+      assert.equal(h.growth.gear[0].locked, true)
+      assert.equal(h.xp, 60)
+      assert.equal(h.quest, 1)
+      assert.equal(h.flying, false)
+      after.send({ type: 'act', action: 6 })
+      const updated = await after.next('state')
+      assert.equal(updated.data.heroes.find((h) => h.id === after.id)!.xp, 60)
+    } finally {
+      await close()
+    }
+  },
+)
+async function fixture() {
+  const dir = mkdtempSync(join(tmpdir(), 'windreach-test-'))
+  const server = createServer()
+  host(server, dir)
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const a = server.address()
+  if (!a || typeof a === 'string') throw new Error('Expected TCP address')
+  const addr = '127.0.0.1:' + a.port
+  const clients: WebSocket[] = []
+  async function connect(token = '') {
+    const socket = new WebSocket('ws://' + addr + '/realm', { origin: 'http://' + addr })
+    clients.push(socket)
+    const send = (m: Command) => socket.send(JSON.stringify(m))
+    async function next<K extends ServerMessage['type']>(type: K) {
+      for (;;) {
+        const [raw] = await once(socket, 'message')
+        const msg: ServerMessage = JSON.parse(raw.toString())
+        if (msg.type === type) return msg as Extract<ServerMessage, { type: K }>
+      }
+    }
+    await once(socket, 'open')
+    send({ type: 'join', token })
+    const hello = await next('hello')
+    return { socket, send, next, ...hello }
+  }
+  return {
+    dir,
+    connect,
+    async close() {
+      for (const c of clients) c.terminate()
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+      rmSync(dir, { recursive: true, force: true })
+    },
+  }
+}
+test(
+  'LAN party shares ready check, isolated Vault and synchronized raid scores',
+  { timeout: 12000 },
+  async () => {
+    const { dir, connect, close } = await fixture()
+    try {
+      const db = new DatabaseSync(join(dir, 'characters.sqlite'))
+      for (const name of ['Kael', 'Luna'])
+        db.prepare('INSERT INTO profiles(token,data) VALUES(?,?)').run(
+          name,
+          JSON.stringify({ story: 2, name, level: 8 }),
+        )
+      db.close()
+      const a = await connect('Kael'),
+        b = await connect('Luna'),
+        c = await connect()
+      const invite = b.next('party_invite')
+      a.send({ type: 'party_invite', to: 'Luna' })
+      const joined = a.next('party_invite_response')
+      b.send({ type: 'party_invite_response', id: (await invite).request.id, reply: 'accept' })
+      await joined
+      const act = (client: typeof a, lock: string) =>
+        client.send({ type: 'act', action: 'encounter', lock })
+      act(a, 'party,1,1')
+      while (!(await b.next('state')).data.encounters?.check) {}
+      act(b, 'accept')
+      act(a, 'accept')
+      async function room(client: typeof a, raid: boolean) {
+        for (;;) {
+          const { data } = await client.next('state')
+          if (data.encounters?.room?.raid === raid && data.heroes.length === 2) return data
+        }
+      }
+      const [left, right] = await Promise.all([room(a, false), room(b, false)])
+      assert.equal(left.encounters!.room!.id, right.encounters!.room!.id)
+      assert.equal(left.encounters!.room!.allies.length, 2)
+      assert.equal((await c.next('state')).data.heroes.length, 1)
+      act(a, 'leave')
+      act(b, 'leave')
+      act(a, 'summon')
+      while (!(await b.next('state')).data.encounters?.live) {}
+      act(b, 'raid')
+      const [r1, r2] = await Promise.all([room(a, true), room(b, true)])
+      assert.equal(r1.foes[0].id, r2.foes[0].id)
+      for (const client of [a, b]) {
+        let frame
+        do {
+          frame = await room(client, true)
+        } while (frame.foes[0].hp === frame.foes[0].max)
+        assert.equal(
+          frame.encounters!.room!.scores.reduce((n, s) => n + s.damage, 0),
+          frame.foes[0].max - frame.foes[0].hp,
+        )
+      }
+    } finally {
+      await close()
+    }
+  },
+)

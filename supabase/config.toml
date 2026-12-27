@@ -1,0 +1,6 @@
+project_id = "windreach"
+[functions.realm]
+# Verify user JWTs inside the handler so both legacy and asymmetric keys work.
+verify_jwt = false
+entrypoint = "./functions/realm/index.ts"
+import_map = "./functions/realm/deno.json"

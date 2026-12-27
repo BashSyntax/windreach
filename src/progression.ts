@@ -1,0 +1,465 @@
+import type { Profile, Hero } from './game.ts'
+import type { Role } from './classes.ts'
+import { distance, town } from './world/land.ts'
+export const attributes = ['STR', 'AGI', 'INT', 'VIT']
+export const slots = ['Weapon', 'Armor', 'Helm', 'Cloak', 'Relic', 'Boots']
+export const rarity = ['Common', 'Uncommon', 'Rare', 'Epic', 'Legendary']
+export const active = [1, 2, 3, 4, 7]
+export const capacity = 40
+export const expansionPrices = [500, 1000, 1800, 3000, 4500, 6500, 9000, 12000, 16000, 21000, 27000, 35000]
+export const expansionPrice = (slots: number): number | undefined => expansionPrices[(slots - capacity) / 5]
+export const passives = {
+  Warrior: ['Greatsword Mastery', 'Iron Body', 'Lethal Precision', 'Blood Oath'],
+  Archer: ['Bow Mastery', 'Ranger Grit', 'Hawk Instinct', 'Windrunner'],
+  Mage: ['Arcane Mastery', 'Astral Body', 'Celestial Precision', 'Spellweaver'],
+  Assassin: ['Dual-Blade Mastery', 'Shadow Grit', 'Keen Instinct', 'Night Execution'],
+}
+export const weapons = {
+  Warrior: 'Greatsword',
+  Archer: 'Longbow',
+  Mage: 'Crystal Staff',
+  Assassin: 'Twin Daggers',
+}
+export type Gear = {
+  id: number
+  slot: number
+  level: number
+  tier: number
+  plus: number
+  worn: boolean
+  locked?: boolean
+  job?: Role
+}
+export const itemName = (g: Gear, role: Role) =>
+  ['Haven', 'Meadow', 'Ironwood', 'Astral', 'Sunforged'][g.tier] +
+  ' ' +
+  (g.slot ? slots[g.slot] : weapons[g.job ?? role])
+export const initialGrowth = (legacy = false) => ({
+  legacy,
+  stackLocks: [] as number[],
+  stats: [0, 0, 0, 0],
+  ranks: [...Array<number>(5).fill(legacy ? 1 : 0), 0, 0, 0, 0],
+  allowed: [...active],
+  gear: [{ id: 1, slot: 0, level: 1, tier: 0, plus: 0, worn: true }] as Gear[],
+  serial: 1,
+  stones: 0,
+  iron: 0,
+  stars: 0,
+  smithGift: 0,
+  pending: [] as Gear[],
+  supplies: [0, 0, 0],
+})
+export type Growth = ReturnType<typeof initialGrowth>
+export const points = (p: Profile) => (p.level - 1) * 5 - p.growth.stats.reduce((a, b) => a + b, 0)
+export function addGear(p: Profile, slot: number, level: number, tier: number, wear = false) {
+  const g = p.growth
+  const item = {
+    id: ++g.serial,
+    slot,
+    level,
+    tier,
+    plus: 0,
+    worn: wear && !g.gear.some((v) => v.slot === slot && v.worn),
+  }
+  if (g.gear.length < p.bagCapacity) g.gear.push(item)
+  else g.pending.push(item)
+  return item
+}
+export function restoreGrowth(p: Profile, old?: Growth) {
+  if (old) {
+    p.growth = structuredClone(old)
+    return
+  }
+  p.growth = initialGrowth(true)
+  if (p.armor) addGear(p, 1, 2, 0, true)
+  if (p.cloak) addGear(p, 3, 6, 3, true)
+  if (p.charm) addGear(p, 4, 3, 1, true)
+}
+export const worn = (p: Profile, slot: number) => p.growth.gear.find((i) => i.slot === slot && i.worn)
+export const enhancement = [100, 105, 110, 117, 125, 135, 146, 158, 171, 185, 200]
+export const statKeys = ['atk', 'def', 'hp', 'mp', 'crit', 'spd'] as const
+export const statUnit = (key: (typeof statKeys)[number]) => (key === 'crit' || key === 'spd' ? '%' : '')
+export function baseStats(i: Gear) {
+  const power = Math.round((2 + i.level * 2) * (1 + i.tier * 0.38))
+  return {
+    atk:
+      i.slot === 0
+        ? power
+        : i.slot === 4
+          ? Math.ceil(power * 0.55)
+          : i.slot === 5
+            ? Math.ceil(power * 0.16)
+            : 0,
+    def: i.slot === 1 ? power : i.slot ? Math.ceil(power * 0.45) : 0,
+    hp: i.slot === 4 ? power : i.slot ? power * 3 : 0,
+    mp: i.slot === 3 || i.slot === 4 ? Math.ceil(power * 0.6) : 0,
+    crit: i.slot === 3 || i.slot === 4 ? Math.min(4, Math.ceil(power / 16)) : 0,
+    spd: i.slot === 5 ? Math.min(6, Math.ceil(power / 10)) : 0,
+  }
+}
+export function value(i: Gear) {
+  const base = baseStats(i),
+    scale = (n: number) => (n * enhancement[i.plus]) / 100
+  return {
+    atk: scale(base.atk),
+    def: scale(base.def),
+    hp: scale(base.hp),
+    mp: scale(base.mp),
+    crit: scale(base.crit),
+    spd: scale(base.spd),
+  }
+}
+export function breakdown(i: Gear) {
+  const base = baseStats(i),
+    v = value(i)
+  return statKeys
+    .filter((k) => base[k])
+    .map(
+      (k) =>
+        `${k.toUpperCase()} ${v[k]}${statUnit(k)} (Base ${base[k]}${statUnit(k)} +${enhancement[i.plus] - 100}% [+${i.plus}])`,
+    )
+    .join(' · ')
+}
+export function derived(p: Profile, stats = p.growth.stats, gear = true, passive = true) {
+  const [str, agi, int, vit] = stats,
+    r = p.role,
+    mage = r === 'Mage',
+    bow = r === 'Archer',
+    rogue = r === 'Assassin'
+  const [master, body, keen, art] = passive ? p.growth.ranks.slice(5) : [0, 0, 0, 0]
+  let attack = 0,
+    armor = 0,
+    health = 0,
+    energy = 0,
+    precision = 0,
+    haste = 0
+  if (gear)
+    for (const item of p.growth.gear)
+      if (item.worn) {
+        const v = value(item)
+        attack += v.atk
+        armor += v.def
+        health += v.hp
+        energy += v.mp
+        precision += v.crit
+        haste += v.spd
+      }
+  // Preserve small forge bonuses until final combat damage is rounded.
+  const hundredths = (v: number) => Math.round(v * 100) / 100
+  const atk = hundredths(
+    (20 +
+      (p.level - 1) * 2 +
+      (p.blade - 1) * 5 +
+      attack +
+      (mage ? int * 2 : str * (bow || rogue ? 1 : 2) + (bow || rogue ? agi * 2 : 0))) *
+      (1 + master * 0.025),
+  )
+  const def = hundredths((armor + vit * 2) * (1 + body * 0.04)),
+    hp = Math.round((120 + (p.level - 1) * 20 + health + vit * 10) * (1 + body * 0.025)),
+    mana = Math.round(80 + int * 5 + energy)
+  const crit = Math.min(65, hundredths(agi * 0.5 + keen * 1.2 + precision)),
+    damage = 150 + keen * 3 + (mage ? 0 : str * 1.5),
+    speed = hundredths(100 + agi * 1.2 + (bow ? art * 2 : 0) + haste),
+    move = 6.3 + Math.min(2, agi * 0.025)
+  const evade = Math.min(40, agi * 0.3 + (rogue ? art * 1.5 : 0))
+  const cp = Math.round(
+    atk * 4 +
+      def * 3 +
+      hp * 0.3 +
+      mana * 0.25 +
+      crit * 2 +
+      damage -
+      150 +
+      speed -
+      100 +
+      evade * 3 +
+      move * 5 +
+      art * 6 +
+      (passive ? p.growth.ranks.slice(0, 5).reduce((a, b) => a + b, 0) * 4 : 0),
+  )
+  return { atk, def, hp, mana, crit, damage, speed, move, evade, cp }
+}
+export const abilityRank = (p: Profile, k: number) => p.growth.ranks[active.indexOf(k)] ?? 0
+export const skillMultiplier = (rank: number) => 1 + Math.max(0, rank - 1) * 0.12
+export const fee = (p: Profile, k: number, cost: number) =>
+  Math.ceil(cost * (p.role === 'Mage' && active.includes(k) ? 1 - p.growth.ranks[8] * 0.025 : 1))
+export const skillGate = (p: Profile, i: number) => {
+  const current = p.growth.ranks[i],
+    min = [1, 2, 3, 5, 6, 1, 2, 4, 6][i]
+  const level = min + Math.floor((current * (10 - min)) / 9),
+    gold = 10 + (i % 5) * 5 + current * 10 + current * current * 3
+  return {
+    current,
+    level,
+    gold,
+    reason:
+      current >= 10
+        ? 'Mastered'
+        : p.level < level
+          ? 'Requires Lv ' + level
+          : p.gold < gold
+            ? 'Need ' + (gold - p.gold) + ' gold'
+            : '',
+  }
+}
+export const chances = [100, 100, 80, 60, 50, 40, 30, 10, 2.5, 1]
+export const risks = [
+  '100% Guaranteed Success — No risk.',
+  'Safe Tier — If upgrade fails, item stays at its current level.',
+  'WARNING: Downgrade Risk — If upgrade fails, enhancement level will drop by 1!',
+  'DANGER: DESTRUCTION RISK — If upgrade fails, this item will be PERMANENTLY DESTROYED!',
+]
+export function recipe(p: Profile, item: Gear) {
+  const n = item.plus + 1,
+    g = p.growth,
+    tier = Math.min(3, Math.floor(item.plus / 2))
+  const costs: [string, number, number][] = [['Gold', p.gold, 5 * n * n]]
+  if (n <= 6) costs.push(['Stones', g.stones, n])
+  if (tier === 2) costs.push(['Refined Iron', g.iron, n - 3])
+  if (tier === 3) costs.push(['Starlight', g.stars, n - 5])
+  return {
+    n,
+    tier,
+    chance: chances[item.plus],
+    risk: risks[tier],
+    costs,
+    ok: n <= 10 && costs.every(([, have, need]) => have >= need),
+  }
+}
+export const sale = (g: Gear) => 4 + g.level * 2 + g.tier * 6 + g.plus * 3
+export function enhance(p: Profile, id: number, next: number, confirmed: boolean, roll = Math.random()) {
+  const g = p.growth,
+    item = g.gear.find((i) => i.id === id)
+  if (!item || item.plus + 1 !== next || next > 10) return 'Select the current item'
+  const { tier, chance, costs, ok } = recipe(p, item)
+  if (tier === 3 && item.locked) return 'Unlock item first'
+  if (tier === 3 && !confirmed) return 'Destruction risk requires confirmation'
+  if (!ok) return 'Insufficient materials'
+  p.gold -= costs[0][2]
+  if (tier === 3) g.stars -= costs[1][2]
+  else g.stones -= costs[1][2]
+  if (tier === 2) g.iron -= costs[2][2]
+  if (roll * 100 < chance) {
+    item.plus++
+    return 'ENHANCEMENT SUCCESS!'
+  }
+  if (tier === 1) return 'FAILED — SAFE'
+  if (tier === 2) {
+    item.plus--
+    return 'FAILED — LEVEL DOWNGRADED'
+  }
+  g.gear.splice(g.gear.indexOf(item), 1)
+  syncOutfit(p)
+  return 'FAILED — ITEM DESTROYED'
+}
+export function dropTier(boss: boolean, roll = Math.random()) {
+  return boss
+    ? roll < 0.12
+      ? 4
+      : roll < 0.47
+        ? 3
+        : roll < 0.92
+          ? 2
+          : 1
+    : roll < 0.0008
+      ? 4
+      : roll < 0.0068
+        ? 3
+        : roll < 0.0468
+          ? 2
+          : roll < 0.3468
+            ? 1
+            : 0
+}
+export function spoils(p: Hero, level: number) {
+  const g = p.growth,
+    boss = level === 7
+  g.supplies[0] += boss ? 10 : 1
+  if (level >= 4 && level <= 6) g.supplies[1]++
+  if (boss || (level === 6 && Math.random() < 0.04)) g.supplies[2] += boss ? 4 : 1
+  const ilvl = boss ? 7 + Math.floor(Math.random() * 4) : level
+  const item = {
+    id: ++g.serial,
+    slot: Math.floor(Math.random() * slots.length),
+    level: ilvl,
+    tier: dropTier(boss),
+    plus: 0,
+    worn: false,
+  }
+  if (g.pending.length < p.bagCapacity) g.pending.push(item)
+  else p.lootGold += sale(item)
+}
+export function pickup(p: Hero) {
+  const g = p.growth
+  g.stones += g.supplies[0]
+  g.iron += g.supplies[1]
+  g.stars += g.supplies[2]
+  g.supplies.fill(0)
+  g.gear.push(...g.pending.splice(0, p.bagCapacity - g.gear.length))
+}
+export const compatible = (p: Profile, i: Gear) => !i.job || i.job === p.role
+export const junk = (p: Profile) =>
+  p.growth.gear.filter(
+    (i) => !i.worn && !i.locked && !i.tier && !i.plus && !(p.quest === 2 && i.id === p.growth.smithGift),
+  )
+function syncOutfit(p: Profile) {
+  p.armor = !!worn(p, 1)
+  p.cloak = !!worn(p, 3)
+  p.charm = !!worn(p, 4)
+}
+function dress(p: Profile, best: boolean) {
+  const before = derived(p).cp
+  for (let slot = 0; slot < slots.length; slot++) {
+    const current = worn(p, slot)
+    if (current?.locked) continue
+    let pick = best ? current : undefined,
+      score = derived(p).cp
+    if (current) current.worn = false
+    if (best)
+      for (const item of p.growth.gear) {
+        if (item.slot !== slot || !compatible(p, item)) continue
+        item.worn = true
+        const cp = derived(p).cp
+        item.worn = false
+        if (cp > score) {
+          pick = item
+          score = cp
+        }
+      }
+    if (pick) pick.worn = true
+  }
+  syncOutfit(p)
+  return best ? 'Auto-Equip · +' + (derived(p).cp - before) + ' CP' : 'Unlocked gear removed'
+}
+export const actions = [
+  'expandBag',
+  'lockGear',
+  'autoEquip',
+  'strip',
+  'removeGear',
+  'junk',
+  'lockStack',
+  'train',
+  'allocate',
+  'respec',
+  'wear',
+  'sell',
+  'enhance',
+  'smith',
+  'supplies',
+  'autoSkill',
+] as const
+export type ProgressAction = (typeof actions)[number]
+export function progress(p: Hero, action: ProgressAction, args: string) {
+  if (action === 'autoEquip' || action === 'strip') return dress(p, action === 'autoEquip')
+  if (!/^\d+(,\d+)*$/.test(args) && action !== 'smith' && action !== 'respec') return 'Invalid selection'
+  const [id, n, confirm] = args.split(',').map(Number),
+    g = p.growth
+  if (action === 'expandBag') {
+    const cost = expansionPrice(p.bagCapacity)
+    if (!cost || id !== p.bagCapacity) return 'Check current bag capacity'
+    if (p.gold < cost) return 'Not enough gold'
+    p.gold -= cost
+    p.bagCapacity += 5
+    return 'Bag expanded · ' + p.bagCapacity + ' slots'
+  }
+  if (action === 'lockStack') {
+    if (id < 1 || id > 13) return 'Invalid stack'
+    g.stackLocks = (g.stackLocks ?? []).filter((k) => k !== id)
+    if (n === 1) g.stackLocks.push(id)
+    return n === 1 ? 'Stack locked' : 'Stack unlocked'
+  }
+  if (action === 'junk') {
+    const items = junk(p)
+    if (!items.length || args !== items.map((i) => i.id).join()) return 'Inventory changed · Review junk'
+    const sum = items.reduce((n, i) => n + sale(i), 0)
+    g.gear = g.gear.filter((i) => !items.includes(i))
+    p.gold += sum
+    return 'Sold ' + items.length + ' items · +' + sum + ' gold'
+  }
+  if (action === 'allocate') {
+    const values = args.split(',').map(Number)
+    if (
+      values.length !== 4 ||
+      !values.every((v) => Number.isSafeInteger(v) && v >= 0) ||
+      values.reduce((a, b) => a + b, 0) > points(p)
+    )
+      return 'Check available points'
+    values.forEach((v, j) => (g.stats[j] += v))
+    return 'Attributes applied'
+  }
+  if (action === 'respec') {
+    if (p.gold < 25 || !g.stats.some(Boolean)) return 'Reset costs 25 gold'
+    p.gold -= 25
+    g.stats.fill(0)
+    return 'Stat points refunded'
+  }
+  if (action === 'train') {
+    if (!Number.isInteger(id) || id < 0 || id > 8) return 'Select a skill'
+    const gate = skillGate(p, id)
+    if (gate.current !== n) return 'Check skill level'
+    if (gate.reason) return gate.reason
+    p.gold -= gate.gold
+    g.ranks[id]++
+    return 'Skill learned · Lv ' + g.ranks[id]
+  }
+  if (action === 'autoSkill') {
+    if (!abilityRank(p, id)) return 'Unlock in Skills [K]'
+    g.allowed = g.allowed.filter((k) => k !== id)
+    if (n === 1) g.allowed.push(id)
+    return ''
+  }
+  if (action === 'supplies') {
+    if (p.flying || distance(p, town[1]) > 5.6) return 'Visit the Quartermaster'
+    const cost = [5, 18, 125][id]
+    if (!cost || p.gold < cost) return 'Not enough gold'
+    p.gold -= cost
+    if (id === 0) g.stones++
+    else if (id === 1) g.iron++
+    else g.stars++
+    return 'Material purchased'
+  }
+  if (action === 'smith') {
+    if (p.flying || distance(p, town[3]) > 5.6) return 'Visit the Blacksmith'
+    if (p.quest === 2 && !g.legacy && !g.smithGift) {
+      const item = g.gear.find((i) => i.plus === 0 && i.worn) ?? g.gear.find((i) => i.plus === 0)
+      if (!item) {
+        if (g.gear.length >= p.bagCapacity) return 'Sell an item to make room'
+        g.smithGift = addGear(p, 2, 2, 1).id
+      } else g.smithGift = item.id
+      g.stones += 4
+      p.gold += 25
+      p.progress = 1
+      return 'Art of the Forge · +4 Stones · +25 gold'
+    }
+    return 'Choose an item to enhance'
+  }
+  const item = g.gear.find((i) => i.id === id)
+  if (!item) return 'Select equipment'
+  if (action === 'enhance') return enhance(p, id, n, confirm === 1)
+  if (action === 'lockGear') {
+    item.locked = n === 1
+    return item.locked ? 'Item locked' : 'Item unlocked'
+  }
+  if (action === 'removeGear') {
+    if (item.locked) return 'Unlock item first'
+    item.worn = false
+    syncOutfit(p)
+    return 'Unequipped'
+  }
+  if (action === 'wear') {
+    if (!compatible(p, item)) return 'Wrong class'
+    if (worn(p, item.slot)?.locked) return 'Unlock equipped item first'
+    if (item.slot === 1) p.armor = true
+    if (item.slot === 3) p.cloak = true
+    if (item.slot === 4) p.charm = true
+    for (const i of g.gear) if (i.slot === item.slot) i.worn = i === item
+    return 'Equipped · ' + itemName(item, p.role)
+  }
+  if (action !== 'sell' || item.locked) return 'Unlock item first'
+  if (item.worn || (p.quest === 2 && id === g.smithGift)) return 'Equip another item first'
+  p.gold += sale(item)
+  g.gear.splice(g.gear.indexOf(item), 1)
+  syncOutfit(p)
+  return 'Sold · +' + sale(item) + ' gold'
+}

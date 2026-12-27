@@ -1,0 +1,1728 @@
+import { Encounters, center as arenaX, type Overview } from './encounters.ts'
+import * as RPG from './progression.ts'
+import {
+  mounts,
+  initialStable,
+  mountSkills,
+  signatures,
+  stableActions,
+  stableAction,
+  rideChoice,
+  mountLoot,
+  unlock,
+  type StableAction,
+} from './mounts.ts'
+import { rangedImpact, techniques, type Role } from './classes.ts'
+import { slide } from './world/collision.ts'
+import type { SocialCommand, Notice, Roster } from './community.ts'
+import {
+  arrival,
+  clamp,
+  distance,
+  floorAt,
+  arch,
+  arenaRadius,
+  excluded,
+  huntingGround,
+  huntBounds,
+  town,
+  meadow,
+  ironwood,
+  nest,
+  terrain,
+} from './world/land.ts'
+import type { Point } from './world/land.ts'
+
+export const swings = [0.43, 0.38, 0.58]
+export const skills = [
+  {
+    key: 'R',
+    name: 'Basic Attack',
+    cost: 0,
+    cd: 0.43,
+    range: 4,
+    power: 24,
+    text: 'Chain two cuts and a staggering 150% overhead finisher. Breathe flame while mounted.',
+  },
+  {
+    key: '1',
+    name: 'Whirlwind Cleave',
+    cost: 12,
+    cd: 3,
+    range: 5,
+    power: 15,
+    text: 'Spin through nearby foes three times.',
+  },
+  {
+    key: '2',
+    name: 'Vanguard Charge',
+    cost: 12,
+    cd: 4,
+    range: 10,
+    power: 36,
+    text: 'Shoulder rush. Knock back and stun enemies in your path.',
+  },
+  {
+    key: '3',
+    name: 'Earthshatter Leap',
+    cost: 16,
+    cd: 6,
+    range: 6,
+    power: 49,
+    text: 'Leap forward and stagger foes around your landing.',
+  },
+  {
+    key: '4',
+    name: 'Warlord’s Roar',
+    cost: 12,
+    cd: 16,
+    range: 0,
+    power: 0,
+    text: '8s of +25% attack and defense. Recover up to 5 HP per second.',
+  },
+  {
+    key: 'H',
+    name: 'Health potion',
+    cost: 0,
+    cd: 4,
+    range: 0,
+    power: 60,
+    text: 'Restore 60 HP or 130 with a greater potion.',
+  },
+  { key: 'F', name: 'Mount', cost: 0, cd: 0.6, range: 0, power: 0, text: 'Mount or dismount anywhere.' },
+  {
+    key: '5',
+    name: 'Execution Cross',
+    cost: 24,
+    cd: 12,
+    range: 17,
+    power: 32,
+    text: 'Twin diagonal cuts followed by a crushing blade wave.',
+  },
+]
+const daggerTimes = [0.29, 0.31, 0.44]
+export const comboTimes = (role: Role) => (role === 'Assassin' ? daggerTimes : swings)
+export function kit(role: Role) {
+  if (role === 'Warrior') return skills
+  return skills.map((s, i) => {
+    const info = techniques[role][i === 7 ? 5 : i]
+    if (!info || i === 5) return s
+    return {
+      ...s,
+      name: info[0],
+      cd: role === 'Assassin' ? [0.29, 5, 5.5, 7, 17, 0, 0, 15][i] : s.cd,
+      text: info[1],
+      range:
+        role === 'Assassin'
+          ? [3.8, 11, 4.4, 11, 0, 0, 0, 9][i]
+          : i === 4
+            ? 0
+            : i === 2 && role === 'Mage'
+              ? 7
+              : 20,
+      power: (role === 'Assassin'
+        ? [21, 57, 17, 49, 0, 0, 0, 24]
+        : role === 'Mage'
+          ? [31, 73, 45, 64, 0, 0, 0, 156]
+          : [29, 23, 36, 65, 0, 0, 0, 26])[i],
+    }
+  })
+}
+export const kits = { Assassin: kit('Assassin'), Warrior: skills, Archer: kit('Archer'), Mage: kit('Mage') }
+export const quests = [
+  {
+    name: 'Adventurer’s Readiness',
+    task: 'Meet Elder Kael, then the Quartermaster',
+    count: 2,
+    xp: 60,
+    goal: town[0],
+    reward: '10 potions · 35 gold',
+  },
+  {
+    name: 'Clearing Verdant Meadow',
+    task: 'Defeat meadow beasts · Lv 1–2',
+    count: 5,
+    xp: 120,
+    goal: meadow,
+    reward: '5 potions · Uncommon weapon',
+  },
+  {
+    name: 'Steel Mastery',
+    task: 'Use class attacks on Lv 2–3 beasts',
+    count: 6,
+    xp: 160,
+    goal: meadow,
+    reward: '5 potions · Defense charm',
+  },
+  {
+    name: 'Frontier of Ironwood Plains',
+    task: 'Defeat Ironwood hunters · Lv 4–5',
+    count: 6,
+    xp: 310,
+    goal: ironwood,
+    reward: '6 greater potions · Rare weapon',
+  },
+  {
+    name: 'Wings Over Windreach',
+    task: 'Fly above the Sanctum arch · 12 m up',
+    count: 1,
+    xp: 460,
+    goal: arch,
+    reward: '5 greater potions',
+  },
+  {
+    name: 'War Preparations',
+    task: 'Defeat Ironhide elites or buy 6 potions',
+    count: 6,
+    xp: 650,
+    goal: ironwood,
+    reward: '8 greater potions · Epic cloak · Battle Ram · Royal Seal',
+  },
+  {
+    name: 'Trial of Titan’s Sanctum',
+    task: 'Defeat the Titan · Lv 7+',
+    count: 1,
+    xp: 500,
+    goal: nest,
+    reward: '3 crystals · 80 gold',
+  },
+  {
+    name: 'Frontier Patrol',
+    task: 'Defeat any foes',
+    count: 6,
+    xp: 170,
+    goal: ironwood,
+    reward: '15 gold',
+  },
+]
+export function questFor(p: Profile, index = p.quest) {
+  const q = quests[index]
+  if (!p.growth.legacy) {
+    if (index === 0)
+      return {
+        ...q,
+        name: 'Adventurer’s Awakening',
+        task: p.progress ? 'K · Learn skill 1 and first passive' : 'Speak with Elder Kael',
+      }
+    if (index === 1)
+      return { ...q, name: 'Verdant Meadow Hunt', xp: 65, reward: '5 potions · Meadow weapon · 3 stones' }
+    // Offset the replaced Steel Mastery kills and deferred meadow XP before scouting.
+    if (index === 3) return { ...q, xp: q.xp + 6 * 24 + 55 }
+    if (index === 2)
+      return {
+        ...q,
+        name: 'Art of the Forge',
+        goal: town[3],
+        count: 2,
+        xp: 160,
+        task: p.progress ? 'Enhance equipment to +1' : 'Visit the Blacksmith',
+      }
+  }
+  return q
+}
+export const goalFor = (p: Profile) => (!p.quest && p.growth.legacy ? town[p.progress] : questFor(p).goal)
+export const matchesQuest = (q: number, m: Foe) =>
+  q === 1
+    ? m.level <= 2
+    : q === 2
+      ? m.level === 2 || m.level === 3
+      : q === 3
+        ? m.level === 4 || m.level === 5
+        : q === 5
+          ? m.level === 6
+          : q === 6
+            ? m.boss
+            : q === 7 && !m.boss
+export const canFight = (p: Hero) =>
+  p.quest >= 6 && p.level >= 7 && !p.flying && distance(p, nest) <= arenaRadius && p.y < 29
+export const maxHP = (lv: number) => 120 + 20 * (lv - 1)
+export const needed = (lv: number) => 100 * lv
+export type Profile = ReturnType<typeof initialStable> & {
+  bagCapacity: number
+  growth: RPG.Growth
+  role: Role
+  story: number
+  greater: number
+  charm: boolean
+  cloak: boolean
+  armor: boolean
+  lootGold: number
+  lootPotions: number
+  lootGear: number
+  lootArmor: boolean
+  name: string
+  level: number
+  xp: number
+  gold: number
+  crystals: number
+  potions: number
+  blade: number
+  quest: number
+  progress: number
+}
+export const starter = (name = 'Kael'): Profile => ({
+  name,
+  role: 'Warrior',
+  ...initialStable(),
+  bagCapacity: 40,
+  growth: RPG.initialGrowth(),
+  level: 1,
+  xp: 0,
+  gold: 0,
+  crystals: 0,
+  story: 2,
+  potions: 0,
+  greater: 0,
+  charm: false,
+  cloak: false,
+  armor: false,
+  lootGold: 0,
+  lootPotions: 0,
+  lootGear: 0,
+  lootArmor: false,
+  blade: 1,
+  quest: 0,
+  progress: 0,
+})
+export type Body = Point & { y: number; yaw: number; hp: number; id: string }
+export type Hero = Body &
+  Profile & {
+    room: string
+    stage: number
+    downed: boolean
+    revive: number
+    resetSeq: number
+    grace: number
+    collect: boolean
+    riding: number
+    ward: number
+    flying: boolean
+    vx: number
+    vz: number
+    energy: number
+    crouch: number
+    combo: number
+    window: number
+    queued: boolean
+    roar: number
+    jumpGrace: number
+    facingLock: number
+    boosting: boolean
+    locked: string
+    charge: number
+    leap: number
+    speed: number
+    vy: number
+    mp: number
+    mountCD: number[]
+    castMount: number
+    castTime: number
+    radiance: number
+    cds: number[]
+    dash: number
+    recovery: number
+  }
+export type Motion = {
+  manual?: boolean
+  x: number
+  z: number
+  yaw: number
+  lift: number
+  pitch?: number
+  face?: number
+  fast: boolean
+}
+export const still = (): Motion => ({ x: 0, z: 0, yaw: 0, lift: 0, fast: false })
+export type Foe = Body & {
+  kind: string
+  level: number
+  max: number
+  room?: string
+  special?: string
+  aggroTargetId?: string
+  alert?: number
+  evading?: boolean
+  slow?: number
+  poise?: number
+  ready?: boolean
+  victim?: string
+  strike?: number
+  warning?: number
+  blast?: Point
+  passive?: boolean
+  stun?: number
+  stagger?: number
+  boss: boolean
+  home: Point
+  wait: number
+  cd: number
+}
+export type Node = Point & { id: string; wait: number }
+export const extras = [
+  ...RPG.actions,
+  ...stableActions,
+  'mountSkill',
+  'encounter',
+  'unstuck',
+  'elder',
+  'merchant',
+  'buy',
+  'gear',
+  'collect',
+  'manualLoot',
+  'autoLoot',
+  'gather',
+  'forge',
+  'brew',
+  'return',
+] as const
+export type Action = (typeof extras)[number] | number | 'gather' | 'forge' | 'brew' | 'return'
+export type Effect = {
+  actor: string
+  skill: number
+  target?: string
+  endpoint?: Point
+  origin?: Point
+  chain?: Point[]
+  reveal?: number
+  amount?: number
+  crit?: boolean
+  stage?: number
+  damageOnly?: boolean
+  landing?: boolean
+  heal?: boolean
+  message?: string
+}
+export type Snapshot = {
+  encounters?: Overview
+  heroes: Hero[]
+  foes: Foe[]
+  nodes: Node[]
+  events: Effect[]
+}
+export type ServerMessage =
+  | Notice
+  | { type: 'roster'; data: Roster }
+  | { type: 'state'; tick: number; ack: number; data: Snapshot }
+  | { type: 'hello'; id: string; token: string }
+  | { type: 'chat'; name: string; text: string }
+export type Command =
+  | SocialCommand
+  | { type: 'join'; token: string }
+  | { type: 'move'; seq: number; motion: Motion }
+  | { type: 'act'; action: Action; lock?: string }
+  | { type: 'chat'; text: string }
+export const spawn = (id: string, p: Profile): Hero => ({
+  ...p,
+  id,
+  ...arrival,
+  y: floorAt(arrival.x, arrival.z),
+  yaw: 0,
+  hp: RPG.derived(p).hp,
+  mp: RPG.derived(p).mana,
+  room: '',
+  stage: 0,
+  downed: false,
+  revive: 0,
+  resetSeq: 0,
+  grace: 0,
+  collect: true,
+  riding: -1,
+  ward: 0,
+  flying: false,
+  vy: 0,
+  vx: 0,
+  vz: 0,
+  energy: 0,
+  crouch: 0,
+  combo: 0,
+  window: 0,
+  queued: false,
+  roar: 0,
+  jumpGrace: 0,
+  facingLock: 0,
+  boosting: false,
+  locked: '',
+  charge: 0,
+  leap: 0,
+  speed: 0,
+  dash: 0,
+  recovery: 0,
+  mountCD: [0, 0],
+  castMount: -1,
+  castTime: 0,
+  radiance: 0,
+  cds: skills.map(() => 0),
+})
+export function migrate(data: Partial<Profile>): Profile {
+  const p = { ...starter(), ...data }
+  if (!Array.isArray(data.mounts)) {
+    p.mounts = [8]
+    p.equipped = 8
+  } else {
+    p.mounts = [...p.mounts]
+    p.seals = [...p.seals]
+  }
+  if (data.story !== 2) {
+    // Old objectives have no equivalent counters. Keep inventory and map to a safe tier.
+    p.quest = p.quest === 0 ? 0 : p.level >= 5 ? 4 : p.level >= 4 ? 3 : p.level >= 3 ? 2 : 1
+    p.progress = 0
+    p.story = 2
+    if (p.quest) p.potions = Math.max(p.potions, 10)
+    if (p.quest >= 3) p.charm = true
+    if (p.quest >= 4) p.blade = Math.max(4, p.blade)
+  }
+  RPG.restoreGrowth(p, data.growth)
+  p.bagCapacity = Math.min(
+    100,
+    5 *
+      Math.ceil(
+        Math.max(40, Number.isFinite(p.bagCapacity) ? p.bagCapacity : 40, p.growth.gear.length) / 5,
+      ),
+  )
+  return p
+}
+const savedKeys = Object.keys(starter()) as (keyof Profile)[]
+export const profile = (p: Hero): Profile => Object.fromEntries(savedKeys.map((k) => [k, p[k]])) as Profile
+
+const kinds = [
+  '',
+  'Meadow Boar',
+  'Moss Slime',
+  'Young Wolf',
+  'Timber Stalker',
+  'Ironwood Direwolf',
+  'Ironhide Golem',
+  'Sanctum Titan',
+]
+const health = [0, 405, 475, 550, 640, 710, 815, 1850]
+export function move(p: Hero, input: Motion, dt: number) {
+  if (!Number.isFinite(dt) || dt <= 0) return
+  if (
+    !Number.isFinite(input.x) ||
+    !Number.isFinite(input.z) ||
+    !Number.isFinite(input.yaw) ||
+    !Number.isFinite(input.lift)
+  )
+    input = still()
+  const surge = p.castTime > 1.48 && [0, 1, 2, 4].includes(p.castMount)
+  if (surge) input = { ...still(), yaw: p.yaw, z: 1, fast: true }
+  const { x, z, yaw, lift, fast } = input
+  if (input.manual || input.lift > 0) {
+    p.facingLock = p.dash = p.charge = p.leap = 0
+    if (p.speed > 16 && !p.flying) p.speed = 10
+  }
+  const dash = p.dash > 0
+  p.dash = Math.max(0, p.dash - dt)
+  // Motion.yaw is the camera basis. Body.yaw persists independently in snapshots.
+  const len = Math.hypot(x, z)
+  const desired = len < 0.001 ? (Number.isFinite(input.face) ? input.face! : p.yaw) : yaw + Math.atan2(x, z)
+  const diff = (!input.manual && Number.isFinite(input.face) ? input.face! : desired) - p.yaw
+  const error = Math.atan2(Math.sin(diff), Math.cos(diff))
+  const rate = p.flying ? 5.6 : 15
+  if ((len || input.face !== undefined) && !dash && !p.facingLock)
+    p.yaw += clamp(error, -rate * dt, rate * dt)
+  p.facingLock = Math.max(0, p.facingLock - dt)
+  p.boosting = p.flying && fast
+  const floor = floorAt(p.x, p.z)
+  const grounded = p.y <= floor + 0.02
+  p.jumpGrace = Math.max(0, p.jumpGrace - dt)
+  if (!p.flying && (grounded || p.jumpGrace > 0) && lift > 0 && !p.crouch) {
+    p.jumpGrace = 0
+    p.crouch = 0.078
+  }
+  const jumping = p.crouch > 0 && p.crouch <= dt
+  p.crouch = Math.max(0, p.crouch - dt)
+  const pitch = z > 0 && Number.isFinite(input.pitch) ? input.pitch! : 0
+  const climb = lift || -pitch
+  const charge = p.flying ? clamp((fast ? 0.8 : 0) + Math.max(0, -climb) * 0.72) : 0
+  p.energy += (charge - p.energy) * (1 - Math.exp(-dt * (charge > p.energy ? 2.9 : climb > 0 ? 2.2 : 1.35)))
+  const multiplier = p.riding < 0 ? 1 : 1 + mounts[p.riding].speed / 100
+  const speed = dash
+    ? p.flying
+      ? 54
+      : 28
+    : p.flying
+      ? (19.7 + 24 * p.energy) * (p.riding < 0 ? 1 : multiplier / 1.85)
+      : floor < 0
+        ? 4
+        : fast
+          ? 10 * multiplier
+          : (6.3 + Math.min(2, p.growth.stats[1] * 0.025)) * multiplier
+  // Brake into reversals and accelerate out, keeping thrust on the nose.
+  const independent = !p.flying && !dash && len > 0 && (input.manual || input.face !== undefined)
+  const alignment = independent ? 1 : Math.max(0, Math.cos(desired - p.yaw))
+  const target =
+    speed *
+    (surge ? 1.65 : 1) *
+    (p.radiance > 0 ? 1.25 : 1) *
+    (p.role === 'Assassin' && p.roar && !p.flying && p.riding < 0 ? 1.3 : 1) *
+    Math.min(1, len) *
+    alignment
+  const gain = 1 - Math.exp(-dt * (p.flying ? (len ? 5.8 : 9) : grounded ? 14 : 3))
+  p.speed = dash ? speed : p.speed + (target - p.speed) * gain
+  if (p.speed < 0.001) p.speed = 0
+  const travel = independent ? desired : p.yaw
+  p.vx = Math.sin(travel) * p.speed
+  p.vz = -Math.cos(travel) * p.speed
+  if (dash && p.role === 'Archer' && !p.flying) {
+    p.vx *= -1
+    p.vz *= -1
+  }
+  slide(p, p.vx * dt, p.vz * dt)
+  if (p.room) {
+    if (p.room.startsWith('rift')) {
+      const radius = Math.hypot(p.x - arenaX, p.z)
+      if (radius > 46) {
+        p.x = arenaX + ((p.x - arenaX) * 46) / radius
+        p.z *= 46 / radius
+      }
+    } else {
+      p.x = clamp(p.x, arenaX - 17, arenaX + 17)
+      p.z = clamp(p.z, p.stage === 1 ? 15 : p.stage === 2 ? -13 : -45, 46)
+    }
+  }
+  if (p.castMount === 6 && p.castTime > 1.26)
+    p.vy = -Math.max(12, (p.y - floorAt(p.x, p.z) - 1.9) / Math.max(0.025, p.castTime - 1.26))
+  const ground = floorAt(p.x, p.z) + (p.flying ? 1.9 : 0)
+  if (p.flying) p.vy += (climb * ((climb < 0 ? 15 : 12) + 13 * p.energy) - p.vy) * (1 - Math.exp(-7 * dt))
+  else p.vy = jumping ? (p.riding === 2 ? 12 : 9) : Math.max(-26, p.vy - 24 * dt)
+  p.y = clamp(p.y + p.vy * dt, ground, 130)
+  if (dash && !p.dash) {
+    p.speed *= 0.26
+    p.vx *= 0.26
+    p.vz *= 0.26
+  }
+  if (p.y <= ground && p.vy < 0) p.vy = 0
+}
+
+function constrainFoe(m: Foe) {
+  if (m.boss) return
+  if (excluded(m)) Object.assign(m, m.home)
+  // Authored packs stay inside the plateau even during knockback or overlapping pushes.
+  if (huntingGround(m.home) && (m.aggroTargetId || m.evading)) {
+    m.x = clamp(m.x, 29, 188)
+    m.z = clamp(m.z, -36, 36)
+  } else if (huntingGround(m.home)) {
+    m.x = clamp(m.x, huntBounds.west, huntBounds.east)
+    m.z = clamp(m.z, -huntBounds.side, huntBounds.side)
+  }
+  m.y = floorAt(m.x, m.z)
+}
+export class Realm {
+  encounters = new Encounters(this)
+  enemies(p: Hero) {
+    return p.room ? (this.encounters.room(p)?.foes ?? []) : this.foes
+  }
+  heroes = new Map<string, Hero>()
+  inputs = new Map<string, Motion>()
+  foes: Foe[] = []
+  nodes: Node[] = []
+  events: Effect[] = []
+  assists = new Map<string, Set<string>>()
+  time = 0
+  constructor() {
+    const monster = (x: number, z: number, level: number) => {
+      if (level !== 7 && !huntingGround({ x, z })) return
+      const max = health[level]
+      this.foes.push({
+        id: 'm' + this.foes.length,
+        x,
+        z,
+        level,
+        kind: kinds[level],
+        max,
+        hp: max,
+        y: floorAt(x, z),
+        yaw: -1.57,
+        boss: level === 7,
+        home: { x, z },
+        wait: 0,
+        cd: 0,
+        passive: level <= 2,
+      })
+    }
+    for (const field of [meadow, ironwood]) {
+      for (let row = 0; row < 4; row++)
+        for (let col = 0; col < 5; col++) {
+          const tier = field === meadow ? 1 : 4
+          monster(
+            (field === meadow ? 52 : 117) + col * 13,
+            (row - 1.5) * 10 + (col % 2 ? 2 : 0),
+            tier + ((row + col) % 3),
+          )
+        }
+      for (const z of [-37, 37]) this.nodes.push({ x: field.x, z, wait: 0, id: 'c' + this.nodes.length })
+    }
+    monster(nest.x, 0, 7)
+  }
+  private freeSpot(p: Hero) {
+    // Southern plaza stays south of the fountain and well inside the outer towers.
+    const occupied: Point[] = [
+      ...town,
+      ...Array.from(this.heroes.values()).filter((h) => h !== p),
+      { x: 9, z: 5.25 },
+      { x: -9, z: 5.25 },
+    ]
+    let best = arrival,
+      clear = -1
+    for (let i = 0; i < 16; i++) {
+      const angle = (i * Math.PI) / 8,
+        r = i % 2 ? 3 : 5.5
+      const spot = { x: r * Math.cos(angle), z: arrival.z + r * Math.sin(angle) }
+      if (floorAt(spot.x, spot.z) !== 23.75) continue
+      const gap = Math.min(...occupied.map((h) => distance(h, spot)))
+      if (gap > clear) {
+        clear = gap
+        best = spot
+      }
+    }
+    return best
+  }
+  resetHero(p: Hero, spot = this.freeSpot(p)) {
+    this.attacks = this.attacks.filter((a) => a.p !== p)
+    this.inputs.set(p.id, still())
+    const resetSeq = p.resetSeq + 1
+    Object.assign(p, spawn(p.id, profile(p)), spot, { y: floorAt(spot.x, spot.z), grace: 2.5, resetSeq })
+  }
+  join(id: string, data: Profile) {
+    const p = spawn(id, migrate(data))
+    if ([...this.heroes.values()].some((h) => distance(h, p) < 2.5)) Object.assign(p, this.freeSpot(p))
+    this.heroes.set(id, p)
+    this.inputs.set(id, still())
+    return p
+  }
+  leave(id: string) {
+    const h = this.heroes.get(id)
+    if (h) this.encounters.leave(h)
+    this.attacks = this.attacks.filter((a) => a.p.id !== id)
+    this.heroes.delete(id)
+    this.inputs.delete(id)
+    for (const set of this.assists.values()) set.delete(id)
+  }
+  message(p: Hero, message: string) {
+    this.events.push({ actor: p.id, skill: -1, message })
+  }
+  award(p: Hero, xp: number, gold: number) {
+    p.gold += gold
+    p.xp += xp
+    this.message(p, '+' + xp + ' XP' + (gold ? '   ·   +' + gold + ' gold' : ''))
+    while (p.level < 100 && p.xp >= needed(p.level)) {
+      p.xp -= needed(p.level++)
+      p.hp = RPG.derived(p).hp
+      p.mp = RPG.derived(p).mana
+      this.message(p, 'Level ' + p.level + ' reached! +5 stat points · Status [C]')
+      if (p.level === 3) this.message(p, 'First Bridle unlocked · Visit the Stable Master with V')
+    }
+  }
+  advance(p: Hero, index: number) {
+    if (p.quest !== index) return
+    const q = questFor(p)
+    if (++p.progress < q.count) return
+    p.progress = 0
+    p.quest = Math.min(p.quest + 1, quests.length - 1)
+    if (index || p.growth.legacy) p.potions += [10, 5, 5, 0, 0, 0, 0, 0][index]
+    p.greater += [0, 0, 0, 6, 5, 8, 0, 0][index]
+    if (index === 1 || index === 3) p.blade = Math.max(p.blade, index === 1 ? 2 : 4)
+    if (index === 3) RPG.addGear(p, 0, 5, 2)
+    if (index === 1) {
+      p.growth.stones += 3
+      RPG.addGear(p, 0, 2, 1)
+    }
+    if (index === 2) {
+      p.charm = true
+      RPG.addGear(p, 4, 3, 1, true)
+    }
+    if (index === 5) {
+      p.cloak = true
+      RPG.addGear(p, 3, 6, 3, true)
+      p.seals[1]++
+      this.message(p, unlock(p, 5))
+    }
+    if (index === 3 && !p.mounts.some((i) => i >= 6))
+      this.message(p, 'Trial Storm Gryphon lent for scouting · F')
+    if (index === 4 && p.riding === 6 && !p.mounts.includes(6)) {
+      p.flying = false
+      p.riding = -1
+      p.vy = 0
+      p.speed = 0
+      this.message(p, 'Scouting complete · Trial gryphon returned')
+    }
+    this.award(p, q.xp, index === 0 ? (p.growth.legacy ? 35 : 0) : 15)
+    this.message(p, q.reward)
+    this.message(p, q.name + ' complete')
+  }
+  collect(p: Hero) {
+    if (p.growth.pending.length && p.growth.gear.length === p.bagCapacity)
+      this.message(p, 'Bag full · Sell gear and collect pending loot')
+    if (p.lootGold)
+      this.message(
+        p,
+        '+' +
+          p.lootGold +
+          ' gold' +
+          (p.lootPotions ? ' · +' + p.lootPotions + ' potion' : '') +
+          (p.lootArmor ? ' · Leather armor' : ''),
+      )
+    RPG.pickup(p)
+    if (p.lootArmor) {
+      p.armor = true
+      RPG.addGear(p, 1, 4, 0, true)
+    }
+    p.lootArmor = false
+    p.gold += p.lootGold
+    p.potions += p.lootPotions
+    p.crystals += p.lootGear
+    p.lootGold = p.lootPotions = p.lootGear = 0
+  }
+  private attacks: {
+    p: Hero
+    k: number
+    stage: number
+    time: number
+    origin: Point
+    yaw: number
+    center?: Point
+    victim?: string
+    interrupted?: boolean
+    shots?: number
+    hits: Set<string>
+  }[] = []
+  // Each rush can hit a foe once anywhere along the path, including at launch.
+  private rushHits = new WeakMap<Hero, Set<string>>()
+  // Trusted, short-lived checkpoint for stateless server workers. Rebind references
+  // to live actors rather than hydrating a second copy of the same combatant.
+  checkpoint() {
+    const e = this.encounters
+    return {
+      heroes: [...this.heroes.values()],
+      inputs: [...this.inputs],
+      time: this.time,
+      foes: this.foes,
+      nodes: this.nodes,
+      assists: [...this.assists].map(([key, set]) => [key, [...set]] as const),
+      rush: [...this.heroes.values()].map((h) => [h.id, [...(this.rushHits.get(h) ?? [])]] as const),
+      attacks: this.attacks.map((a) => ({ ...a, p: a.p.id, hits: [...a.hits] })),
+      rooms: [...e.rooms.values()].map((r) => ({ ...r, summary: [...r.summary] })),
+      raid: e.raid?.id,
+      checks: [...e.checks],
+      serial: e.serial,
+      next: e.next,
+      cooldown: e.cooldown,
+    }
+  }
+  restore(s: ReturnType<Realm['checkpoint']>) {
+    this.heroes = new Map(s.heroes.map((h) => [h.id, h]))
+    this.inputs = new Map(s.inputs)
+    this.time = s.time
+    this.foes = s.foes
+    this.nodes = s.nodes
+    this.assists = new Map(s.assists.map(([k, v]) => [k, new Set(v)]))
+    for (const [id, v] of s.rush) this.rushHits.set(this.heroes.get(id)!, new Set(v))
+    this.attacks = s.attacks.map((a) => ({ ...a, p: this.heroes.get(a.p)!, hits: new Set(a.hits) }))
+    const e = this.encounters
+    e.serial = s.serial
+    e.next = s.next
+    e.cooldown = s.cooldown
+    e.checks = new Set(s.checks)
+    for (const r of s.rooms) {
+      r.allies = r.allies.map((a) =>
+        Object.assign(
+          r.scores.find((s) => s.id === a.id)!,
+          a,
+        ),
+      )
+      e.rooms.set(r.id, { ...r, summary: new Map(r.summary) })
+    }
+    e.raid = e.rooms.get(s.raid ?? '')
+  }
+  private tickMount(p: Hero, dt: number) {
+    for (let j = 0; j < 2; j++) p.mountCD[j] = Math.max(0, p.mountCD[j] - dt)
+    p.radiance = Math.max(0, p.radiance - dt)
+    if (!p.castTime) return
+    const id = p.castMount,
+      old = p.castTime
+    p.castTime = Math.max(0, old - dt)
+    if (!p.castTime) p.castMount = -1
+    if (!mountSkills[p.riding]?.includes(id)) return
+    const channel = id === 5 || id === 7
+    const impact = id === 6 ? 1.21 : id === 3 ? 1.73 : id === 8 ? 1.86 : 1.58
+    const rush = id <= 2 || id === 4
+    const hits = rush ? this.rushHits.get(p) : undefined
+    if (rush) {
+      if (old <= 1.48) return
+    } else if (
+      channel ? Math.ceil(old * 4) === Math.ceil(p.castTime * 4) : old <= impact || p.castTime > impact
+    )
+      return
+    for (const m of this.foes) {
+      if (!m.hp || hits?.has(m.id) || (m.boss && !canFight(p))) continue
+      const d = distance(p, m),
+        forward = (m.x - p.x) * Math.sin(p.yaw) - (m.z - p.z) * Math.cos(p.yaw)
+      if (d > [5, 5, 6, 14, 8, 17, 12, 23, 12][id] || Math.abs(p.y - m.y) > (p.flying ? 13 : 4)) continue
+      if (
+        (channel || id === 3) &&
+        (forward < 0 || d * d - forward * forward > (id === 7 ? 2.4 : 1 + forward * 0.49) ** 2)
+      )
+        continue
+      hits?.add(m.id)
+      this.hit(p, m, 0, 0, channel ? 0.36 : id === 6 ? 3.5 : 1.75)
+      if (!m.boss && m.hp) {
+        if (id === 0) m.slow = 4
+        if (id === 1 || id === 2) m.stun = id === 1 ? 0.7 : 1.15
+        if (id === 3) {
+          m.x += Math.sin(p.yaw) * 3
+          m.z -= Math.cos(p.yaw) * 3
+          constrainFoe(m)
+        }
+      }
+    }
+  }
+  hit(p: Hero, m: Foe, skill: number, stage = 0, scale = 1) {
+    if ((m.room ?? '') !== p.room || p.downed || !m.hp || m.evading || (m.boss && !canFight(p))) return
+    if (!m.aggroTargetId) {
+      m.aggroTargetId = p.id
+      m.alert = 0.85
+    }
+    const martial = p.role === 'Warrior' || p.flying
+    const stats = RPG.derived(p),
+      art = p.growth.ranks[8]
+    const nova = !martial && p.role === 'Mage' && skill === 0 && stage === 3
+    const crit =
+      !nova &&
+      (Math.random() < (stats.crit + (p.role === 'Assassin' && m.hp < m.max * 0.3 ? 2 * art : 0)) / 100 ||
+        (stage === 3 && (skill === 0 || skill === 7)) ||
+        ((p.role === 'Archer' || p.role === 'Assassin') && p.roar > 0 && Math.random() < 0.25) ||
+        (p.role === 'Mage' && skill === 7))
+    const bonus = stats.atk - 24 + (m.boss ? (p.level - 1) * 2 + (p.blade - 1) * 3 : 0)
+    const defense = m.boss ? 1 : 1 / (1 + 0.035 * (m.level - 1))
+    const amount = Math.round(
+      scale *
+        (m.special === 'ignis' && (this.encounters.room(p)?.breakTime ?? 0) > 0 ? 1.5 : 1) *
+        (p.radiance > 0 ? 1.25 : 1) *
+        ((martial ? skills : kits[p.role])[skill].power + bonus + (p.flying && !skill ? 5 : 0)) *
+        defense *
+        (nova ? 1.4 : crit ? stats.damage / 100 : 1) *
+        RPG.skillMultiplier(RPG.abilityRank(p, skill)) *
+        (skill && p.role === 'Mage' ? 1 + art * 0.02 + p.growth.stats[2] * 0.005 : 1) *
+        (p.roar > 0 ? (martial ? 1.25 : p.role === 'Mage' ? 1.2 : 1) : 1),
+    )
+    const immovable = m.boss || (!!m.room && !!m.special && m.special !== 'archer')
+    if (!m.warning && distance(p, m) > 0.001) m.yaw = Math.atan2(p.x - m.x, m.z - p.z)
+    if (!martial && skill === (p.role === 'Assassin' ? 3 : 2) && !immovable) m.slow = 3
+    if (!martial && p.role === 'Mage' && skill === 2 && !immovable) {
+      const angle = distance(p, m) < 0.01 ? p.yaw : Math.atan2(m.x - p.x, p.z - m.z)
+      m.x += Math.sin(angle) * 2.5
+      m.z -= Math.cos(angle) * 2.5
+      constrainFoe(m)
+    }
+    if (martial && (crit || skill === 3)) m.stagger = skill === 3 ? 0.52 : 0.2
+    const interrupts = martial && !immovable && !m.poise && (skill === 2 || skill === 3)
+    if (interrupts) {
+      m.poise = 4
+      m.warning = 0
+      m.cd = 0
+      m.stun = skill === 2 ? 0.9 : 0.52
+    }
+    if (skill === 2 && interrupts) {
+      m.x += Math.sin(p.yaw) * 1.75
+      m.z -= Math.cos(p.yaw) * 1.75
+      constrainFoe(m)
+    }
+    if (m.room) {
+      this.encounters.damage(m, p.id, amount)
+      this.events.push({ actor: p.id, skill, target: m.id, amount, crit, stage, damageOnly: true })
+      return
+    }
+    const team = this.assists.get(m.id) ?? new Set<string>()
+    team.add(p.id)
+    this.assists.set(m.id, team)
+    if (p.role === 'Warrior' && art) p.hp = Math.min(stats.hp, p.hp + Math.min(amount, m.hp) * art * 0.01)
+    m.hp = Math.max(0, m.hp - amount)
+    this.events.push({ actor: p.id, skill, target: m.id, amount, crit, stage, damageOnly: true })
+    if (!m.hp) {
+      m.warning = m.strike = 0
+      m.wait = m.boss ? 55 : 18
+      for (const id of team) {
+        const ally = this.heroes.get(id)
+        if (!ally || distance(ally, m) > 48) continue
+        this.award(ally, m.boss ? 170 : 24, 0)
+        RPG.spoils(ally, m.boss ? 7 : m.level)
+        mountLoot(ally, m.level, (text) => this.message(ally, text))
+        ally.lootGold += m.boss ? 80 : 7
+        if (Math.random() < 0.28) ally.lootPotions++
+        if (!ally.armor && m.level >= 4 && Math.random() < 0.1) ally.lootArmor = true
+        if (m.boss) ally.lootGear += 3
+        if (ally.collect) this.collect(ally)
+        if (
+          matchesQuest(ally.quest, m) &&
+          (ally.quest !== 2 || (ally.growth.legacy && !ally.flying)) &&
+          (!m.boss || canFight(ally))
+        )
+          this.advance(ally, ally.quest)
+      }
+      this.assists.delete(m.id)
+    }
+  }
+  act(id: string, k: Action, lock = '') {
+    const p = this.heroes.get(id)
+    if (!p) return
+    if (k === 'encounter') return this.encounters.command(p, lock)
+    if (p.downed) return
+    if (p.room && (k === 6 || k === 'mountSkill' || k === 'return' || k === 'unstuck')) {
+      if (k !== 6 && k !== 'mountSkill') return this.encounters.command(p, 'leave')
+      return this.message(p, 'Mounts are unavailable in battle')
+    }
+    if (typeof k === 'string' && RPG.actions.some((a) => a === k)) {
+      const before = RPG.derived(p),
+        result = RPG.progress(p, k as RPG.ProgressAction, lock),
+        after = RPG.derived(p)
+      if (before.hp !== after.hp) p.hp = Math.min(after.hp, (p.hp * after.hp) / before.hp)
+      if (before.mana !== after.mana) p.mp = Math.min(after.mana, (p.mp * after.mana) / before.mana)
+      if (result) this.message(p, result)
+      if (!p.growth.legacy && p.progress === 1) {
+        const ranks = p.growth.ranks
+        if (!p.quest && ranks[0] && (ranks[5] || ranks.some((v) => v > 1))) this.advance(p, 0)
+        if (p.quest === 2 && result.startsWith('ENHANCEMENT') && Number(lock.split(',')[1]) === 1)
+          this.advance(p, 2)
+      }
+      return
+    }
+    if (k === 'mountSkill') {
+      if (lock !== '0' && lock !== '1') return
+      const slot = +lock,
+        id = mountSkills[p.riding]?.[slot]
+      if (id === undefined || p.mountCD[slot] > 0 || p.castTime > 0 || !p.mounts.includes(p.riding)) return
+      if (id <= 2 || id === 4) {
+        const prior = this.rushHits.get(p)
+        if (prior) prior.clear()
+        else this.rushHits.set(p, new Set())
+      }
+      p.mountCD[slot] = signatures[id].cd
+      p.castMount = id
+      p.castTime = 2
+      if (id === 8) p.radiance = 8
+      this.message(p, signatures[id].name)
+      return
+    }
+    if (typeof k === 'string' && stableActions.some((a) => a === k)) {
+      if (k === 'summon' && p.cds[6] > 0) return this.message(p, 'Mount cooldown · Try again in a moment')
+      if (k === 'craftMount' && Number(lock.split(',')[0]) >= 8 && !/^[89],confirm$/.test(lock))
+        return this.message(p, 'Confirm dragon crafting')
+      if (k === 'craftMount') lock = lock.split(',')[0]
+      const result = stableAction(p, k as StableAction, Number(lock))
+      const reveal = mounts.findIndex(
+        (m) => result === 'Unlocked · ' + m.name || result.startsWith(m.name + ' duplicate'),
+      )
+      this.events.push({ actor: id, skill: -1, message: result, reveal: reveal < 0 ? undefined : reveal })
+      if (k === 'summon' && result.startsWith('Equipped')) this.act(id, 6, 'equipped')
+      return
+    }
+    if (k === 'collect') return this.collect(p)
+    if (k === 'manualLoot' || k === 'autoLoot') {
+      p.collect = k === 'autoLoot'
+      if (p.collect) this.collect(p)
+      return
+    }
+    if (k === 'elder' || k === 'merchant' || k === 'buy' || k === 'gear') {
+      const npc = k === 'elder' ? 0 : 1
+      if (p.flying || distance(p, town[npc]) > 5.6) return this.message(p, 'Approach ' + town[npc].name)
+      if (k === 'elder' || k === 'merchant') {
+        if (!p.growth.legacy && !p.quest && !npc) {
+          if (!p.progress) {
+            p.progress = 1
+            p.gold += 35
+            p.potions += 10
+          }
+          if (p.growth.ranks[0] && (p.growth.ranks[5] || p.growth.ranks.some((v) => v > 1)))
+            this.advance(p, 0)
+          return this.message(p, 'Open Skills [K] · Learn skill 1 and first passive')
+        }
+        if (p.growth.legacy && p.quest === 0 && p.progress === npc) this.advance(p, 0)
+        return this.message(
+          p,
+          k === 'elder' ? 'Kael · Prepare well before heading east.' : 'Quartermaster · Supplies ready.',
+        )
+      }
+      const cost = k === 'gear' ? 25 : 5
+      if (k === 'gear' && p.growth.gear.length >= p.bagCapacity) return this.message(p, 'Bag full')
+      if (p.gold < cost || (k === 'gear' && !!RPG.worn(p, 1)))
+        return this.message(p, p.armor && k === 'gear' ? 'Already equipped' : 'Not enough gold')
+      p.gold -= cost
+      if (k === 'gear') {
+        p.armor = true
+        RPG.addGear(p, 1, 2, 0, true)
+      } else {
+        p.potions++
+        this.advance(p, 5)
+      }
+      return this.message(p, k === 'gear' ? 'Leather armor equipped' : '+1 Health potion')
+    }
+    if (k === 'unstuck') {
+      const { x, z } = arrival
+      this.attacks = this.attacks.filter((a) => a.p !== p)
+      this.inputs.set(id, still())
+      Object.assign(p, {
+        x,
+        z,
+        y: floorAt(x, z),
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        speed: 0,
+        riding: -1,
+        flying: false,
+        dash: 0,
+        leap: 0,
+        charge: 0,
+        queued: false,
+        crouch: 0,
+        jumpGrace: 0,
+        facingLock: 0,
+      })
+      return this.message(p, 'Safe in Sanctuary Haven')
+    }
+    if (k === 'return') {
+      if (p.recovery > 0) return this.message(p, 'Leave combat to recall')
+      this.attacks = this.attacks.filter((a) => a.p !== p)
+      Object.assign(p, spawn(p.id, profile(p)))
+      return this.message(p, 'Returned to Windreach')
+    }
+    if (k === 'forge' || k === 'brew') {
+      const price = k === 'forge' ? p.blade * 20 : 5,
+        qty = k === 'forge' ? 2 : 1
+      if (p.crystals < qty || p.gold < price) return this.message(p, 'Gather more crystals and gold')
+      p.gold -= price
+      p.crystals -= qty
+      if (k === 'forge') {
+        p.blade++
+        this.message(p, 'Weapon upgraded to rank ' + p.blade)
+      } else {
+        p.potions++
+        this.message(p, 'Health potion brewed')
+      }
+      return
+    }
+    if (k === 'gather') {
+      const node = this.nodes.find(
+        (a) => !a.wait && distance(p, a) < 4 && Math.abs(p.y - floorAt(a.x, a.z)) < 5,
+      )
+      if (!node) return this.message(p, 'Move closer to a crystal')
+      node.wait = 30
+      p.crystals++
+      this.message(p, '+1 Aether crystal')
+      this.award(p, 10, 5)
+
+      return
+    }
+    if (typeof k !== 'number') return
+    const rank = RPG.abilityRank(p, k)
+    if (RPG.active.includes(k) && !rank) return this.message(p, 'Unlock in Skills [K]')
+    if (k === 0 && p.riding === 6 && !p.mounts.includes(6))
+      return this.message(p, 'Trial Storm Gryphon · Scouting only')
+    if (k === 6 && p.riding < 0 && !p.flying && rideChoice(p) < 0)
+      return this.message(
+        p,
+        p.level < 3
+          ? 'Unlock your first mount at Level 3 (Quest: First Bridle)'
+          : 'Visit the Stable Master · V',
+      )
+    if (p.riding >= 0 && !p.flying && ![5, 6].includes(k)) p.riding = -1
+    const skill = kits[p.role][k]
+    if (!skill) return
+    if (k === 0 && p.cds[0] > 0) {
+      if (p.cds[0] <= comboTimes(p.role)[p.combo - 1] * 0.35) {
+        p.queued = true
+        p.locked = lock
+      }
+      return
+    }
+    if (p.cds[k] > 0) return this.message(p, skill.name + ' · ' + p.cds[k].toFixed(1) + 's cooldown')
+    if (k !== 5 && k !== 0) p.queued = false
+    if (p.mp < RPG.fee(p, k, skill.cost)) return this.message(p, 'Not enough mana')
+    if (k === 5 && ((lock === 'potion1' && !p.potions) || (lock === 'potion2' && !p.greater)))
+      return this.message(p, 'Potion unavailable')
+    if (k === 5 && !p.potions && !p.greater) return this.message(p, 'Brew a potion in your bag')
+    if (k === 5 && p.hp === RPG.derived(p).hp) return this.message(p, 'Health is full')
+    if (p.flying && [1, 2, 3, 4, 7].includes(k)) return this.message(p, 'Dismount to use class skills')
+    // A new action ends scripted Eclipse movement without resetting the damage cooldown.
+    if (p.role === 'Assassin' && k !== 5)
+      for (const a of this.attacks) if (a.p === p && a.k === 7) a.interrupted = true
+    p.cds[k] = skill.cd * (1 - 0.025 * Math.max(0, rank - 1))
+    p.mp -= RPG.fee(p, k, skill.cost)
+    if (p.role !== 'Warrior' && !p.flying && k !== 5 && k !== 6) {
+      if (k === 4) {
+        p.roar = 8 + Math.max(0, rank - 1) * 0.5
+        if (p.role === 'Mage') {
+          p.ward = 30
+          p.roar = 8
+        }
+        this.events.push({ actor: id, skill: k })
+        return
+      }
+      if (k === 0) {
+        p.locked = lock
+        p.combo = p.window > 0 ? (p.combo % 3) + 1 : 1
+        p.window = 0.85
+        p.cds[0] =
+          (comboTimes(p.role)[p.combo - 1] * 100) /
+          RPG.derived(p).speed /
+          (p.role === 'Archer' && p.roar ? 1.25 : 1)
+      }
+      const foes = this.enemies(p).filter(
+        (f) =>
+          f.hp &&
+          (!f.boss || canFight(p)) &&
+          distance(p, f) <=
+            (p.role === 'Assassin'
+              ? skill.range
+              : 20 + (p.role === 'Archer' ? p.growth.ranks[8] * 0.5 : 0)) &&
+          Math.abs(f.y - p.y) < 8,
+      )
+      const target =
+        foes.find((f) => f.id === lock) ??
+        (p.role === 'Mage' && k === 0 ? undefined : foes.sort((a, b) => distance(p, a) - distance(p, b))[0])
+      if (target && distance(p, target) > 0.001) p.yaw = Math.atan2(target.x - p.x, p.z - target.z)
+      p.facingLock = 0.21
+      if (k === 2 && p.role === 'Archer') {
+        p.dash = 0.19
+        p.jumpGrace = 0.4
+        p.vy = 5.5
+      }
+      if (p.role === 'Assassin') {
+        const origin = { x: p.x, z: p.z }
+        const center = target
+          ? { x: target.x, z: target.z }
+          : { x: p.x + Math.sin(p.yaw) * 2.6, z: p.z - Math.cos(p.yaw) * 2.6 }
+        if (k === 1 || k === 7) {
+          const travel = target ? Math.max(0, distance(p, target) - 2.65) : k === 1 ? 5 : 0
+          slide(p, Math.sin(p.yaw) * travel, -Math.cos(p.yaw) * travel)
+          p.speed = 0
+          if (!target) {
+            center.x = p.x + Math.sin(p.yaw) * 2
+            center.z = p.z - Math.cos(p.yaw) * 2
+          }
+        }
+        this.attacks.push({
+          p,
+          k,
+          stage: k === 0 ? p.combo : 1,
+          time: 0,
+          origin,
+          yaw: p.yaw,
+          hits: new Set(),
+          center,
+          shots: 0,
+          victim: target?.id,
+        })
+        this.events.push({ actor: id, skill: k, stage: k === 0 ? p.combo : 1, endpoint: center, origin })
+        return
+      }
+      const forwardRange = p.role === 'Mage' ? 20 : 16
+      let aimed = target
+      if (!aimed && p.role === 'Mage' && k === 0) {
+        let nearest = Infinity
+        for (const f of foes) {
+          const dx = f.x - p.x,
+            dz = f.z - p.z,
+            along = dx * Math.sin(p.yaw) - dz * Math.cos(p.yaw)
+          if (
+            along >= 0 &&
+            along < nearest &&
+            Math.abs(dx * Math.cos(p.yaw) + dz * Math.sin(p.yaw)) < 1.35
+          ) {
+            aimed = f
+            nearest = along
+          }
+        }
+      }
+      const center =
+        k === 2 && p.role === 'Mage'
+          ? { x: p.x, z: p.z }
+          : aimed
+            ? { x: aimed.x, z: aimed.z }
+            : { x: p.x + Math.sin(p.yaw) * forwardRange, z: p.z - Math.cos(p.yaw) * forwardRange }
+      this.attacks.push({
+        p,
+        k,
+        stage: k === 0 ? p.combo : 1,
+        time: 0,
+        origin: { x: p.x, z: p.z },
+        yaw: p.yaw,
+        hits: new Set(),
+        center,
+        victim: aimed?.id,
+        shots: 0,
+      })
+      this.events.push({ actor: id, skill: k, stage: k === 0 ? p.combo : 1, endpoint: center })
+      return
+    }
+    if (k !== 5 && k !== 6) {
+      const target = this.enemies(p).find(
+        (m) =>
+          m.id === lock &&
+          m.hp > 0 &&
+          distance(p, m) <= (p.flying ? 22 : k === 0 ? 8 : Math.max(8, skill.range)),
+      )
+      if (target && distance(p, target) > 0.001) p.yaw = Math.atan2(target.x - p.x, p.z - target.z)
+      p.facingLock = k === 0 ? 0.22 : k === 3 ? 0.65 : k === 7 ? 0.47 : k === 1 ? 0.46 : 0.325
+    }
+    if (k === 6) {
+      this.attacks = this.attacks.filter((a) => a.p !== p)
+      p.facingLock = 0
+      p.boosting = false
+      p.combo = p.window = 0
+      p.riding = p.riding >= 0 || p.flying ? -1 : lock === 'equipped' ? p.equipped : rideChoice(p)
+      p.castMount = -1
+      p.castTime = p.radiance = 0
+      p.flying = p.riding >= 6
+      p.jumpGrace = p.leap = p.charge = p.dash = 0
+      p.queued = false
+      p.vy = p.flying ? 14 : Math.max(-6, p.vy * 0.4)
+      if (p.flying) {
+        p.y = Math.max(p.y + 1.9, floorAt(p.x, p.z) + 2)
+      }
+    } else if (k === 5) {
+      const greater =
+        p.greater > 0 &&
+        (lock === 'potion2' || !p.potions || (lock !== 'potion1' && RPG.derived(p).hp - p.hp > 60))
+      if (greater) p.greater--
+      else p.potions--
+      const before = p.hp
+      p.hp = Math.min(RPG.derived(p).hp, p.hp + (greater ? 130 : 60))
+      this.events.push({ actor: id, skill: k, target: id, amount: Math.ceil(p.hp - before), heal: true })
+      return
+    } else if (k === 4) p.roar = 8 + Math.max(0, rank - 1) * 0.5
+    else {
+      if (k === 0) {
+        p.locked = lock
+        p.combo = p.flying ? 1 : p.window > 0 ? (p.combo % 3) + 1 : 1
+        p.window = 0.85
+        p.cds[0] = (comboTimes(p.role)[p.combo - 1] * 100) / RPG.derived(p).speed
+        const foe = this.enemies(p).find((m) => m.id === lock && m.hp > 0 && distance(p, m) <= 8)
+        if (foe && !p.flying) {
+          if (distance(p, foe) > 3.6) p.dash = (distance(p, foe) - 2.9) / 28
+        }
+        if (p.combo === 3 && !p.dash) p.dash = 0.025
+      }
+      if (k === 2) p.charge = p.dash = 0.325
+      if (k === 3) {
+        p.leap = 0.65
+        p.jumpGrace = 0.48
+        p.vy = 8.1
+        p.speed = 9
+        p.vx = 9 * Math.sin(p.yaw)
+        p.vz = -9 * Math.cos(p.yaw)
+      }
+      this.attacks.push({
+        p,
+        k,
+        stage: k === 0 ? p.combo : 1,
+        time: 0,
+        origin: { x: p.x, z: p.z },
+        yaw: p.yaw,
+        hits: new Set(),
+      })
+    }
+    this.events.push({ actor: id, skill: k, stage: k === 0 ? p.combo : 1 })
+  }
+  private resolve(dt: number) {
+    for (let i = this.attacks.length - 1; i >= 0; i--) {
+      const a = this.attacks[i],
+        { p, k, yaw } = a
+      a.time += dt
+      if (a.time > 2) {
+        this.attacks.splice(i, 1)
+        continue
+      }
+      if (a.center && p.role === 'Assassin') {
+        const shot = a.shots ?? 0,
+          count = k === 2 ? 4 : k === 7 ? 6 : 1
+        if (a.time < (k === 3 ? 0.22 : 0.09) + shot * (k === 7 ? 0.115 : 0.095)) continue
+        const last = shot === count - 1
+        if (k === 7) {
+          const input = this.inputs.get(p.id)
+          if (input?.manual || input?.lift || input?.x || input?.z) a.interrupted = true
+          if (!a.interrupted && distance(p, a.center) < 5) {
+            const angle = yaw + shot * 2.4
+            slide(p, a.center.x + Math.sin(angle) * 2.5 - p.x, a.center.z - Math.cos(angle) * 2.5 - p.z)
+            p.yaw = angle + Math.PI
+          }
+        }
+        const source = k === 7 ? a.center : k === 3 ? a.origin : p
+        const targets = this.enemies(p)
+          .filter((m) => {
+            if (!m.hp || Math.abs(m.y - p.y) > 4 || (m.boss && !canFight(p))) return false
+            const d = distance(source, m),
+              along = (m.x - source.x) * Math.sin(yaw) - (m.z - source.z) * Math.cos(yaw)
+            if (k === 7) return d < (last ? 5.4 : 3.8) && distance(p, source) < 9
+            if (k === 3) return d <= 11 && along >= d * 0.64
+            return d <= (k === 2 ? 4.4 : 3.9) && (along >= -0.35 || a.stage === 2 || m.id === a.victim)
+          })
+          .sort((x, y) => Number(y.id === a.victim) - Number(x.id === a.victim))
+        for (const m of targets) {
+          this.hit(p, m, k, k === 7 && last ? 3 : a.stage, k === 2 ? 0.82 : k === 7 && !last ? 0.64 : 1)
+          if (k === 0 && a.stage !== 2) break
+        }
+        if (last) this.attacks.splice(i, 1)
+        else a.shots = shot + 1
+        continue
+      }
+      if (a.center) {
+        const archer = p.role === 'Archer',
+          spot = a.center
+        const count = k === 0 && a.stage === 2 ? 2 : archer && k === 1 ? 3 : archer && k === 7 ? 5 : 1
+        const shot = a.shots ?? 0
+        const delay = rangedImpact(k, a.stage, archer)
+        if (a.time < delay + shot * 0.12) continue
+        const alive = this.enemies(p).filter(
+          (m) => m.hp && (!m.boss || canFight(p)) && Math.abs(p.y - m.y) < 9,
+        )
+        const direct = alive.find((m) => m.id === a.victim && distance(m, spot) < 6)
+        const final = shot === count - 1
+        const line = archer && (k === 3 || (k === 0 && a.stage === 3))
+        const chain = !archer && k === 3
+        const radius =
+          k === 1
+            ? 5
+            : !archer && k === 2
+              ? 7
+              : k === 7 && final
+                ? archer
+                  ? 4
+                  : 8
+                : !archer && k === 0 && a.stage === 3
+                  ? 4
+                  : 0
+        let targets = alive.filter((m) => {
+          const x = m.x - a.origin.x,
+            z = m.z - a.origin.z
+          const forward = x * Math.sin(yaw) - z * Math.cos(yaw)
+          return line
+            ? forward > 0 && forward < 23 && Math.abs(x * Math.cos(yaw) + z * Math.sin(yaw)) < 1.75
+            : radius
+              ? distance(m, spot) <= radius
+              : m === direct
+        })
+        if (chain && direct) {
+          targets = [direct]
+          while (targets.length < 4) {
+            const prev = targets.at(-1)!
+            const next = alive
+              .filter((m) => !targets.includes(m) && distance(m, prev) < 18)
+              .sort((a, b) => distance(a, prev) - distance(b, prev))[0]
+            if (!next) break
+            targets.push(next)
+          }
+          this.events.push({ actor: p.id, skill: k, chain: targets.map((m) => ({ x: m.x, z: m.z })) })
+        }
+        for (const m of targets)
+          this.hit(
+            p,
+            m,
+            k,
+            k === 7 && final ? 3 : a.stage,
+            k === 0 && count === 2 ? 0.68 : !archer && k === 0 && a.stage === 3 && m !== direct ? 0.35 : 1,
+          )
+        if (final) this.attacks.splice(i, 1)
+        else a.shots = shot + 1
+        continue
+      }
+      const at =
+        k === 0
+          ? [0.18, 0.15, 0.28][a.stage - 1]
+          : k === 1
+            ? 0.1 + 0.18 * (a.stage - 1)
+            : k === 3
+              ? 0.65
+              : k === 7
+                ? [0.14, 0.29, 0.47][a.stage - 1]
+                : 0
+      if (a.time + 1e-6 < at || (k === 3 && p.y > floorAt(p.x, p.z) + 0.05)) continue
+      if (k === 3) this.events.push({ actor: p.id, skill: k, landing: true })
+      const wave = k === 7 && a.stage === 3
+      const center = wave ? a.origin : p
+      const candidates = this.enemies(p)
+        .filter((m) => {
+          const d = distance(center, m),
+            dx = m.x - center.x,
+            dz = m.z - center.z
+          const along = dx * Math.sin(yaw) - dz * Math.cos(yaw)
+          if (!m.hp || a.hits.has(m.id) || Math.abs(m.y - p.y) > (p.flying ? 23 : 4)) return false
+          if (wave)
+            return (
+              along >= 0 &&
+              along <= Math.min(17, (a.time - at) * 39 + 2) &&
+              Math.abs(dx * Math.cos(yaw) + dz * Math.sin(yaw)) < 2.4
+            )
+          if (k === 0) return d <= (p.flying ? 22 : 4) && (along >= -0.5 || m.id === p.locked)
+          return d <= (k === 2 ? 2.1 : k === 7 ? 5 : skills[k].range)
+        })
+        .sort(
+          (x, y) =>
+            Number(y.id === p.locked) - Number(x.id === p.locked) || distance(x, p) - distance(y, p),
+        )
+      for (const m of candidates) {
+        a.hits.add(m.id)
+        this.hit(p, m, k, a.stage)
+        if (k === 0) break
+      }
+      if ((k === 2 && a.time < 0.325) || (wave && a.time < 0.9)) continue
+      if ((k === 1 || k === 7) && a.stage < 3) {
+        a.stage++
+        a.hits.clear()
+        continue
+      }
+      this.attacks.splice(i, 1)
+    }
+  }
+  step(dt: number) {
+    if (!Number.isFinite(dt) || dt <= 0) return
+    this.time += dt
+    for (const p of this.heroes.values()) {
+      if (p.downed) continue
+      p.grace = Math.max(0, p.grace - dt)
+      const direct = this.inputs.get(p.id)!
+      move(
+        p,
+        direct.manual || direct.lift > 0
+          ? direct
+          : p.leap > 0
+            ? { ...direct, yaw: p.yaw, x: 0, z: 1, fast: true, lift: 0 }
+            : p.dash > 0
+              ? { ...direct, yaw: p.yaw }
+              : direct,
+        dt,
+      )
+      this.tickMount(p, dt)
+      p.window = Math.max(0, p.window - dt)
+      if (!p.window) p.combo = 0
+      const limits = RPG.derived(p)
+      if (p.roar) p.hp = Math.min(limits.hp, p.hp + (p.recovery ? 1.5 : 5) * Math.min(dt, p.roar))
+      if (p.role === 'Mage') p.ward = p.roar > dt ? Math.min(40, p.ward + dt * 4) : 0
+      if ((p.role === 'Archer' || p.role === 'Mage') && p.roar) p.mp = Math.min(limits.mana, p.mp + dt * 3)
+      p.roar = Math.max(0, p.roar - dt)
+      p.charge = Math.max(0, p.charge - dt)
+      p.leap = Math.max(0, p.leap - dt)
+      for (let i = 0; i < p.cds.length; i++) p.cds[i] = Math.max(0, p.cds[i] - dt)
+      if (p.queued && p.cds[0] < 0.0001) {
+        p.queued = false
+        p.cds[0] = 0
+        this.act(p.id, 0, p.locked)
+      }
+      p.mp = Math.min(limits.mana, p.mp + 4 * dt)
+      p.recovery = Math.max(0, p.recovery - dt)
+      if (!p.recovery) p.hp = Math.min(limits.hp, p.hp + (3 + p.growth.stats[3] * 0.15) * dt)
+      if (p.flying && p.y >= 35.75 && distance(p, arch) < 18) this.advance(p, 4)
+    }
+    this.resolve(dt)
+    this.encounters.step(dt)
+    for (const a of this.nodes) a.wait = Math.max(0, a.wait - dt)
+    for (const m of this.foes) {
+      if (m.wait > 0) {
+        m.wait = Math.max(0, m.wait - dt)
+        if (!m.wait)
+          Object.assign(m, m.home, {
+            hp: m.max,
+            aggroTargetId: undefined,
+            alert: 0,
+            evading: false,
+            warning: 0,
+            poise: 0,
+            ready: false,
+            stun: 0,
+            strike: 0,
+            stagger: 0,
+            cd: 0,
+            y: floorAt(m.home.x, m.home.z),
+          })
+        continue
+      }
+      if (!m.boss && excluded(m)) Object.assign(m, m.home, { y: floorAt(m.home.x, m.home.z) })
+      if (m.boss && !Array.from(this.heroes.values()).some(canFight)) {
+        Object.assign(m, m.home, {
+          hp: m.max,
+          aggroTargetId: undefined,
+          alert: 0,
+          cd: 0,
+          warning: 0,
+          strike: 0,
+          stagger: 0,
+          stun: 0,
+        })
+        this.assists.delete(m.id)
+        continue
+      }
+      m.alert = Math.max(0, (m.alert ?? 0) - dt)
+      const provoked = m.aggroTargetId ? this.heroes.get(m.aggroTargetId) : undefined
+      if (
+        !m.boss &&
+        m.aggroTargetId &&
+        (!provoked ||
+          (provoked.flying && Math.abs(provoked.y - m.y) > 14 && !m.stun) ||
+          provoked.grace ||
+          distance(provoked, m.home) > 40 ||
+          (huntingGround(m.home) && (provoked.x < 29 || provoked.x > 188 || Math.abs(provoked.z) > 36)))
+      ) {
+        m.evading = true
+        m.aggroTargetId = undefined
+        m.warning = m.strike = m.stun = m.cd = m.alert = 0
+        this.assists.delete(m.id)
+      }
+      if (m.evading) {
+        const d = distance(m, m.home)
+        m.hp = Math.min(m.max, m.hp + m.max * dt)
+        if (d <= dt * 9) Object.assign(m, m.home, { hp: m.max, evading: false, ready: false, slow: 0 })
+        else {
+          m.yaw = Math.atan2(m.home.x - m.x, m.z - m.home.z)
+          m.x += Math.sin(m.yaw) * dt * 9
+          m.z -= Math.cos(m.yaw) * dt * 9
+        }
+        m.y = floorAt(m.x, m.z)
+        continue
+      }
+      m.slow = Math.max(0, (m.slow ?? 0) - dt)
+      m.poise = Math.max(0, (m.poise ?? 0) - dt)
+      m.stun = Math.max(0, (m.stun ?? 0) - dt)
+      m.stagger = Math.max(0, (m.stagger ?? 0) - dt)
+      m.cd = Math.max(0, m.cd - dt)
+      m.strike = Math.max(0, (m.strike ?? 0) - dt)
+      // Yield space even during passive, wind-up, stun and recovery. Never overwrite player velocity.
+      for (const h of this.heroes.values()) {
+        if (h.flying || Math.abs(m.y - h.y) > 3) continue
+        const gap = distance(h, m),
+          radius = m.boss ? 2.65 : 1.95
+        if (gap >= radius) continue
+        const yaw = gap < 0.001 ? h.yaw : Math.atan2(m.x - h.x, h.z - m.z)
+        const push = Math.min(radius - gap, dt * 8)
+        m.x += Math.sin(yaw) * push
+        m.z -= Math.cos(yaw) * push
+        if (m.boss) m.y = floorAt(m.x, m.z)
+        else constrainFoe(m)
+      }
+      if (!m.boss) {
+        for (const other of this.foes) {
+          if (other === m || !other.hp || other.boss) continue
+          const dx = m.x - other.x,
+            dz = m.z - other.z
+          if (Math.abs(dx) >= 1.8 || Math.abs(dz) >= 1.8) continue
+          const d = Math.hypot(dx, dz)
+          if (d >= 1.8) continue
+          const push = Math.min((1.8 - d) * 0.5, dt * 3)
+          m.x += push * (d ? dx / d : m.id < other.id ? -1 : 1)
+          m.z += push * (d ? dz / d : 0)
+        }
+        constrainFoe(m)
+      }
+      if (m.stun || (m.passive && m.hp === m.max)) continue
+      if (m.warning && m.blast) {
+        m.warning = Math.max(0, m.warning - dt)
+        if (!m.warning) {
+          m.strike = 0.46
+          for (const h of this.heroes.values()) {
+            if (m.boss) {
+              if (canFight(h) && distance(h, m.blast) < 6) this.hurt(h, m, 64)
+            } else if (
+              h.id === m.victim &&
+              !h.flying &&
+              !excluded(h) &&
+              Math.abs(h.y - m.y) < 4 &&
+              distance(h, m.blast) < (m.level === 6 ? 3 : 2.1)
+            )
+              this.hurt(h, m, 7 + m.level * 1.6)
+          }
+        }
+        continue
+      }
+      if (m.strike) continue
+      let target: Hero | undefined,
+        nearest = m.boss ? 85 : m.hp < m.max ? 19 : 8
+      for (const h of this.heroes.values()) {
+        if (h.grace) continue
+        if (h === provoked && (!m.boss || canFight(h))) {
+          target = h
+          break
+        }
+        if (!m.boss && huntingGround(m.home) && !huntingGround(h)) continue
+        if ((m.boss && !canFight(h)) || (!m.boss && (excluded(h) || h.flying))) continue
+        const d = distance(h, m)
+        if (
+          d < nearest &&
+          Math.abs(h.y - m.y) < (m.boss ? 24 : 9) &&
+          distance(h, m.home) < (m.boss ? 41 : 19)
+        ) {
+          target = h
+          nearest = d
+        }
+      }
+      if (!target) m.ready = false
+      const aim = target ?? m.home
+      const gap = distance(m, aim)
+      const range = m.boss ? 5 : target?.role === 'Assassin' ? 2.65 : 2.3
+      if (gap > 0.01) m.yaw = Math.atan2(aim.x - m.x, m.z - aim.z)
+      if (gap > (target ? range : 0.15)) {
+        const travel = dt * (m.slow ? 1.3 : provoked && !m.boss && gap > 6 ? 6 : 3)
+        m.x += Math.sin(m.yaw) * travel
+        m.z -= Math.cos(m.yaw) * travel
+        if (m.boss) m.y = floorAt(m.x, m.z)
+        else constrainFoe(m)
+      } else if (target && !m.cd) {
+        if (!m.boss && !m.ready) {
+          m.ready = true
+          m.cd = 0.45
+          continue
+        }
+        m.cd = m.boss ? 3.6 : 2.05
+        m.warning = m.boss ? 1.25 : m.level === 6 ? 0.45 : 0.38
+        m.victim = target.id
+        m.blast = { x: target.x, z: target.z }
+      }
+    }
+  }
+  hurt(target: Hero, m: Foe, base: number) {
+    if (target.grace > 0) return
+    const combat = RPG.derived(target)
+    if (Math.random() * 100 < combat.evade) return this.message(target, 'Evaded')
+    if (target.role === 'Assassin' && target.roar && Math.random() < 0.2)
+      return this.message(target, 'Evaded')
+    const amount = Math.round(
+      (base * (target.roar && target.role === 'Warrior' ? 0.75 : 1) * 100) / (100 + combat.def),
+    )
+    const blocked = Math.min(target.ward, amount)
+    target.ward -= blocked
+    target.hp -= amount - blocked
+    target.recovery = 6
+    this.events.push({ actor: m.id, skill: 7, target: target.id, amount: amount - blocked })
+    if (target.hp <= 0) {
+      if (target.room) {
+        target.downed = true
+        target.hp = 0
+        target.revive = 5
+        this.attacks = this.attacks.filter((a) => a.p !== target)
+        this.inputs.set(target.id, still())
+        return
+      }
+      this.resetHero(target)
+      this.message(target, 'You fell in battle. Revived in Sanctuary Haven.')
+    }
+  }
+  forPlayer(frame: Snapshot, p: Hero): Snapshot {
+    const heroes = frame.heroes.filter((h) => h.room === p.room)
+    const foes = this.enemies(p)
+    return {
+      heroes,
+      foes,
+      nodes: p.room ? [] : frame.nodes,
+      encounters: this.encounters.overview(p),
+      events: frame.events.filter(
+        (e) => heroes.some((h) => h.id === e.actor) || foes.some((m) => m.id === e.actor),
+      ),
+    }
+  }
+  snapshot(): Snapshot {
+    const events = this.events
+    this.events = []
+    return { heroes: [...this.heroes.values()], nodes: this.nodes, foes: this.foes, events }
+  }
+}
+export const crystalsAt = (n: Point) => Math.max(0, terrain(n.x, n.z))

@@ -1,0 +1,111 @@
+# Windreach • Panduan rilis Supabase + Vercel
+
+Gunakan proyek **staging** terpisah untuk pengujian pertama. Vercel menyajikan situs statis dari `dist/`. Supabase menangani Auth, PostgreSQL, Realtime dan satu Edge Function bernama `realm`. Tidak perlu VPS WebSocket. **Jalankan dua migrasi dan deploy fungsi sebelum membuka situs untuk pemain.**
+
+## 1. Persiapan
+
+1. Siapkan Node.js 24 atau lebih baru, npm, Chrome, akun Supabase dan akun Vercel. Di direktori proyek jalankan perintah berikut.
+
+   ```sh
+   npm ci
+   npm run build
+   npm test
+   npm run playtest:online
+   npm run playtest:endgame
+   ```
+
+   Tes online memakai Chrome, SDK, PostgreSQL tertanam dan simulasi lokal untuk Auth serta gateway Realtime. Tes endgame memakai SQLite sementara. Lanjutkan dengan uji staging sungguhan di bagian 6.
+2. Buat proyek baru di [Supabase Dashboard](https://supabase.com/dashboard) dengan paket Free untuk staging. Pilih region dekat pemain. Simpan kata sandi database di pengelola kata sandi. Catat **Project Reference** dari Project Settings dan **Project URL** dari Connect.
+3. Salin **publishable key** atau **legacy anon key** dari Settings → API Keys. Hanya kunci publik yang boleh masuk ke Vite. Semua nilai `VITE_*` terlihat di browser. Simpan kata sandi database, secret key, JWT signing key, service_role dan token CLI di luar repo. Lihat [panduan kunci Supabase](https://supabase.com/docs/guides/getting-started/api-keys).
+
+## 2. Database dan izin
+
+Buka SQL Editor → New query di proyek staging. Tempel isi lengkap masing-masing file dan klik **Run** dalam urutan berikut. Kedua file boleh dijalankan ulang pada skema Windreach yang sama. Buat backup sebelum mengubah database berisi data pemain.
+
+1. [001_windreach_core_schema.sql](supabase/migrations/001_windreach_core_schema.sql) membuat tabel, indeks unik nickname, view profil publik dan penyimpanan internal.
+2. [002_rls_and_atomic_rpcs.sql](supabase/migrations/002_rls_and_atomic_rpcs.sql) memasang kebijakan akses, fungsi transaksi dan izin channel.
+
+Biarkan hanya skema API yang diperlukan terekspos. Jangan masukkan `wind_private` ke Exposed schemas. Cek hasil dengan query ini. Query pertama harus kosong. Query kedua harus menghasilkan empat nilai `false`.
+
+```sql
+select n.nspname, c.relname
+from pg_class c join pg_namespace n on n.oid=c.relnamespace
+where n.nspname in ('public','wind_private')
+  and c.relkind='r' and not c.relrowsecurity;
+
+select has_table_privilege('authenticated','public.characters','UPDATE'),
+       has_table_privilege('authenticated','public.economy_audit_log','INSERT'),
+       has_table_privilege('anon','public.character_items','SELECT'),
+       has_function_privilege('authenticated',
+         'public.rpc_record_raid_victory(uuid,uuid,int,jsonb,int,jsonb,int)','EXECUTE');
+```
+
+- `rpc_resume`, `rpc_check_nickname`, `rpc_create_character` dan `rpc_import_character` mengelola identitas serta empat slot. Hanya kartu karakter berisi data tampilan yang dapat dibaca publik.
+- `rpc_save_character_snapshot` memeriksa pemilik dan versi untuk preferensi Auto. Server menyimpan posisi, skill, quest, perlengkapan dan mata uang yang dihitung oleh simulasi melalui `wind_private.persist`. Browser tidak dapat mengirim saldo atau hasil pertempuran sendiri.
+- `rpc_expand_bag_slots`, `rpc_forge_enhance_item` dan `rpc_craft_mount` mengunci data, memeriksa biaya dan mencatat hasil. `rpc_social` mengelola permintaan, pertemanan dan blokir.
+- `rpc_record_raid_victory` hanya untuk backend tepercaya. Hadiah dan rekor disimpan dalam satu transaksi dengan kunci unik per raid dan karakter. Lihat **Dungeons → Hall of Heroes** untuk peringkat.
+- Tinjau kebijakan lama jika memakai proyek yang sudah memiliki aplikasi lain. Kebijakan permisif tambahan bisa memperluas akses. Lihat [RLS](https://supabase.com/docs/guides/database/postgres/row-level-security) dan [database functions](https://supabase.com/docs/guides/database/functions).
+
+## 3. Auth dan Realtime
+
+1. Authentication → Sign In / Providers. Aktifkan **Anonymous Sign-Ins**, **Email** dan pendaftaran akun. Aktifkan konfirmasi email. Sebelum rilis publik, siapkan SMTP, pembatasan laju dan perlindungan penyalahgunaan sesuai [panduan Auth](https://supabase.com/docs/guides/auth/auth-anonymous). Jika mengaktifkan CAPTCHA, integrasikan token CAPTCHA ke form dan uji ulang terlebih dahulu.
+2. Authentication → URL Configuration. Atur Site URL ke URL HTTPS Vercel yang digunakan. Tambahkan URL staging dan domain final ke Redirect URLs. Untuk tes lokal, izinkan origin Vite yang tepat. Perbarui setelah domain final diketahui.
+3. Realtime → Settings. Pastikan layanan aktif dan **matikan Allow public access**. Channel menggunakan private Presence dan Broadcast. Jangan menambahkan policy global `using (true)` untuk semua pesan. Tidak perlu membuka tabel karakter di publikasi Postgres Changes. Lihat [Realtime Authorization](https://supabase.com/docs/guides/realtime/authorization).
+4. Tamu menghubungkan email di Menu → Settings → Guest Account. Buka tautan konfirmasi di perangkat yang sama, kembali ke Settings, tekan **I’ve confirmed my email** jika kartu tamu masih terlihat, lalu pilih **Account · Set password**. Tautan email harus terverifikasi sebelum menetapkan kata sandi. UID tetap sama. Jangan keluar dari akun tamu sebelum proses selesai. Rujuk [konversi pengguna anonim](https://supabase.com/docs/guides/auth/auth-anonymous/convert).
+
+## 4. Deploy simulasi tepercaya
+
+Dari root repo, ganti nilai `PROJECT_REF` dengan reference proyek yang benar. Gunakan Supabase CLI terbaru melalui npx. Gunakan akun dengan akses ke proyek tersebut.
+
+```sh
+npx supabase login
+npx supabase link --project-ref PROJECT_REF
+npx supabase functions deploy realm --project-ref PROJECT_REF
+```
+
+Deploy dari repo lengkap agar import modul TypeScript bersama tersedia. File [config.toml](supabase/config.toml) mengatur `verify_jwt = false` untuk kompatibilitas gateway. **Handler tetap memverifikasi token** dengan `auth.getClaims(jwt)`, memeriksa role dan kepemilikan karakter sebelum transaksi. Pastikan permintaan POST tanpa Authorization menghasilkan HTTP 401. Jangan menghapus pemeriksaan ini.
+
+Fungsi membaca `SUPABASE_URL`, `SUPABASE_ANON_KEY` dan `SUPABASE_DB_URL` dari lingkungan server Supabase. Verifikasi ketersediaannya di Edge Functions → Secrets tanpa menyalin nilainya ke Vercel. Koneksi database harus memiliki akses ke skema internal serta `realtime.send`. Buka log Edge apabila respons 503. Lihat [deploy functions](https://supabase.com/docs/guides/functions/deploy) dan [koneksi Postgres](https://supabase.com/docs/guides/functions/connect-to-postgres).
+
+## 5. Deploy situs Vercel
+
+Impor repo dari GitHub lewat **Vercel → Add New → Project**. Root Directory adalah folder berisi `package.json`. Pilih Vite, Node.js 24, build `npm run build`, Output Directory `dist`. [vercel.json](vercel.json) mengatur SPA fallback, header keamanan dan cache. Jangan unggah `.realm/`, salinan SQLite atau file rahasia.
+
+Atur variabel berikut pada **Project Settings → Environment Variables**. Gunakan proyek Supabase staging untuk Preview dan proyek produksi untuk Production. Deploy ulang setelah setiap perubahan nilai karena Vite membacanya saat build.
+
+| Variable | Nilai |
+| --- | --- |
+| `VITE_SUPABASE_URL` | Project URL dari Connect |
+| `VITE_SUPABASE_ANON_KEY` | Publishable key atau anon key |
+| `VITE_BACKEND_MODE` | `supabase` |
+| `VITE_REALM_NAME` | `Windreach Global 1` atau nama tampilan lain |
+
+Klik **Deploy**. Sebagai alternatif CLI, jalankan `npx vercel login`, `npx vercel link`, atur variabel di dashboard, lalu `npx vercel` untuk preview dan `npx vercel --prod` setelah semua pemeriksaan lolos. Lihat [Vite on Vercel](https://vercel.com/docs/frameworks/frontend/vite).
+
+Buka URL Vercel dengan jendela privat. Verifikasi `/loading-manifest.json` dan `/manifest.webmanifest` mengembalikan JSON, font dan ikon berhasil dimuat, serta akun baru melihat **Realm Gate**. Jika browser meminta `/api/characters` atau WebSocket `/realm` ke Vercel, periksa variabel lalu build ulang. Mode LAN membutuhkan server Node lokal. Nama realm adalah label, satu proyek database melayani satu dunia bersama.
+
+## 6. Smoke test sebelum rilis
+
+Gunakan dua akun berbeda. Hubungkan PC melalui Wi-Fi dan ponsel melalui seluler. Jangan memakai karakter yang sama untuk dua pemain.
+
+- [ ] Tamu baru bisa masuk, membuat hero tiap kelas dan menolak nickname duplikat berbeda kapitalisasi. Pastikan karakter kelima ditolak.
+- [ ] Bind email, verifikasi, tetapkan password, lalu masuk di perangkat kedua. Cek nama, kelas, CP, posisi dan inventaris. Tab lama yang kehilangan sesi harus kembali ke roster.
+- [ ] Temui Elder Kael, pelajari skill, periksa hadiah quest. Di Blacksmith lakukan +1. Periksa satu pengurangan material dan satu entri audit. Uji konfirmasi risiko dengan akun staging.
+- [ ] Periksa Settings untuk status, jumlah online dan waktu respons. Bergerak, naik mount, kirim chat dan `/w Nama pesan`. Akun ketiga tidak boleh menerima whisper.
+- [ ] Coba permintaan teman dan undangan party. Tolak sekali, kemudian terima. Pada Lv 5+, lakukan ready check, pindah host dengan menutup tab pemimpin dan tuntaskan Vault. Periksa satu pemenang loot.
+- [ ] Summon Ignis, join dari perangkat lain, bandingkan HP, fase, runestone dan DPS. Revive setelah 5 detik. Pastikan hadiah dan Hall of Heroes tidak berulang saat refresh.
+- [ ] Kunci layar, pindah Wi-Fi ke 4G/5G, kembali dan cek koneksi. Jangan mengandalkan pagehide saja. Cek ulang saldo dan posisi setelah 30 detik.
+- [ ] Uji layar 1280×720 dan 844×390 serta perangkat fisik. Periksa frame time sekitar 16,7 ms untuk target 60 FPS, pertumbuhan memori, error console, permintaan 4xx/5xx dan ukuran unduhan. Coba Add to Home Screen. Koneksi tetap diperlukan.
+
+## 7. Impor SQLite opsional
+
+Halaman roster dapat menyalin nama dan kelas dari penyimpanan browser **di origin yang sama**. Salinan ini mulai Lv 1. Untuk migrasi progres antardomain, operator memverifikasi pemilik karakter, menghentikan penulisan di realm lokal dan mencadangkan direktori `.realm`. Jalankan `node server/transfer.ts NamaKarakter` pada server LAN tepercaya. Jalankan SQL yang dihasilkan hanya di SQL Editor proyek tujuan dan serahkan kode secara privat kepada pemilik. Jangan menjalankan SQL kiriman pemain.
+
+Pada roster tujuan klik **Import Local Character**, isi nickname dan kode transfer. Kode berlaku 24 jam dan hanya dapat dipakai sekali. Nama yang sudah dipakai dapat diganti tanpa menghabiskan kode. Jangan membagikan output SQL, file SQLite, atau kode di log publik.
+
+## 8. Operasi dan rollback
+
+Mulai dari beta terbatas. Simulasi memproses input dalam transaksi berurutan dengan satu lock per dunia. Posisi visual dikirim sekitar 11 Hz saat bergerak dan 1 Hz saat idle. Panggilan Edge untuk simulasi terpisah dari paket posisi. Ping yang terlihat adalah waktu pulang-pergi permintaan simulasi. Pantau p95, waktu tunggu lock, ukuran checkpoint, biaya pemanggilan Edge, kuota pesan Realtime dan egress. Uji kapasitas staging sebelum meningkatkan jumlah pemain. Hasil dua perangkat tidak menetapkan batas kapasitas. Pecah checkpoint per zona/instance jika antrean meningkat.
+
+Jika rilis bermasalah, hentikan akses baru, pulihkan deployment Vercel sebelumnya dan deploy ulang versi fungsi yang cocok dengan skema. Pertahankan backup dan audit. Jangan menjatuhkan tabel atau mengarahkan situs produksi ke SQLite. Untuk bekerja offline di komputer pengembang, salin `.env.example` ke `.env.local`, gunakan `VITE_BACKEND_MODE=local`, lalu jalankan `npm run dev`.
+

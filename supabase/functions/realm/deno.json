@@ -1,0 +1,9 @@
+{
+  "imports": {
+    "simplex-noise": "npm:simplex-noise@4.0.3",
+    "postgres": "npm:postgres@3.4.7",
+    "@supabase/supabase-js": "npm:@supabase/supabase-js@2.120.1"
+  },
+  "nodeModulesDir": "none",
+  "compilerOptions": { "strict": true, "lib": ["deno.ns", "dom", "esnext"] }
+}

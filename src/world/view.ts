@@ -1,0 +1,696 @@
+import { arenas } from './arenas.ts'
+import { portals } from '../encounters.ts'
+import { auraBand, tones } from './weapon.ts'
+import { mountMagic } from './mountMagic.ts'
+import { haven } from './haven.ts'
+import { groundMount } from './mountModels.ts'
+import { spells } from './spells.ts'
+import { FlightPose } from './flight.ts'
+import { windEffects } from './wind.ts'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { interaction, adventurers } from '../interaction.ts'
+import { effects, pose } from './effects.ts'
+import * as T from 'three'
+import { landscape } from './scenery.ts'
+import { sky } from './sky.ts'
+import { creature, deathTime } from './creature.ts'
+import { knight, dragon, crystal } from './models.ts'
+import { Batch, painted, disposeTree } from './mesh.ts'
+import { nest, town, clamp, distance, floorAt, mix } from './land.ts'
+import type { Link } from '../link.ts'
+import type { Body, Hero, Effect } from '../game.ts'
+
+const shakePoint = new T.Vector3(),
+  look = new T.Vector3(),
+  aim = new T.Vector3()
+const ease = (dt: number, s: number) => 1 - Math.exp(-dt * s)
+const pos = (p: Body) => aim.set(p.x, p.y, p.z)
+
+function rider(role: Hero['role']) {
+  const model = knight(role)
+  let airId = 8,
+    mount = dragon(airId),
+    groundId = -1,
+    ground: ReturnType<typeof groundMount> | undefined,
+    seat = 0
+  const root = new T.Group()
+  const magic = mountMagic(root)
+  root.add(model.root, mount.root)
+  mount.root.position.y = -1
+  let blend = 0,
+    bank = 0
+  let stage = 1,
+    elapsed = 2,
+    skill = 0,
+    dodge = 0
+  const poseState = new FlightPose()
+  const state = { step: 0, pose: poseState }
+  const trail = new T.Mesh(
+    new T.PlaneGeometry(1, 1, 1, 12),
+    new T.ShaderMaterial({
+      side: T.DoubleSide,
+      transparent: true,
+      depthWrite: false,
+      blending: T.AdditiveBlending,
+      uniforms: { tone: { value: new T.Color() } },
+      vertexShader:
+        'varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}',
+      fragmentShader:
+        'varying vec2 v; uniform vec3 tone;void main(){gl_FragColor=vec4(tone*(.38+2.*pow(v.x,5.))*v.y*v.y,1.);}',
+    }),
+  )
+  root.add(trail)
+  trail.frustumCulled = false
+  trail.visible = false
+  const secondary = model.offhand ? new T.Mesh(trail.geometry.clone(), trail.material.clone()) : undefined
+  if (secondary) {
+    root.add(secondary)
+    secondary.visible = false
+    secondary.frustumCulled = false
+    secondary.material.uniforms.tone.value.setHex(0xbc40ff)
+  }
+  const sample = new T.Vector3()
+  let size = 0
+  function update(p: Hero, t: number, dt: number, pitch = 0) {
+    // Keep the hero out of the subtree being retired, including direct mount swaps.
+    if (model.root.parent !== root && (p.riding < 0 || p.riding !== (p.flying ? airId : groundId)))
+      root.add(model.root)
+    if (p.flying && p.riding !== airId) {
+      root.remove(mount.root)
+      disposeTree(mount.root)
+      mount = dragon((airId = p.riding))
+      mount.root.position.y = -1
+      root.add(mount.root)
+    }
+    const riding = p.riding >= 0 && !p.flying
+    if (riding && groundId !== p.riding) {
+      if (ground) {
+        root.remove(ground.root)
+        disposeTree(ground.root)
+      }
+      ground = groundMount((groundId = p.riding))
+      root.add(ground.root)
+    }
+    const anchor = p.flying ? mount.saddleSocket : riding ? ground!.saddleSocket : root
+    if (model.root.parent !== anchor) anchor.add(model.root)
+    seat = mix(seat, riding ? 1 : 0, ease(dt, 14))
+    const yaw = p.yaw
+    poseState.update(p, dt)
+    elapsed += dt
+    const attack = pose(elapsed, skill)
+    dodge = mix(dodge, p.dash > 0 ? 1 : 0, ease(dt, 24))
+    // Bank into the actual displayed turn. Snapshot cadence must not modulate roll.
+    const turn = -yaw - root.rotation.y
+    const delta = Math.atan2(Math.sin(turn), Math.cos(turn)) * ease(dt, 17 - p.speed * 0.17)
+    blend = mix(blend, p.flying ? 1 : 0, ease(dt, 9))
+    bank = mix(bank, clamp((delta / Math.max(dt, 0.001)) * 0.16, -0.64, 0.64), ease(dt, 6))
+    root.rotation.order = 'YXZ'
+    root.rotation.y += delta
+    root.rotation.z = bank * blend
+    root.rotation.x = mix(root.rotation.x, blend * poseState.pitch, ease(dt, 20))
+    state.step = model.animate(
+      t,
+      dt,
+      p.speed,
+      p.riding < 0 ? 0 : 1,
+      attack,
+      p.vy,
+      bank,
+      dodge,
+      p.crouch,
+      pitch,
+      skill,
+      elapsed,
+      stage,
+      p.riding,
+      p.growth.gear.find((g) => g.slot === 0 && g.worn)?.plus ?? 0,
+    )
+    model.dress(p.growth.gear)
+    const geom = trail.geometry,
+      attr = geom.attributes.position
+    const sweeping =
+      role === 'Assassin'
+        ? elapsed < (skill === 7 ? 0.78 : skill === 2 ? 0.46 : [1, 3, 0].includes(skill) ? 0.35 : 0)
+        : elapsed < (skill === 7 ? 0.67 : skill === 1 ? 0.62 : skill === 3 ? 0.76 : skill === 0 ? 0.35 : 0)
+    if (sweeping) {
+      attr.array.copyWithin(6, 0, 72)
+      model.guard.getWorldPosition(sample)
+      attr.setXYZ(0, sample.x, sample.y, sample.z)
+      model.tip.getWorldPosition(sample)
+      attr.setXYZ(1, sample.x, sample.y, sample.z)
+      size = Math.min(12, size + 1)
+    } else size = 0
+    trail.visible = size > 1 && (role === 'Warrior' || role === 'Assassin')
+    if (secondary && model.offhand) {
+      secondary.visible = trail.visible
+      const a = secondary.geometry.attributes.position
+      if (sweeping) {
+        a.array.copyWithin(6, 0, 72)
+        model.offhand.guard.getWorldPosition(sample)
+        a.setXYZ(0, sample.x, sample.y, sample.z)
+        model.offhand.tip.getWorldPosition(sample)
+        a.setXYZ(1, sample.x, sample.y, sample.z)
+        a.needsUpdate = true
+      }
+      secondary.geometry.setDrawRange(0, Math.max(0, size - 1) * 6)
+    }
+    geom.setDrawRange(0, Math.max(0, size - 1) * 6)
+    attr.needsUpdate = true
+    trail.material.uniforms.tone.value.setHex(
+      role === 'Assassin'
+        ? 0xff1455
+        : skill === 0
+          ? stage === 1
+            ? 0x71baff
+            : stage === 2
+              ? 0xeaffff
+              : 0xffca71
+          : 0xffb54a,
+    )
+    const band = auraBand(p.growth.gear.find((g) => !g.slot && g.worn)?.plus ?? 0)
+    if (band >= 3) trail.material.uniforms.tone.value.setHex(tones[band]).multiplyScalar(band * 0.78)
+    if (secondary) secondary.material.uniforms.tone.value.copy(trail.material.uniforms.tone.value)
+    mount.root.visible = p.flying || blend > 0.01
+    mount.root.scale.setScalar(p.flying ? 1 : blend)
+    if (mount.root.visible) mount.animate(t, poseState.boost, bank, poseState)
+    if (ground) {
+      ground.root.visible = riding || seat > 0.01
+      ground.root.scale.setScalar(riding ? 1 : seat)
+      if (ground.root.visible && ground.animate(t, p.speed, dt)) state.step = groundId === 3 ? 4 : 1
+    }
+    magic.update(p.castMount, 2 - p.castTime, t, mount.jaw, undefined, false, p.radiance > 0)
+    return blend
+  }
+  return {
+    root,
+    magic,
+    update,
+    trail,
+    secondary,
+    model,
+    state,
+    get jaw() {
+      return mount.jaw
+    },
+    get tips() {
+      return mount.tipsWorld
+    },
+    phantom: () =>
+      role === 'Assassin' &&
+      elapsed < (skill === 7 ? 0.68 : skill === 1 || (skill === 0 && stage === 3) ? 0.22 : 0),
+    cast: (id: number, hit = 1) => {
+      size = 0
+      stage = hit
+      elapsed = 0
+      skill = id
+    },
+  }
+}
+
+function label(text: string, color: string) {
+  const canvas = document.createElement('canvas')
+  canvas.width = 384
+  canvas.height = 64
+  const ctx = canvas.getContext('2d')!
+  ctx.font = 'bold 34px sans-serif'
+  ctx.textAlign = 'center'
+  ctx.lineWidth = 7
+  ctx.strokeStyle = '#1e1724'
+  ctx.strokeText(text, 192, 43)
+  ctx.fillStyle = color
+  ctx.fillText(text, 192, 43)
+  const map = new T.CanvasTexture(canvas)
+  map.colorSpace = T.SRGBColorSpace
+  const sprite = new T.Sprite(new T.SpriteMaterial({ map, depthWrite: false }))
+  sprite.scale.set(4, 0.667, 1)
+  return sprite
+}
+
+export async function prepareView(canvas: HTMLCanvasElement, terrain: () => Promise<void>) {
+  const renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
+  renderer.shadowMap.enabled = true
+  renderer.shadowMap.type = T.PCFShadowMap
+  const scene = new T.Scene()
+  const camera = new T.PerspectiveCamera(54, 1, 0.1, 620)
+  const magic = spells(scene)
+  const light = sky(scene)
+  await renderer.compileAsync(scene, camera)
+  await terrain()
+  const terrainUpdate = landscape(scene)
+  return { renderer, scene, camera, magic, light, terrainUpdate }
+}
+export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepareView>>) {
+  const { renderer, scene, camera, magic, light, terrainUpdate } = prepared
+  const grace = new T.Mesh(
+    new T.CylinderGeometry(1.12, 0.84, 2.85, 16, 1, true),
+    new T.MeshBasicMaterial({
+      color: 0x52faff,
+      transparent: true,
+      blending: T.AdditiveBlending,
+      depthWrite: false,
+    }),
+  )
+  scene.add(grace)
+  const alerts: T.Sprite[] = []
+  const arena = arenas(scene)
+  const plaza = haven(scene)
+  const nearby: Hero[] = []
+  const ambience = { water: 0, flutter: false }
+  const local = rider(link.hero.role),
+    pet = dragon()
+  const breathLight = new T.PointLight(0xff4629, 0, 9)
+  scene.add(local.root, pet.root, breathLight)
+  local.root.position.copy(pos(link.hero))
+  const enemies = new Map<string, T.Object3D>(),
+    gems = new Map<string, T.Mesh>()
+  const others = new Map<string, ReturnType<typeof rider>>()
+  // Static town warriors share the picking path but need only one draw per body.
+  const pickable = new Map<string, { root: T.Group }>()
+  // Pool separate indicators so simultaneous Ironhide slams remain readable.
+  function warningRing() {
+    const warning = new T.Mesh(
+      new T.RingGeometry(5.68, 6, 80),
+      new T.MeshBasicMaterial({ color: 0xff361b, transparent: true, depthWrite: false }),
+    )
+    warning.rotation.x = -Math.PI / 2
+    scene.add(warning)
+    const fill = new T.Mesh(
+      new T.CircleGeometry(5.68, 80),
+      new T.MeshBasicMaterial({ color: 0xff2500, transparent: true, depthWrite: false }),
+    )
+    warning.add(fill)
+    return { warning, fill }
+  }
+  const rings: ReturnType<typeof warningRing>[] = []
+  const npcs = new Map<string, T.Object3D>()
+  for (const side of [-1, 1]) {
+    const sign = label(side < 0 ? '‹  Sanctum' : 'Meadow  ›', '#ffda86')
+    sign.position.set(side * 22, 30.7, 0)
+    scene.add(sign)
+  }
+  for (const p of [
+    ...adventurers,
+    ...[...town, ...portals].map((n, i) => ({
+      ...n,
+      id: 'npc' + i,
+      y: floorAt(n.x, n.z),
+      yaw: [Math.PI, -Math.PI / 2, 0, Math.PI / 2, Math.PI, Math.PI][i],
+    })),
+  ]) {
+    const npc = p.id.startsWith('npc')
+    const model = knight(),
+      parts: T.BufferGeometry[] = []
+    model.animate(1, 0.016, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 1)
+    model.root.updateMatrixWorld(true)
+    model.root.traverse((o) => {
+      if (
+        o instanceof T.Mesh &&
+        o.visible &&
+        o.parent !== model.holster &&
+        (!npc || o !== model.tip.parent)
+      )
+        parts.push(o.geometry.applyMatrix4(o.matrixWorld))
+    })
+    if (npc) {
+      const outfit = new Batch()
+      if (p.id === 'npc0') {
+        outfit.box(0, 1.38, -0.39, 0.54, 0.33, 0.24, 0xe3ddd1)
+        outfit.box(0, 1.14, -0.4, 0.34, 0.24, 0.21, 0xc4c9cb)
+        outfit.box(0, 1.98, 0, 0.87, 0.24, 0.76, 0xe4dfd6)
+        outfit.box(0.66, 0.93, -0.26, 0.08, 1.88, 0.08, 0x774928)
+        outfit.box(0.66, 1.87, -0.26, 0.21, 0.2, 0.2, 0xffbc47)
+        outfit.box(0.66, 2.05, -0.26, 0.13, 0.21, 0.13, 0x78fee5)
+        outfit.box(0, 0.71, 0, 0.78, 0.92, 0.57, 0x174769)
+        outfit.box(0, 0.29, 0, 0.85, 0.09, 0.62, 0xffc45c)
+      } else if (p.id === 'npc3') {
+        outfit.box(0, 1.84, 0, 0.95, 0.18, 0.92, 0x414555)
+        outfit.box(0, 0.88, -0.29, 0.83, 1, 0.25, 0x6c3324)
+        outfit.box(0, 0.73, -0.43, 0.86, 0.14, 0.08, 0xe28b39)
+        outfit.box(0.63, 0.91, -0.34, 0.1, 1.17, 0.12, 0x6c3324)
+        outfit.box(0.63, 1.43, -0.34, 0.64, 0.36, 0.36, 0x423c4a)
+        outfit.box(0.63, 1.43, -0.34, 0.22, 0.38, 0.38, 0xff9734)
+      } else if (p.id === 'npc2') {
+        outfit.box(0, 1.96, 0, 1.24, 0.12, 1.22, 0x492936)
+        outfit.box(0, 2.13, 0, 0.78, 0.34, 0.75, 0x653941)
+        outfit.box(0, 2.05, 0, 0.81, 0.08, 0.8, 0xffbc57)
+        outfit.box(0, 0.79, -0.29, 0.72, 0.85, 0.19, 0x176052)
+        outfit.box(0, 1.25, -0.32, 0.78, 0.2, 0.23, 0xeeab47)
+      } else {
+        outfit.box(0, 1.98, 0, 1.14, 0.12, 1.08, 0x763d1d)
+        outfit.box(0, 2.12, 0, 0.82, 0.24, 0.72, 0xa25921)
+        outfit.box(0, 2.05, 0, 0.85, 0.07, 0.76, 0xfeb940)
+        outfit.box(0, 0.78, -0.3, 0.64, 0.86, 0.15, 0x93542f)
+        outfit.box(0, 0.69, -0.4, 0.68, 0.16, 0.08, 0x422a21)
+        outfit.box(0, 0.69, -0.46, 0.18, 0.2, 0.06, 0xffb544)
+      }
+      parts.push(outfit.mesh().geometry)
+    }
+    const mesh = new T.Mesh(mergeGeometries(parts), painted)
+    mesh.castShadow = mesh.receiveShadow = true
+    disposeTree(model.root)
+    const root = new T.Group(),
+      tag = label(
+        npc ? ['◆  ', '⚗  ', '♞  ', '⚒  ', '◈  ', '♛  '][Number(p.id.at(-1))] + p.name : p.name,
+        npc ? '#ffdf87' : '#90ffe2',
+      )
+    tag.position.y = 2.84
+    root.add(mesh, tag)
+    root.position.set(p.x, p.y, p.z)
+    root.rotation.y = -p.yaw
+    scene.add(root)
+    if (npc) {
+      npcs.set(p.id, root)
+      const colors = mesh.geometry.attributes.color
+      for (let i = 0; i < colors.count; i++) {
+        if (colors.getX(i) > 0.5 && colors.getY(i) < 0.04) colors.setXYZ(i, 0.12, 0.38, 0.49)
+        if (p.id === 'npc0' && colors.getX(i) < 0.1 && colors.getY(i) < 0.025)
+          colors.setXYZ(i, 0.67, 0.62, 0.54)
+      }
+    } else pickable.set(p.id, { root })
+  }
+  const world = interaction(scene, camera, link, pickable, enemies, npcs)
+  const input = { yaw: 0, pitch: 0.158, zoom: 1, quality: 1 }
+  const vfx = effects(scene, camera, renderer, local.model.root)
+  const rigs = new Map<string, ReturnType<typeof creature>>()
+  let flight = 0,
+    t = 0,
+    arm = 7.25,
+    velocity = 0,
+    rush = 0,
+    impulse = 0
+  const wind = windEffects(scene)
+  const resize = () => {
+    const w = innerWidth,
+      h = innerHeight
+    camera.aspect = w / h
+    camera.updateProjectionMatrix()
+    renderer.setPixelRatio(
+      Math.min(
+        window.devicePixelRatio,
+        2,
+        Math.sqrt((matchMedia('(pointer:coarse)').matches ? 970000 : 2800000) / (w * h)),
+      ) * input.quality,
+    )
+    renderer.setSize(w, h, false)
+    vfx.composer.setSize(w, h, false)
+  }
+  resize()
+  // Compile surface, instancing and trail programs before the first cast.
+  vfx.composer.inputBuffer.texture.name = 'Windreach HDR'
+  renderer.setRenderTarget(vfx.composer.inputBuffer)
+  renderer.compile(scene, camera)
+  renderer.setRenderTarget(null)
+  window.addEventListener('resize', resize)
+  const body = (id: string) =>
+    link.state.heroes.find((p) => p.id === id) ?? link.state.foes.find((p) => p.id === id)
+  let phantomOrigin: Effect['origin']
+  function fx(e: Effect) {
+    if (e.skill === 1 && e.actor === link.hero.id && e.origin) phantomOrigin = e.origin
+    if (e.skill < 0) return
+    const p = body(e.actor)
+    if (!p) return
+    const id =
+      e.skill === 7 && !('flying' in p) ? 10 : e.skill === 0 && 'flying' in p && p.flying ? 8 : e.skill
+    const actor = e.actor === link.hero.id ? local : others.get(e.actor)
+    if (!e.damageOnly && !e.landing && !e.chain) actor?.cast(id, e.stage)
+    if ('role' in p && p.role !== 'Warrior' && !p.flying && !e.damageOnly && ![5, 6].includes(id)) {
+      magic.cast(p as Hero, e, p.role === 'Mage' ? actor?.model.tip : undefined)
+      return
+    }
+    if (id === 3 && !e.landing && !e.damageOnly) return
+    vfx.cast(e, p, e.target ? body(e.target) : undefined, actor?.jaw)
+  }
+  function actors(dt: number) {
+    const { foes, nodes, heroes } = link.state
+    const live = new Set<string>()
+    for (const bot of adventurers) pickable.get(bot.id)!.root.visible = distance(bot, link.hero) < 38
+    for (const p of heroes) {
+      if (p.id === link.hero.id || distance(p, link.hero) > 38) continue
+      let other = others.get(p.id)
+      if (!other) {
+        other = rider(p.role)
+        others.set(p.id, other)
+        pickable.set(p.id, other)
+        scene.add(other.root)
+        const tag = label(p.name, '#90ffe2')
+        tag.position.y = 2.84
+        other.root.add(tag)
+        other.root.position.set(p.x, p.y, p.z)
+      }
+      other.root.position.lerp(aim.set(p.x, p.y, p.z), ease(dt, 13))
+      other.update(p, t, dt)
+      live.add(p.id)
+    }
+    let used = 0,
+      alertIndex = 0
+    for (const sign of alerts) sign.visible = false
+    for (const ring of rings) ring.warning.visible = false
+    for (const { mesh } of rigs.values()) mesh.visible = false
+    enemies.clear()
+    arena(link.state, t, dt, arm, enemies)
+    for (const [id, rig] of rigs)
+      if (id.startsWith('vault') && !foes.some((m) => m.id === id)) {
+        rig.mesh.removeFromParent()
+        rig.dispose()
+        rigs.delete(id)
+      }
+    for (const [id, o] of npcs)
+      o.visible = distance([...town, ...portals][Number(id.at(-1))], link.hero) < 43
+    for (const m of foes) {
+      if (m.alert && m.hp) {
+        let sign = alerts[alertIndex++]
+        if (!sign) {
+          sign = label('!', '#ff233d')
+          alerts.push(sign)
+          scene.add(sign)
+        }
+        sign.visible = true
+        sign.scale.set(9, 1.5, 1)
+        sign.position.set(
+          m.x,
+          m.y + (m.special === 'ignis' ? 11 : m.level >= 6 ? 6 : 4.4) + Math.sin(m.alert * 5) * 0.3,
+          m.z,
+        )
+      }
+      if (m.special === 'ignis' || m.special === 'stone') continue
+      if (m.level >= 6 && m.warning && m.blast) {
+        const { warning, fill } = rings[used] ?? (rings[used] = warningRing())
+        used++
+        warning.scale.setScalar(m.boss ? 1 : 0.5)
+        warning.visible = true
+        warning.position.set(m.blast.x, m.y + 0.06, m.blast.z)
+        warning.material.opacity = 0.85 + 0.15 * Math.sin(t * 18)
+        fill.material.opacity = 0.16 + 0.34 * (1 - m.warning / (m.boss ? 1.25 : 0.45))
+      }
+      if (distance(m, link.hero) > 52 || (!m.hp && m.wait < (m.boss ? 55 : 18) - deathTime)) continue
+      let rig = rigs.get(m.id)
+      if (!rig) {
+        if (!m.hp) continue
+        rig = creature(m.level)
+        rigs.set(m.id, rig)
+        scene.add(rig.mesh)
+        rig.mesh.position.copy(pos(m))
+      }
+      const { mesh } = rig
+      mesh.visible = true
+      if (m.hp) enemies.set(m.id, mesh)
+      const beforeX = mesh.position.x,
+        beforeZ = mesh.position.z
+      if (Math.hypot(beforeX - m.x, beforeZ - m.z) > 4) mesh.position.set(m.x, m.y, m.z)
+      mesh.position.lerp(aim.set(m.x, m.y, m.z), ease(dt, 14))
+      const turn = -m.yaw - mesh.rotation.y
+      mesh.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * ease(dt, 19)
+      const fx = rig.update(
+        m,
+        dt,
+        Math.hypot(mesh.position.x - beforeX, mesh.position.z - beforeZ),
+        vfx.options.reduced,
+      )
+      if (fx.died || (fx.dust && distance(m, link.hero) < 23))
+        vfx.cast({ actor: m.id, skill: 9 }, m, undefined, undefined, fx.died ? 3 : 1)
+    }
+    for (const n of nodes) {
+      if (n.wait || distance(n, link.hero) > 55) continue
+      if (!gems.has(n.id)) {
+        const mesh = crystal()
+        mesh.position.set(n.x, floorAt(n.x, n.z), n.z)
+        scene.add(mesh)
+        gems.set(n.id, mesh)
+      }
+      live.add(n.id)
+    }
+    for (const [id, v] of others)
+      if (!live.has(id)) {
+        v.root.removeFromParent()
+        v.magic.dispose()
+        v.trail.material.dispose()
+        v.secondary?.material.dispose()
+        v.model.auraMaterial.dispose()
+        v.model.glitter.dispose()
+        disposeTree(v.root)
+        others.delete(id)
+        pickable.delete(id)
+      }
+    for (const [id, v] of gems)
+      if (!live.has(id)) {
+        v.removeFromParent()
+        disposeTree(v)
+        gems.delete(id)
+      }
+  }
+
+  function draw(dt: number) {
+    const p = link.presentation()
+    const reduced = vfx.options.reduced
+    const pose = local.state.pose
+    rush = Math.max(pose.boost, pose.dive * 0.77)
+    const paused = vfx.update(
+      dt,
+      p.id,
+      rush,
+      p.charge > 0 || local.phantom(),
+      local.phantom(),
+      phantomOrigin,
+    )
+    phantomOrigin = undefined
+
+    t += dt
+    nearby.length = 0
+    nearby.push(p)
+    for (const h of link.state.heroes) if (h.id !== p.id && h.y < 27) nearby.push(h)
+    ambience.flutter = plaza.update(t, dt, nearby)
+    ambience.water = clamp(1 - Math.hypot(p.x, p.z, p.y - 24) / 19)
+    for (let j = 0; j < adventurers.length; j++) {
+      const a = adventurers[j],
+        o = pickable.get(a.id)?.root
+      if (o) {
+        a.z = 1.75 + 3.5 * Math.cos(t * 0.29 + j * 2)
+        a.x = (j ? 9 : -9) + Math.sin(t * 0.29 + j * 2) * 1.8
+        o.position.set(a.x, a.y + Math.abs(Math.sin(5 * t)) * 0.048, a.z)
+        o.rotation.y = -Math.atan2(1.8 * Math.cos(t * 0.29 + j * 2), 3.5 * Math.sin(t * 0.29 + j * 2))
+      }
+    }
+    grace.visible = p.grace > 0
+    if (grace.visible) {
+      grace.position.set(p.x, p.y + 1.4, p.z)
+      grace.material.opacity = Math.min(1, p.grace * 2) * (0.19 + 0.09 * Math.sin(t * 9))
+    }
+    const point = local.root.position
+    aim.set(p.x, p.y, p.z)
+    if (point.distanceToSquared(aim) > 2500) point.copy(aim)
+    point.lerp(aim, ease(dt, 22))
+    const yaw = input.yaw
+    flight = local.update(p, t, !p.speed && !p.vy ? dt - paused : dt, input.pitch - 0.158)
+    breathLight.intensity = 0
+    if (!reduced && (p.castMount === 5 || p.castMount === 7)) {
+      local.jaw.getWorldPosition(breathLight.position)
+      breathLight.color.setHex(p.castMount === 5 ? 0xff351c : 0xffcc57)
+      breathLight.intensity = (21 + Math.sin(t * 19) * 4) * Math.min(1, p.castTime * 4)
+    }
+    wind(local.root, local.tips, pose, dt, reduced, p.riding)
+    if (pose.burst) {
+      if (!reduced) impulse = 1
+      vfx.options.sound(21)
+    }
+    impulse *= Math.exp(-dt * 6)
+    vfx.options.wind(rush)
+    for (let i = 0; i < 2; i++)
+      vfx.trails[i](local.tips[i], flight > 0.72 && (p.speed > 3 || Math.abs(p.vy) > 4), rush, p.riding)
+    if (local.state.step)
+      vfx.cast({ actor: p.id, skill: 9, amount: undefined }, p, undefined, undefined, local.state.step)
+    if (pose.downbeat && flight > 0.8 && pose.amplitude > 0.35) vfx.options.sound(9, pose.climb)
+    if (!p.room) terrainUpdate(point.x, point.y, point.z, t)
+    actors(dt)
+    magic.update(dt, link.state.heroes)
+    world.update(t, dt)
+
+    pet.root.visible = !p.room && flight < 0.95 && p.mounts.includes(8)
+    if (pet.root.visible) {
+      const mobile = clamp(camera.aspect / 0.95, 0.47, 1)
+      pet.root.position.set(
+        (-10.68 + Math.sin(t * 0.21) * 1.5) * mobile,
+        29.8 + 0.38 * Math.cos(t * 0.7),
+        -29 + 2 * Math.sin(t * 0.39),
+      )
+      pet.root.rotation.y = -0.94 - 0.11 * Math.sin(t * 0.26)
+      pet.root.rotation.z = 0.05
+      pet.root.scale.setScalar(1.05 * (1 - flight) * Math.sqrt(mobile))
+      pet.animate(t * 0.73, 0.31)
+    }
+    const raid = link.state.encounters?.room?.raid
+    const pitch = input.pitch + flight * 0.158 + (p.room ? 0.16 : 0)
+    const zoom = input.zoom * (camera.aspect < 1 ? 1.18 + flight * 0.37 : 1)
+    const goal =
+      (7.25 +
+        (raid ? 15 : p.room ? 6 : 0) +
+        flight * 10 +
+        impulse * 4 +
+        (1 - flight) * clamp((48 - distance(p, nest)) / 9) * 4) *
+      zoom
+    const offset = arm - goal,
+      decay = Math.exp(-11 * dt),
+      c = velocity + 11 * offset
+    arm = goal + (offset + c * dt) * decay
+    velocity = (velocity - c * 11 * dt) * decay
+    const length = arm
+    look.set(point.x, point.y + (raid ? 7.6 : 2.44) + flight * 0.33, point.z)
+    camera.position.set(
+      point.x - Math.sin(yaw) * length,
+      look.y + Math.tan(pitch) * length,
+      point.z + Math.cos(yaw) * length,
+    )
+    // Test the sightline as well as the endpoint on stepped cliffs.
+    for (let i = 1; i <= 18; i++) {
+      const u = i / 18
+      const ground = floorAt(mix(look.x, camera.position.x, u), mix(look.z, camera.position.z, u))
+      if (ground + 0.44 > mix(look.y, camera.position.y, u)) {
+        if (i < 16 && ground > look.y + 2) {
+          camera.position.lerp(look, 1 - Math.max(0.12, (i - 1) / 18))
+          arm = Math.max(2, (length * (i - 1)) / 18)
+          velocity = 0
+          break
+        }
+        camera.position.y = look.y + (ground + 0.44 - look.y) / u
+      }
+    }
+    vfx.shake(shakePoint)
+    camera.position.add(shakePoint)
+    camera.lookAt(look)
+    if (!reduced) camera.rotateZ(local.root.rotation.z * (-0.08 - rush * 0.13))
+    const fov =
+      54 + flight * 7 + (reduced ? 0 : Math.min(p.speed * 0.2, 8) + rush * 6 + impulse * 3 + pose.dive * 3)
+    camera.fov = mix(camera.fov, fov, ease(dt, 4))
+    camera.updateProjectionMatrix()
+    light.update(camera, point, t)
+    vfx.composer.render(dt)
+  }
+  function dispose() {
+    window.removeEventListener('resize', resize)
+    magic.dispose()
+    vfx.dispose()
+    for (const rig of rigs.values()) {
+      rig.mesh.removeFromParent()
+      rig.dispose()
+    }
+    rigs.clear()
+    disposeTree(scene, true)
+    renderer.dispose()
+  }
+  return {
+    resetPose() {
+      vfx.reset()
+      local.cast(5)
+      local.root.position.copy(pos(link.hero))
+    },
+    ambience,
+    world,
+    options: vfx.options,
+    draw,
+    renderer,
+    dispose,
+    input,
+    fx,
+    resize,
+    camera,
+  }
+}

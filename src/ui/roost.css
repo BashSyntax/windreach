@@ -1,0 +1,223 @@
+#hud #panel:has(.stable) {
+  width: min(1080px, 96vw);
+  height: min(700px, 95dvh);
+  max-height: 96dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: linear-gradient(140deg, #31282b, #151522 54%, #100f18);
+  border: 2px solid #cba467;
+}
+#hud #panel:has(.stable) header {
+  background: transparent;
+  flex-shrink: 0;
+}
+#hud .stable,
+#hud .stable #collection {
+  min-height: 0;
+  height: 100%;
+}
+.roost {
+  display: grid;
+  grid-template-columns: 42% 1fr;
+  height: 100%;
+  gap: 12px;
+}
+.roost > section {
+  overflow: auto;
+  min-width: 0;
+  scrollbar-width: thin;
+  scrollbar-color: #946d45 #171526;
+  padding: 3px;
+}
+#hud #collection .roost button {
+  font-size: 12px;
+  line-height: 1.28;
+  min-height: 33px;
+  flex: 1;
+  padding: 5px;
+  border: 1px solid #765634;
+  background: linear-gradient(#423638, #29252d);
+  color: #f5e4c8;
+}
+#hud #collection .roost button[aria-pressed='true'],
+#hud #collection .roost button.primary {
+  background: linear-gradient(#ffe3a0, #d8a456);
+  color: #221a17;
+}
+.roster,
+.recipe > div {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+.roster article {
+  padding: 3px;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid #55474a;
+  border-radius: 7px;
+  background: #141320;
+}
+.roster article.chosen {
+  border-color: var(--tier);
+  box-shadow: inset 0 0 12px #ffbe4840;
+}
+#hud #collection .roster button[data-mount] {
+  background: none;
+  border: 0;
+  text-align: left;
+  color: var(--tier);
+  font-weight: 700;
+}
+.roost small {
+  display: block;
+  font: 11px Inter;
+  color: #cabdb0;
+  margin-top: 4px;
+}
+#hud .roost h3 {
+  font: 700 16px Cinzel;
+  color: var(--tier, #efcf92);
+  margin: 5px 0;
+}
+#mountStage {
+  height: clamp(180px, 33dvh, 265px);
+  background: radial-gradient(ellipse at 52% 62%, #737e96, #293356 48%, #111322 89%);
+  border: 1px solid #a58149;
+  border-radius: 10px;
+  overflow: hidden;
+}
+#mountStage canvas {
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: grab;
+}
+.recipe {
+  font-size: 12px;
+  background: #12121a;
+  padding: 9px;
+  border-radius: 6px;
+}
+.recipe strong {
+  display: block;
+  padding: 5px;
+  color: #ffe5a1;
+  border-bottom: 4px solid transparent;
+  border-image: linear-gradient(to right, #ff794b var(--rate), #4e3442 var(--rate)) 1;
+  margin-bottom: 7px;
+}
+.recipe span {
+  padding: 3px;
+  color: #95edd0;
+}
+.recipe b {
+  float: right;
+}
+.recipe .short,
+.recipe p {
+  color: #ffa390;
+}
+#hud .recipe p {
+  margin: 5px 0;
+  color: #ffac8c;
+  font-size: 12px;
+}
+#mountBar {
+  position: absolute;
+  bottom: 157px;
+  z-index: 2;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 5px;
+  pointer-events: auto;
+}
+#hud #mountBar button {
+  font-size: 12px;
+  padding: 7px;
+  background: #1e1925e8;
+  color: #ffe0a4;
+  border: 1px solid #ce9955;
+  border-radius: 6px;
+}
+#hud #reveal {
+  z-index: 35;
+  pointer-events: none;
+}
+@media (max-height: 520px) {
+  #mountStage {
+    height: 132px;
+  }
+  #hud #panel:has(.stable) header {
+    padding: 2px 9px;
+  }
+  #hud #panel .stable {
+    padding: 4px;
+  }
+  #mountBar {
+    bottom: 56px;
+  }
+  #hud #mountBar button {
+    font-size: 10px;
+    max-width: 120px;
+  }
+  #hud .roost h3 {
+    font-size: 13px;
+  }
+  .roost {
+    gap: 5px;
+  }
+}
+@media (max-width: 650px) {
+  .roost {
+    grid-template-columns: 1fr;
+    grid-template-rows: 31% minmax(0, 1fr);
+    gap: 5px;
+  }
+  #hud #panel .stable {
+    padding: 4px;
+  }
+  #mountStage {
+    height: 21dvh;
+  }
+  .recipe > div {
+    grid-template-columns: 1fr;
+  }
+  #mountBar {
+    bottom: 165px;
+  }
+}
+#hud:has(#mountBar:not(:empty)) #interact {
+  bottom: 35%;
+}
+#hud:has(#mountBar:not(:empty)) #grit {
+  bottom: 100%;
+}
+#hud .roost button:disabled {
+  opacity: 0.52;
+  cursor: default;
+}
+#hud .roost .decision section {
+  max-height: 92dvh;
+  overflow: auto;
+}
+#mountStage {
+  position: relative;
+  background: radial-gradient(ellipse at 50% 68%, #606887, #242d50 54%, #0e1020 91%);
+}
+#mountStage:after {
+  content: '↔ Drag to rotate';
+  position: absolute;
+  bottom: 5px;
+  right: 9px;
+  pointer-events: none;
+  font-size: 10px;
+  color: #c3c8df;
+}
+@media (max-height: 520px) {
+  #mountStage:after {
+    font-size: 9px;
+  }
+}

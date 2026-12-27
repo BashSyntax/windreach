@@ -1,0 +1,191 @@
+# Windreach — Dragon Realms
+
+Windreach is a Three.js WebGL2 multiplayer RPG. Online realms use Supabase and a static Vite build. Local realms use SQLite and a WebSocket endpoint at `/realm`. Development requires Node 24 or newer and npm.
+
+## Online deployment
+
+See [DEPLOY.md](DEPLOY.md) for Supabase Auth, the two SQL migrations, trusted realm Edge Function, Vercel variables, guest upgrades, one-use SQLite transfers and the two-device launch checklist. Without cloud credentials, the local Node server continues to run SQLite and WebSockets. Use `npm run playtest:online` for the production client against an isolated Supabase protocol fixture.
+
+## Run
+
+```sh
+npm ci
+npm run dev
+```
+
+Open the local URL Vite prints. For a second rider, open the same address in a second browser profile. Open **Settings** to see the connection status, toggle audio, select a lower resolution or recall your character to Sanctuary Haven.
+
+## Dungeons and raids
+
+Open **Menu → Dungeons** or speak to the Vault Gatekeeper or Raid Herald in Haven. Dragonspire Vault requires level 5 and Obsidian Sanctum Heroic requires level 8. Enter solo or have the party leader request a 20-second ready check. Fill adds up to two companions. Defeat each wave to drop the next barrier. Roll within 15 seconds. Need outranks Greed, ties go to the earlier roll and AI companions pass. Personal loot is automatic.
+
+Ignis awakens every ten minutes of active realm time. Join from the banner or summon from the finder after the 90-second cooldown. Break both runestones in phase three for seven seconds of increased damage. Revive after five seconds to keep your score. Trophy chests open automatically for participating players present at victory. Gold and MVP guarantee an Ancient Dragon Core. Equipment overflow uses the existing pending rewards queue. Local encounters reset when the LAN server restarts. Online encounters use a PostgreSQL checkpoint and resume across Edge Function restarts.
+
+Run `npm run playtest:endgame` with Chrome installed for the desktop and landscape touch tests. The fixture uses a temporary database and accelerates boss phases. Screenshots are written to `playtest/`. Run `npm test` for full encounter simulations and WebSocket tests.
+
+## Same-WiFi phone setup
+
+1. Connect both devices to the same trusted Wi-Fi, run `npm run dev` and allow incoming Node connections in the OS firewall for the private network.
+2. Open the printed **Phone / LAN URL** on your phone. The game and WebSocket share port 5174 by default. If Wi-Fi changes, use the newly printed address.
+
+Open **☰ Menu** beside the minimap for equipment, inventory, skills, mounts, quests, social requests, the map, fullscreen and settings. The dot signals available upgrades, unused stats or incoming requests. Fullscreen is also available at first launch. On iOS use Share → Add to Home Screen if the browser cannot enter fullscreen. Drag the left stick to move and push to the rim to sprint. Drag outside the controls to orbit and pinch to zoom. Summon a flyer to reveal descent and boost. To restrict a session to this computer, run `npm run dev -- --host 127.0.0.1`.
+
+## Local characters and recovery
+
+On first entry, choose a class and a name with 3–16 ASCII letters or digits. The realm reserves names case-insensitively in SQLite. **Settings → Create New Character / Switch** opens the roster for this browser. Existing characters keep their progress. Characters with invalid or duplicate names must claim a new one. Saves from before mount collections retain Skywing. Browser identifiers are guest credentials, so keep this server on a trusted LAN.
+
+| Class | R combo | Skills 1–5 |
+| --- | --- | --- |
+| Warrior | Three greatsword strikes | Whirlwind Cleave, Vanguard Charge, Earthshatter Leap, Warlord’s Roar, Execution Cross |
+| Archer | Quick Arrow, Twin Shot, Piercing Wind Arrow | Arrow Rain, Gale Vault, Piercing Gale, Hawk’s Focus, Tempest Barrage |
+| Assassin | Twin Cross-Cut, Spinning Reverse Slash, Shadow Fang Finisher | Shadow Step, Twin Fang Flurry, Fan of Daggers, Phantom Veil, Crimson Eclipse |
+| Mage | Arcane Bolt, Dual Spark Bolts, Astral Nova Orb | Ember Meteorite, Frost Nova, Stormcall Chain, Arcane Ward, Celestial Cataclysm |
+
+Mage and Archer Auto aim for 13–16 blocks. Select a foe with Tab or click, then press R to fire. Without a target, Mage bolts travel forward up to 20 blocks. Arcane Ward grants eight seconds of shielding, +20% magic power and HP/MP recovery. Friendly players and NPCs allow passage. Use `/unstuck` or **Settings → Unstuck** to cancel travel and return to open ground in Haven without healing.
+
+Run `npm run playtest:field` to check the menu, quest approach, ranged casts and crowd escape in Chrome with temporary characters.
+
+## Stables
+
+New heroes start on foot. At level 3, open **V → Navigate to Stable Master**, hunt one meadow beast and open the **Novice Mount Box** in **B**. This equips the Meadow Pony. Use **V** to filter the collection or summon a mount. Shop and craft near the Stable Master. War Preparations awards a Gilded Battle Ram and a Royal Seal. If you have no flyer during Wings Over Windreach, **F** calls a trial gryphon until scouting ends.
+
+| Tier | Mounts and speed bonuses |
+| --- | --- |
+| C · ground | Meadow Pony +35%, Timber Boar +38%, Plains Stag +40% |
+| B · ground | Dire Frostwolf +50%, Armored Warhorse +52%, Gilded Battle Ram +54% |
+| A · flying | Storm Gryphon +65%, Shadow Phoenix +70% |
+| S · flying | Skywing Obsidian Dragon +85%, Aurelion Solar Dragon +90% |
+
+| Seal | Price | C | B | A | S |
+| --- | --- | --- | --- | --- | --- |
+| Novice | 35 gold | 100% | — | — | — |
+| Royal | 450 gold | — | 100% | — | — |
+| Ancient Dragon | 8 Dragon Shards | — | 70% | 30% | — |
+
+Drag any mount in **V** to rotate it, including mounts you have yet to unlock. Try Idle / Run, Preview Flight on A or S mounts, or a named skill. C mounts have no skills. Ride an owned B, A or S mount to use **G**. Dragons also have **T**. The trial gryphon only offers transportation. Use **Shift + G** to gather crystals while riding.
+
+| Mount | G | T |
+| --- | --- | --- |
+| Dire Frostwolf | Frost Dash | — |
+| Armored Warhorse | Cavalry Charge | — |
+| Gilded Battle Ram | Horn Trample | — |
+| Storm Gryphon | Tempest Gust | — |
+| Shadow Phoenix | Cinder Wings | — |
+| Skywing Obsidian Dragon | Obsidian Firebreath | Cataclysm Dive |
+| Aurelion Solar Dragon | Solar Flare Breath | Radiant Roar |
+
+### Crafting at the Stable Master
+
+Every attempt spends the full recipe, even on failure. Chances are fixed. S mounts require two confirmations. Duplicates from loot or seals give 3, 6, 12 or 30 Mount Shards by rank.
+
+| Mount | Gold | Mount Shards | Dragon Shards | Starlight | Refined Iron | Ancient Dragon Cores | Success |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| C | 0 | 12 | 0 | 0 | 0 | 0 | 100% |
+| B | 300 | 30 | 0 | 0 | 5 | 0 | 100% |
+| A | 1,800 | 65 | 6 | 3 | 5 | 0 | 35% |
+| Skywing | 5,000 | 0 | 30 | 15 | 20 | 3 | 15% |
+| Aurelion | 7,500 | 0 | 30 | 15 | 20 | 3 | 10% |
+
+From level 3, non-boss kills have a 9% Novice Seal chance and a 0.8% regional mount chance (Stag or Frostwolf). Ironhide elites grant one Dragon Shard with independent chances for a Core (1.2%), Royal Seal (12%) and Gryphon (0.5%). The Titan grants four Dragon Shards, independently rolls for a Core (14%), then rolls for Solar (0.1%), Obsidian (0.2%), Phoenix (2.5%), Ancient Seal (6.2%) or no extra mount reward (91%).
+
+## First ride
+
+Click the **quest card** or open **J → Navigate** to travel to the current objective. The dotted cyan route leads to the glowing waypoint. Click the card again, use WASD, press Esc or click in the world to take over.
+
+- Town routes stop about three blocks in front of the NPC and open the conversation or shop.
+- Guided hunts use your Auto-Assist preferences. When the quota is met, hunting stops and the realm awards the quest immediately. Click **Return to Elder Kael** for a debrief or use **J → Navigate** to continue directly.
+- Wings Over Windreach summons a permanent flyer or a borrowed Storm Gryphon and stops steering after scouting the arch. For War Preparations, use the tracker to hunt elites or choose **Visit Quartermaster** in the journal. Buy the supplies yourself.
+- The Trial route stops in front of the arch facing the Titan, with Auto off. Walk in when ready.
+
+You arrive south of the fountain. Click the tracker to find Elder Kael in the north, the Quartermaster to the east, the Blacksmith to the west or the Stable Master in the south as quests unlock.
+
+Open **B** or **I** to inspect items. The 40 gear slots are separate from supply stacks. Clear Junk previews a sale of unlocked, unworn, unenhanced Common gear. Lock a piece to block sale, removal, replacement while equipped and +7 through +10 forge attempts. Open **C** on foot to rotate your hero, tap a slot to swap gear, or choose Auto-Equip Best for compatible CP upgrades. Unequip All leaves locked gear in place. Use Upgrade Stats to return to attributes.
+
+Each permanent **Expand Bag** purchase adds five gear slots. Going from 40 to 100 slots costs 500, 1,000, 1,800, 3,000, 4,500, 6,500, 9,000, 12,000, 16,000, 21,000, 27,000 and 35,000 gold in order.
+
+Boots give attack and attack speed as well as defense and health. Cloaks and relics increase mana and critical chance. Relics also add health. At +10, each piece contributes up to 8 percentage points of critical chance or 12 percentage points of attack speed. Overall critical chance caps at 65%.
+
+The forge applies 100%, 105%, 110%, 117%, 125%, 135%, 146%, 158%, 171%, 185% or 200% of each base stat at +0 through +10. The weapon aura starts at +3 in silver-cyan, turns teal at +5, violet and amber at +7, crimson and gold at +9 and prismatic gold at +10. Other players see the equipped weapon and aura.
+
+Run `npm run playtest:haven` for the Chrome menu and plaza checks with temporary SQLite saves, screenshots in `playtest/` and WebGL resource counters.
+
+New heroes start with **R**. Tap **E** near Elder Kael for 10 potions and 35 gold. Open **K**, unlock the first active skill, then choose **Passive Skills** and learn the first mastery. Follow the tracker through Verdant Meadow and back to the Blacksmith. Select +0 gear and forge it to +1. This unlocks First Bridle on the normal level curve. Returning characters keep the original quest chain, active skills and earned points.
+
+Every level grants five points. Open **C** on foot to preview attributes, inspect stat breakdowns and confirm. Refunding spent points costs 25 gold. **K** shows the next rank and costs for five active and four passive skills. Both cap at rank 10. Auto skill selections follow your saved character.
+
+Select an item in **B** to compare or enhance it. Each attempt consumes the displayed gold and ingredients. The first two upgrades always succeed. Failed attempts to +3 or +4 keep the level, +5 or +6 lose one level, and **+7 through +10 permanently destroy the item on failure**. The last four require explicit confirmation. Stones come from hunts, iron from Ironwood and Starlight from the Titan or rare elite drops. The Quartermaster sells all three.
+
+Visit the Quartermaster for supplies. More potions cost 5 gold each and basic armor costs 25. Regular potions heal 60 HP and greater potions heal 130. Both share a four-second cooldown.
+
+Follow the road east through Verdant Meadow and Ironwood Plains. Complete the hunts, scout the Sanctum arch from at least 12 metres above the ground on a flying mount, then buy six potions or hunt Ironhide elites for War Preparations. Enter Titan’s Sanctum on foot at level 7 or above with the Trial active. Step out of the red circle before the blast. The Titan resets when the last eligible fighter leaves.
+
+| Input | Action |
+| --- | --- |
+| WASD, Shift | Turn and move relative to the camera, sprint or boost |
+| Drag or arrow keys, mouse wheel | Look, zoom |
+| F | Summon or dismiss a mount, including midair flight |
+| Space, C | Jump or climb, descend in flight |
+| C, K | Character & Equip on foot, Skills |
+| Hold Q or E | Turn left or right, mounted or on foot |
+| Click | Follow the quest card, walk to terrain, select a monster or open a rider’s menu |
+| Tab, Esc | Cycle hostiles, clear selection |
+| R or the sword button | Chain three class attacks or strike from a permanent flyer |
+| 1–5 | Use class techniques in the order listed above |
+| G, T while riding | Mount skills on owned B, A or S mounts. Shift + G gathers crystals |
+| G, H or 6 | Gather a crystal with G or drink a potion with H or 6 |
+| Z, Esc | Toggle Auto with Z or stop it with Esc |
+| V | Stables, seals, First Bridle and mount crafting |
+| O | Open Social |
+| B / I, J, M, Esc | Inventory and crafting, journal, map, settings or close |
+| Enter | Open or send realm chat |
+
+Press **S** to turn toward the camera. Releasing movement keeps the last heading. **Q/E** and mouse drag orbit the stationary hero or hovering dragon. A ground click sets a destination and WASD cancels it. On Skywing, combine **Shift** with **Space** to power climb or **C** to dive.
+
+Use the gear next to **AUTO** to configure movement, basic combos, individual skills, looting and potion use. Settings persist in this browser. Auto drinks below 55% HP by default, adjustable from 25% to 80%. Manual movement, a jump or a manual skill pauses Auto for 1.2 seconds. Click-to-move keeps priority until arrival. Guided travel cancels on takeover. To fight the Titan with Auto, enable it inside the arena.
+
+Click another rider to invite them or send a friend request. **O** opens Party, Friends and Requests. Requests expire after 30 seconds. Only acceptance confirms membership. Mira and Bram simulate responses after two seconds. Use **Simulate incoming request** under Requests to try the receiving side. Online friends persist in the realm database and parties last for the session.
+
+Touch controls provide a movement stick, climb and descend buttons, drag to look and tappable actions. The desktop layout is recommended for chat and the full set of shortcuts.
+
+## Loading and performance
+
+The inline splash measures client files before character entry. The download percentage uses completed resource bodies against the byte manifest. Overall progress reserves the last 25% for shader preparation, terrain and realm connection. The speed estimate uses encoded network bytes and skips cache hits. HTML, the manifest itself and live realm messages are outside the game file total. A retry button appears on startup errors.
+
+The production build writes `dist/loading-manifest.json` from emitted assets. The development endpoint `/api/loading-manifest` measures Vite’s transformed modules, including the development client and inline source maps. Development transfers are larger.
+
+Assassin fights around 3 blocks from an enemy. Shadow Step closes gaps of up to 11 blocks. Phantom Veil lasts 8 seconds with +30% movement speed, +25% critical chance, 20% evasion and healing. Manual control breaks forced movement during Crimson Eclipse. Auto changes direction when pursuit stalls for a second.
+
+## Architecture
+
+- `src/world/land.ts` defines the seeded terrain, landmark footprints and movement surface. The playable square spans 600 by 600 metres. The outer mountains extend past the movement boundary.
+- `src/world/scenery.ts` batches exposed faces into 30-metre chunks at three resolutions. It streams replacements as the camera moves. Water, sky, motes, directional shadows and clouds live in `sky.ts`. Articulated rider and dragon meshes live in `models.ts`.
+- `src/game.ts` owns movement, stamina, health, cooldowns, assists, gathering, crafting, death and quest rewards. `server/realm.ts` applies input at 40 Hz, sends nearby state at 20 Hz and shares chat across the realm. `src/link.ts` uses short-lived movement prediction for the local display.
+- `src/questNavigator.ts` steers through road nodes, controls mounted approaches and hands off to Auto-Assist only for normal hunts. Navigation is transient.
+- `src/ui` contains the illustrated action icons, HUD and map drawn from the terrain grid. Fonts and art are local.
+- Character progress lives in `.realm/characters.sqlite` by default. Set `REALM_DIR` to select a different directory. Browser storage holds a guest identifier for that origin. Changing browser profiles, clearing storage or changing ports can result in a different character. Level, XP, quest progress, gold, crystals, potions and blade rank persist. Story version 2 retains inventory, maps legacy objectives to the new progression by level and clears obsolete partial objective counts. Login starts in Sanctuary Haven. Position, health, combat state and temporary world changes reset.
+- If the first connection fails, the client starts an independent solo simulation. Its save stays in that browser. Solo and server saves are separate. An established online session attempts to reconnect after a disconnect.
+
+## Verification
+
+| Command | Purpose |
+| --- | --- |
+| `npm run build` | Strict TypeScript checks and optimized Vite assets |
+| `npm run preview` | Run the built assets with the local realm |
+| `npm test` | Simulation checks and two WebSocket connections using a temporary database |
+| `npm run playtest` | Build, launch an isolated local preview, and drive an installed Chrome with Playwright |
+| `node tests/navigation.mjs` | After building, check NPCs, manual override, hunting and safe boss staging in Chrome |
+| `npm run playtest:shadow` | Build, check the splash and Assassin combat in Chrome, capture illustrated HUD cards and compare GPU object counts |
+| `node tests/download.mjs` | With dev on port 5174, compare Chrome resource bytes with the dev manifest and verify built file sizes |
+| `npm run playtest:ascension` | Exercise the showcase, costly crafting, permanent bag expansion and four connected heroes with +10 weapons in Chrome |
+| `npm run playtest:progression` | Build and test Chrome desktop, touch and portrait panels, tutorials, mount poses, forge risks and saves in a temporary realm |
+| `npm run playtest:heroes` | Build and test creation, combat, Stables, First Bridle, all ten mounts and WebGL resource counts in Chrome |
+| `npm run playtest:creatures` | After building, check the LAN preview, monster lifecycle, combat and touch controls in Chrome |
+| `npm run format` | Format TypeScript, CSS and tests |
+
+The browser test captures PNGs in `playtest/`, records a short frame-rate sample, and checks Warrior controls, target selection, social actions, combat XP, missing crafting materials, chat, flight, a level-up and save restoration. Mobile checks emulate touch and viewport size in desktop Chrome. Hardware performance varies.
+
+## Scope
+
+This is a single-process guest realm for local development and playtesting. Public deployment needs persistent account authentication, production hosting, capacity testing and operational controls. SQLite is local to the server. The requested Supabase, three-mesh-bvh and postprocessing packages are installed. The runtime currently uses SQLite, heightfield collision and WebGL rendering with custom shaders and HDR bloom. Static hosting of `dist/` alone provides solo play unless a compatible realm endpoint is also hosted.
+
+See [motion, skill timing and profiling](MOTION.md) for flight controls, visual effects and the benchmark route.

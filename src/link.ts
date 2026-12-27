@@ -1,0 +1,174 @@
+import { LocalWebSocketTransport } from './backend/local.ts'
+import { SupabaseRealtimeTransport } from './backend/realtime.ts'
+import type { SupabaseStorageProvider } from './backend/storage.ts'
+import type { RealtimeTransport } from './backend/protocol.ts'
+import { Community, emptyRoster, type Notice, type SocialCommand } from './community.ts'
+import { Realm, move, spawn, starter, still, profile } from './game.ts'
+import type { Action, Command, ServerMessage, Snapshot, Hero, Effect } from './game.ts'
+
+export class Link {
+  selected = ''
+  roster = emptyRoster()
+  notices: Notice[] = []
+  private localSocial = new Community()
+  social(command: SocialCommand) {
+    if (this.solo) this.localSocial.command(this.hero.name, command)
+    else this.send(command)
+  }
+  state: Snapshot = { heroes: [], nodes: [], foes: [], events: [] }
+  hero: Hero = spawn('guest', starter())
+  motion = still()
+  events: Effect[] = []
+  chat: { name: string; text: string }[] = []
+  status = 'Connecting'
+  private id = ''
+  readonly cloud?: SupabaseStorageProvider
+  private socket?: RealtimeTransport
+  get telemetry() {
+    if (!this.cloud) return this.status === 'Online' ? 'Local LAN' : this.status
+    return (
+      this.cloud.name +
+      ' · ' +
+      this.status +
+      ' · ' +
+      (this.socket?.ping ?? 0) +
+      ' ms · ' +
+      (this.socket?.online ?? 0) +
+      ' online'
+    )
+  }
+  private retry?: number
+  private tick = 0
+  private seq = 0
+  private solo?: Realm
+  private elapsed = 0
+  private stale = 0
+  private sinceFrame = 0
+  private predicted = spawn('', starter())
+  private stopped = false
+  private connected = false
+  constructor(cloud?: SupabaseStorageProvider) {
+    this.cloud = cloud
+    this.connect()
+  }
+  private connect() {
+    const ws = (this.socket = this.cloud
+      ? new SupabaseRealtimeTransport(this.cloud, (s) => (this.status = s))
+      : new LocalWebSocketTransport())
+    ws.start(
+      (m: ServerMessage) => {
+        if (m.type === 'roster') this.roster = m.data
+        else if ('request' in m) this.notices.push(m)
+        else if (m.type === 'hello') {
+          this.id = m.id
+          this.connected = true
+          this.tick = 0
+          if (!this.cloud) sessionStorage.rider = localStorage.rider = m.token
+          this.status = 'Online'
+        } else if (m.type === 'state' && m.tick > this.tick) {
+          this.tick = m.tick
+          this.update(m.data)
+        } else if (m.type === 'chat') {
+          this.chat.push(m)
+          if (this.chat.length > 30) this.chat.shift()
+        }
+      },
+      (code: number) => {
+        this.roster = emptyRoster()
+        this.id = ''
+        if (this.stopped) return
+        if (code === 4001 || code === 4002) {
+          location.hash = 'characters'
+          location.reload()
+          return
+        }
+        if (!this.connected) {
+          this.solo = new Realm()
+          this.id = 'solo'
+          this.status = 'Solo'
+          this.hero = this.solo.join(this.id, JSON.parse(localStorage.windreachSolo || 'null') ?? starter())
+        } else {
+          this.status = 'Reconnecting'
+          this.retry = window.setTimeout(() => this.connect(), 1200)
+        }
+      },
+    )
+  }
+  private send(m: Command) {
+    this.socket?.send(m)
+  }
+  private update(frame: Snapshot) {
+    this.state = frame
+    const hero = frame.heroes.find((h) => h.id === this.id)
+    if (hero) this.hero = hero
+    this.events.push(...frame.events)
+    if (this.events.length > 90) this.events.splice(0, this.events.length - 90)
+    this.stale = 0
+    this.sinceFrame = 0
+  }
+  // Extrapolate at most one snapshot, then converge on the next server position.
+  // The display copy never awards loot, changes resources, or feeds the server.
+  presentation() {
+    if (this.cloud || this.solo || !this.id) return this.hero
+    Object.assign(this.predicted, this.hero)
+    const dt = Math.min(0.05, this.sinceFrame)
+    if (dt > 0 && !this.hero.downed) move(this.predicted, this.motion, dt)
+    return this.predicted
+  }
+  advance(dt: number) {
+    if (this.cloud) {
+      this.send({ type: 'move', motion: this.motion, seq: ++this.seq })
+      this.socket?.sample?.(dt)
+      return
+    }
+    this.sinceFrame += dt
+    this.elapsed += dt
+    this.stale += dt
+    if (this.solo) {
+      const hub = this.localSocial
+      if (!hub.people.size) {
+        hub.people.set(this.hero.name, this.hero)
+        hub.friends.set(this.hero.name, new Set(JSON.parse(localStorage.soloFriends || '[]')))
+        hub.changed = () =>
+          (localStorage.soloFriends = JSON.stringify([...(hub.friends.get(this.hero.name) ?? [])]))
+        hub.emit = (_, event) => this.notices.push(event)
+      }
+      hub.tick()
+      this.roster = hub.roster(this.hero.name)
+      this.solo.inputs.set(this.id, this.motion)
+      while (this.elapsed >= 0.025) {
+        this.solo.step(0.025)
+        this.elapsed -= 0.025
+      }
+      this.update(this.solo.forPlayer(this.solo.snapshot(), this.hero))
+      const data = JSON.stringify(profile(this.hero))
+      if (localStorage.windreachSolo !== data) localStorage.windreachSolo = data
+    } else if (this.elapsed >= 0.033 && this.id) {
+      this.send({ type: 'move', seq: ++this.seq, motion: this.motion })
+      this.elapsed = 0
+      if (this.stale > 5) this.socket?.close()
+    } else if (!this.id) this.elapsed = 0
+  }
+  act(action: Action, lock = this.selected) {
+    if (this.solo) this.solo.act(this.id, action, lock)
+    else if (this.id) this.send({ type: 'act', action, lock })
+  }
+  say(text: string) {
+    if (/^\/w (Mira|Bram) /.test(text)) {
+      const [, name, ...words] = text.split(' ')
+      if (words.length)
+        this.chat.push(
+          { name: this.hero.name, text: '[To ' + name + '] ' + words.join(' ') },
+          { name, text: '[Whisper] Safe travels, Warrior.' },
+        )
+      return
+    }
+    if (this.solo) this.chat.push({ name: this.hero.name, text })
+    else this.send({ type: 'chat', text })
+  }
+  dispose() {
+    this.stopped = true
+    window.clearTimeout(this.retry)
+    this.socket?.close()
+  }
+}

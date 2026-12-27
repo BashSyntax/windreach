@@ -1,0 +1,220 @@
+import { portals } from '../encounters.ts'
+import { abilityRank } from '../progression.ts'
+import { roleIcon } from './icons.ts'
+import { kit } from '../game.ts'
+import { Assist } from '../assist.ts'
+import { town, distance } from '../world/land.ts'
+import type { Link } from '../link.ts'
+import type { createView } from '../world/view.ts'
+
+export function assistUI(
+  link: Link,
+  view: ReturnType<typeof createView>,
+  signal: AbortSignal,
+  open: () => void,
+) {
+  const auto = new Assist()
+  const storage =
+    'assist:' + (link.cloud?.selected?.token || sessionStorage.rider || localStorage.rider || 'solo')
+  if (link.cloud) {
+    for (const key of ['move', 'basic', 'skills', 'potion', 'loot', 'threshold'] as const) {
+      const v = link.cloud.auto[key]
+      if (key === 'threshold') {
+        if (typeof v === 'number') auto.settings.threshold = Math.min(100, Math.max(1, v))
+      } else if (typeof v === 'boolean') auto.settings[key] = v
+    }
+  } else Object.assign(auto.settings, JSON.parse(localStorage[storage] || localStorage.assist || '{}'))
+  const cfg = auto.settings
+  cfg.allowed = [...link.hero.growth.allowed]
+  let previous = ''
+  const el = (id: string) => document.getElementById(id)!
+  const options = {
+    move: 'Auto-move to monsters',
+    basic: 'Basic attack combo',
+    skills: link.hero.role + ' skills',
+    potion: 'Auto-potion',
+    loot: 'Auto-loot',
+  }
+  el('quick').insertAdjacentHTML(
+    'beforeend',
+    '<div id="assist"><button id="auto">AUTO <kbd>Z</kbd></button><button id="config" aria-label="Auto settings">⚙</button></div>',
+  )
+  el('hud').insertAdjacentHTML(
+    'beforeend',
+    `<aside id="autoStatus" hidden></aside>
+ <button id="npc" hidden></button><button id="take" hidden>Collect loot</button>
+ <section id="elder" class="popup" hidden><header>Elder Kael<button aria-label="Close dialogue">×</button></header><p></p><button data-route="objective">Navigate to next objective</button></section>
+ <section id="shop"  class="popup" hidden><header>Quartermaster<button>×</button></header><p></p><button data-act="buy">Health potion　 ·　5 gold</button><button data-act="gear">Leather armor　 ·　25 gold</button><button data-supply="0">Enhancement Stone · 5 gold</button><button data-supply="1">Refined Iron · 18 gold</button><button data-supply="2">Starlight Crystal · 125 gold</button></section>
+ <section id="settingsAuto" class="popup" hidden><header>Auto-Assist<button>×</button></header>${Object.entries(
+   options,
+ )
+   .map(
+     ([key, title]) =>
+       '<label>' +
+       title +
+       '<input type="checkbox" data-option="' +
+       key +
+       '" ' +
+       (cfg[key as keyof typeof options] ? 'checked' : '') +
+       '></label>' +
+       (key === 'skills'
+         ? '<div id="chips">' +
+           [1, 2, 3, 4, 7]
+             .map((i) => kit(link.hero.role)[i].name.split(' ')[0])
+             .map(
+               (name, i) =>
+                 '<button data-chip="' + (i === 4 ? 7 : i + 1) + '">' + (i + 1) + ' ' + name + '</button>',
+             )
+             .join('') +
+           '</div><small id="lockedHint">🔒 Unlock in Skills [K]</small>'
+         : key === 'potion'
+           ? '<div id="threshold"><input aria-label="Potion threshold" type="range" min="25" max="80" value="' +
+             cfg.threshold +
+             '"><output></output></div>'
+           : ''),
+   )
+   .join('')}</section>`,
+  )
+  const elder = el('elder')
+  elder.querySelector('button')!.onclick = () => (elder.hidden = true)
+  const panel = el('settingsAuto'),
+    shop = el('shop')
+  const render = () => {
+    el('lockedHint').hidden = link.hero.growth.ranks.slice(0, 5).every(Boolean)
+    panel.querySelector('output')!.textContent = cfg.threshold + '%'
+    for (const b of panel.querySelectorAll<HTMLButtonElement>('[data-chip]')) {
+      const k = Number(b.dataset.chip)
+      b.disabled = !abilityRank(link.hero, k)
+      b.setAttribute(
+        'aria-label',
+        kit(link.hero.role)[k].name + (b.disabled ? ' · Unlock in Skills [K]' : ''),
+      )
+      b.title = b.disabled ? 'Unlock in Skills [K]' : kit(link.hero.role)[k].name
+      b.innerHTML =
+        roleIcon(k, link.hero.role) + (b.disabled ? '🔒' : cfg.allowed.includes(k) ? 'ON' : 'OFF')
+      b.setAttribute('aria-pressed', String(!b.disabled && cfg.allowed.includes(k)))
+    }
+    localStorage[storage] = JSON.stringify(cfg)
+  }
+  render()
+  panel.oninput = (e) => {
+    const input = e.target as HTMLInputElement
+    if (input.type === 'range') cfg.threshold = +input.value
+    else cfg[input.dataset.option as keyof typeof options] = input.checked
+    render()
+  }
+  panel.onclick = (e) => {
+    const chip = Number((e.target as Element).closest('button')?.dataset.chip)
+    if (chip) {
+      if (cfg.allowed.includes(chip)) cfg.allowed = cfg.allowed.filter((i) => i !== chip)
+      else cfg.allowed.push(chip)
+      link.act('autoSkill', chip + ',' + Number(cfg.allowed.includes(chip)))
+      render()
+    }
+  }
+  el('config').onclick = () => (panel.hidden = !panel.hidden)
+  panel.querySelector<HTMLButtonElement>('header button')!.onclick = () => (panel.hidden = true)
+  shop.querySelector<HTMLButtonElement>('header button')!.onclick = () => (shop.hidden = true)
+  window.addEventListener(
+    'pointerdown',
+    (e) => {
+      const node = e.target as Element
+      if (!node.closest('#settingsAuto,#config')) panel.hidden = true
+      if (!node.closest('#elder,#npc')) elder.hidden = true
+      if (!node.closest('#shop,#npc')) shop.hidden = true
+    },
+    { signal },
+  )
+  function toggle() {
+    auto.toggle(link.hero)
+    view.world.nav.cancel()
+    if (!auto.enabled) {
+      link.selected = ''
+    }
+  }
+  el('auto').onclick = toggle
+  function nearby() {
+    const p = link.hero
+    if (p.flying) return -1
+    for (let i = 0; i < 2; i++) if (distance(p, portals[i]) < 4.5) return 4 + i
+    if (distance(p, town[3]) <= 5.6) return 3
+    if (!p.quest && !p.growth.legacy && distance(p, town[0]) <= 5.6) return 0
+    if (!p.quest && distance(p, town[p.progress]) <= 5.6) return p.progress
+    if (distance(p, town[2]) < 5.6) return 2
+    return distance(p, town[1]) <= 5.6 ? 1 : distance(p, town[0]) <= 5.6 ? 0 : -1
+  }
+  function interact(i = nearby()) {
+    if (i >= 4) return open()
+    if (i === 3) {
+      if (link.hero.flying || distance(link.hero, town[3]) > 5.6) return
+      elder.hidden = shop.hidden = true
+      link.act('smith', '')
+      el('smithKey').click()
+      return
+    }
+    if (i === 2) {
+      elder.hidden = shop.hidden = true
+      link.act('stable', '0')
+      el('stableKey').click()
+      return
+    }
+    if (i < 0) return
+    elder.hidden = !!i || distance(link.hero, town[0]) > 5.6
+    shop.hidden = true
+    if (!elder.hidden)
+      elder.querySelector('p')!.textContent = link.hero.quest
+        ? 'Well fought, adventurer. Your rewards are secured. Follow the gold marker for your next task.'
+        : 'Welcome to Haven, adventurer. Speak with the Quartermaster beside me to collect your starter pack.'
+    if (!link.hero.growth.legacy && !link.hero.quest) {
+      elder.querySelector('p')!.textContent =
+        'Take 35 gold and 10 potions. Learn your first active skill, then unlock your weapon mastery.'
+    }
+    elder.querySelector('[data-route]')!.textContent =
+      !link.hero.growth.legacy && !link.hero.quest ? 'Open Skills · K' : 'Navigate to next objective'
+    link.act(i ? 'merchant' : 'elder')
+    if (i && distance(link.hero, town[1]) <= 5.6) shop.hidden = false
+  }
+  el('npc').onclick = () => interact()
+  el('take').onclick = () => link.act('collect')
+  function key(k: string) {
+    if (k === 'KeyZ') {
+      toggle()
+      return true
+    }
+    if (k === 'Escape') {
+      if (auto.enabled) {
+        toggle()
+        return true
+      }
+      if (!shop.hidden || !panel.hidden || !elder.hidden) {
+        elder.hidden = true
+        shop.hidden = panel.hidden = true
+        return true
+      }
+    }
+    return false
+  }
+  function update() {
+    const p = link.hero,
+      i = nearby()
+    const sync = p.growth.allowed.join() + ':' + p.growth.ranks.join()
+    if (sync !== previous) {
+      previous = sync
+      cfg.allowed = [...p.growth.allowed]
+      render()
+    }
+    el('npc').hidden = i < 0
+    if (i >= 0) el('npc').textContent = 'E　' + (i >= 4 ? portals[i - 4] : town[i]).name
+    if (distance(p, town[0]) > 5.6 || p.flying) elder.hidden = true
+    if (distance(p, town[1]) > 5.6 || p.flying) shop.hidden = true
+    if (!shop.hidden)
+      shop.querySelector('p')!.textContent =
+        p.gold + ' gold · ' + p.potions + ' potions · ' + p.greater + ' greater'
+    el('take').hidden = !(p.lootGold || p.lootPotions || p.lootGear || p.growth.pending.length)
+    el('assist').classList.toggle('running', auto.enabled)
+    el('autoStatus').hidden = !auto.enabled
+    el('autoStatus').textContent = 'AUTO　•　' + auto.status
+    if (p.collect !== cfg.loot) link.act(cfg.loot ? 'autoLoot' : 'manualLoot')
+  }
+  return { auto, key, interact, nearby, update }
+}

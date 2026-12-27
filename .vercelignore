@@ -1,0 +1,14 @@
+.realm/
+.env
+.env.*
+!.env.example
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
+.vercel/
+node_modules/
+dist/
+playtest/
+supabase/.temp/
+*.log

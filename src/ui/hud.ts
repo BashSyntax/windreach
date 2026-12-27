@@ -1,0 +1,880 @@
+import { accountSettings } from './account.ts'
+import { expeditionUI } from './encounters.ts'
+import { progressionUI } from './progression.ts'
+import { active, derived, fee, points, skillGate } from '../progression.ts'
+import './roost.css'
+import { stage } from './stage.ts'
+import { collection } from './stables.ts'
+import { mountSkills, signatures, mounts, rideChoice, type StableAction } from '../mounts.ts'
+import { FullscreenManager } from './fullscreen.ts'
+import { QuestNavigator } from '../questNavigator.ts'
+import { assistUI } from './assist.ts'
+import { socialUI } from './social.ts'
+import { goalFor, comboTimes, crystalsAt, questFor, needed, quests, kit, type Action } from '../game.ts'
+import type { Link } from '../link.ts'
+import { distance, zone, town } from '../world/land.ts'
+import type { createView } from '../world/view.ts'
+import { icon, portrait, roleIcon } from './icons.ts'
+import { cartography } from './map.ts'
+
+const tabs = ['bag', 'book', 'map', 'settings'] as const
+type Tab = 'skills' | 'status' | 'forge' | 'stable' | (typeof tabs)[number]
+const titles = {
+  skills: 'Skill mastery',
+  status: 'Hero status',
+  forge: 'Blacksmith forge',
+  stable: 'Mount stables',
+  bag: 'Inventory',
+  book: 'Quest journal',
+  map: 'World map',
+  settings: 'Settings',
+}
+const menu = [
+  ['status', 'Status / Equip', 'C', 'shield'],
+  ['bag', 'Inventory', 'B', 'bag'],
+  ['skills', 'Skills', 'K', 'stars'],
+  ['stable', 'Mounts', 'V', 'horse'],
+  ['book', 'Quests', 'J', 'book'],
+  ['social', 'Social', 'O', 'party'],
+  ['map', 'World Map', 'M', 'map'],
+  ['full', 'Fullscreen', '', 'expand'],
+  ['settings', 'Settings', 'Esc', 'settings'],
+] as const
+const drawer = menu
+  .map(
+    ([id, label, key, glyph]) =>
+      `<button id="${id === 'social' ? 'people' : id === 'full' ? 'fullscreen' : id + 'Key'}" ${id === 'social' || id === 'full' ? '' : 'data-tab="' + id + '"'}><kbd>${key}</kbd>${icon(glyph)}<span>${label}</span><b id="${id}Count"></b></button>`,
+  )
+  .join('')
+const dial = Array.from({ length: 17 }, (_, i) => `<i style="transform:rotate(${i * 20}deg)"></i>`).join('')
+const compass = Array.from(
+  { length: 33 },
+  (_, i) => `<span class="tick ${i % 4 === 0 ? 'major' : ''}"></span>`,
+).join('')
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
+function set(id: string, value: string) {
+  const el = $(id)
+  if (el.textContent !== value) el.textContent = value
+}
+export function hud(link: Link, view: ReturnType<typeof createView>, signal: AbortSignal) {
+  const skills = kit(link.hero.role)
+  const quick = [0, 1, 2, 3, 4, 7, 5, 6]
+    .map((i) => {
+      const s = skills[i]
+      return `<button class="ability plate a${i}" data-skill="${i}" aria-label="${s.name}">${roleIcon(i, link.hero.role)}<i></i><b></b>${i === 5 ? '<em id="quantity"></em>' : ''}<kbd>${s.key}</kbd><span class="tip"><strong>${s.name}</strong>${s.text}<small>${s.cost ? s.cost + ' stamina · ' : ''}${s.cd}s cooldown</small></span>${i === 0 ? '<em id="pips"><u>I</u> • <u>II</u> • <u>III</u></em>' : ''}</button>`
+    })
+    .join('')
+  const app = $('hud')
+  app.innerHTML = `
+  <div id="shade"></div>
+  <div id="vitals">
+    <button id="avatar" aria-label="Character inventory" data-tab="bag">${portrait}<span id="level">1</span></button>
+    <div id="stats">
+      <div id="name"></div>
+      <div class="meter"><span id="hp"></span><b id="health"></b><svg viewBox="0 0 24 22"><path stroke="#55122d" stroke-width="2" fill="#ff6670" d="M12 20 2 10V5L5 2H9L12 5 15 2H19L22 5V10Z"/></svg></div>
+      <div class="meter mana"><span id="mp"></span><b id="mana"></b><svg viewBox="0 0 24 22"><path stroke="#172d68" stroke-width="2" fill="#50d9ff" d="M12 1 21 11 12 21 3 11Z"/></svg></div>
+    </div>
+  </div>
+  <div id="north"><div id="compass">${compass}<em></em><b id="heading"></b></div>
+    <h1 id="zone">Windreach Vale</h1>
+  </div>
+  <button id="menuKey" aria-label="Menu" aria-controls="drawer" aria-expanded="false">☰<span>Menu</span></button>
+  <div id="veil" hidden><section id="drawer" role="dialog" aria-label="Quick Menu"><header>✦　Quick Menu　✦</header><div>${drawer}</div><button id="expeditionKey" data-expedition="finder">Dungeons · Raid</button></section></div>
+  <button hidden id="smithKey" data-tab="forge"></button><aside hidden id="reveal"></aside>
+ <button id="mini" aria-label="Open world map" data-tab="map"><canvas id="radar" width="342" height="342"></canvas>${dial}<strong>N</strong><span id="clock">${icon('sun')}<b></b></span></button>
+  <button id="quest" title="Click to Auto-Navigate"><span>${icon('quest')}</span><div><h2 id="qname"></h2>
+    <p id="task"></p><small id="goal"></small><small id="routeStatus"></small></div><b id="stopRoute" hidden>×</b></button><aside id="arrival" role="status" hidden></aside>
+  <div id="notifications" aria-live="polite"></div>
+  <div id="target" hidden><span></span><div><i></i></div></div>
+  <div id="mountBar"></div><button id="interact" hidden data-act="gather"><kbd>G</kbd> Gather crystal</button>
+  <div id="chat"><div id="messages"></div>
+   <button id="talk">${icon('chat')} <kbd>Enter</kbd> Chat</button>
+   <input hidden id="entry" maxlength="160" placeholder="Message the realm…" autocomplete="off" aria-label="Realm chat">
+  </div>
+  <div id="dock">
+    <div id="ride" hidden><kbd>Space</kbd> Ascend <kbd>C</kbd> Descend <kbd>Shift</kbd> Boost <kbd>F</kbd> Dismount</div>
+    <span id="grit"></span><div id="quick">${quick}</div><div id="xp"><i></i><b></b></div>
+  </div>
+  <button id="foldQuest" aria-label="Collapse quest" aria-expanded="true">⌃</button>
+
+  <aside id="enterFull" hidden><button>⛶　Enter Fullscreen</button><button aria-label="Dismiss fullscreen suggestion">×</button></aside>
+  <aside id="fullTip" role="status" hidden>Tip: Share → Add to Home Screen for full edge-to-edge fullscreen on iOS</aside>
+
+  <div id="touch"><div id="pad"><div id="stick"><i></i></div></div><button id="boost" class="plate" aria-label="Boost">»</button><button id="jump" aria-label="Jump or ascend" class="plate">${icon('up')}</button><button id="lower" aria-label="Descend" class="plate">${icon('down')}</button></div>
+  <div id="overlay" hidden><section id="panel" role="dialog" aria-modal="true" aria-labelledby="title"><header><h2 id="title"></h2><button aria-label="Close" id="close">${icon('close')}</button></header><article id="content"></article></section></div>`
+  new FullscreenManager(view.resize, signal)
+  $('foldQuest').onclick = () => {
+    const folded = app.classList.toggle('folded')
+    $('foldQuest').textContent = folded ? '⌄' : '⌃'
+    $('foldQuest').setAttribute('aria-expanded', String(!folded))
+    $('foldQuest').setAttribute('aria-label', folded ? 'Expand quest' : 'Collapse quest')
+  }
+  const expeditions = expeditionUI(link, signal)
+  const assist = assistUI(link, view, signal, expeditions.open)
+  let banner = 0
+  const navigator = new QuestNavigator(assist.auto, {
+    mount: () => link.act(6),
+    select: (id) => (link.selected = id),
+    interact: assist.interact,
+    announce: (message) => {
+      set('arrival', message)
+      $('arrival').hidden = false
+      banner = 5
+    },
+  })
+  $('auto').addEventListener(
+    'click',
+    (e) => {
+      if (!navigator.active) return
+      const hunting = assist.auto.enabled
+      navigator.cancel(link.hero)
+      if (hunting) e.stopImmediatePropagation()
+    },
+    { capture: true, signal },
+  )
+  const draw = cartography()
+  const input = $<HTMLInputElement>('entry')
+  const actionButtons = Array.from(document.querySelectorAll<HTMLElement>('.ability'))
+  const ticks = Array.from(document.querySelectorAll<HTMLElement>('.tick'))
+  const compassNames = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW']
+  let tab: Tab | undefined,
+    last = '',
+    elapsed = 1,
+    prevName = '',
+    previousStatus = '',
+    muted = localStorage.quiet === '1'
+  let context: AudioContext | undefined
+  const unlock = () => {
+    if (muted) return
+    if (!context) context = new AudioContext()
+    if (context.state === 'suspended') void context.resume()
+  }
+  window.addEventListener('pointerdown', unlock, { signal })
+  window.addEventListener('keydown', unlock, { signal })
+  let water: GainNode | undefined
+  function stream() {
+    if (!context || context.state !== 'running') return
+    if (!water) {
+      const ctx = context,
+        buffer = ctx.createBuffer(1, ctx.sampleRate * 3, ctx.sampleRate),
+        data = buffer.getChannelData(0)
+      for (let i = 0; i < data.length; i++)
+        data[i] =
+          (Math.random() * 2 - 1) *
+          (0.78 + 0.16 * Math.sin((38 * i) / data.length) + 0.06 * Math.sin((163 * i) / data.length))
+      const source = ctx.createBufferSource(),
+        filter = ctx.createBiquadFilter()
+      source.buffer = buffer
+      source.loop = true
+      filter.type = 'bandpass'
+      filter.frequency.value = 1700
+      filter.Q.value = 0.56
+      water = ctx.createGain()
+      water.gain.value = 0
+      source.connect(filter).connect(water).connect(ctx.destination)
+      source.start()
+    }
+    water.gain.setTargetAtTime(muted ? 0 : view.ambience.water * 0.062, context.currentTime, 0.22)
+  }
+  let noise: AudioBuffer | undefined
+  view.options.sound = sound
+  let air: GainNode | undefined,
+    lastAir = 0
+  view.options.wind = (gain) => {
+    if (!context || !noise || context.state !== 'running') return
+    if (!air && gain > 0.05 && !muted) {
+      const source = context.createBufferSource(),
+        filter = context.createBiquadFilter()
+      source.buffer = noise
+      source.loop = true
+      filter.type = 'lowpass'
+      filter.frequency.value = 840
+      air = context.createGain()
+      air.gain.value = 0
+      source.connect(filter).connect(air).connect(context.destination)
+      source.start()
+    }
+    const level = muted || gain < 0.01 ? 0 : gain * 0.28
+    if (air && level !== lastAir) {
+      lastAir = level
+      air.gain.setTargetAtTime(level, context.currentTime, 0.08)
+    }
+  }
+  function sound(skill: number, climb = 0) {
+    if (!context || muted || context.state !== 'running') return
+    const ctx = context
+    if (!noise) {
+      noise = ctx.createBuffer(1, ctx.sampleRate * 0.45, ctx.sampleRate)
+      const data = noise.getChannelData(0)
+      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1
+    }
+    const src = ctx.createBufferSource(),
+      filter = ctx.createBiquadFilter(),
+      env = ctx.createGain()
+    src.buffer = noise
+    const now = ctx.currentTime,
+      duration = skill === 9 ? 0.39 : skill === 21 ? 0.41 : skill >= 10 ? 0.24 : 0.17
+    filter.type = 'bandpass'
+    filter.frequency.setValueAtTime(
+      (skill === 21 ? 1600 : skill === 9 ? 230 + 130 * climb : skill >= 10 ? 700 : 2700) *
+        (0.94 + Math.random() * 0.12),
+      now,
+    )
+    filter.frequency.exponentialRampToValueAtTime(
+      skill === 20 ? 74 : skill === 21 ? 50 : skill === 9 ? 65 + 50 * climb : 140,
+      now + duration,
+    )
+    env.gain.setValueAtTime(0.001, now)
+    env.gain.exponentialRampToValueAtTime(skill === 21 ? 0.55 : 0.28, now + duration * 0.22)
+    env.gain.exponentialRampToValueAtTime(0.001, now + duration)
+    src.connect(filter).connect(env).connect(ctx.destination)
+    src.start()
+    src.stop(now + duration)
+    if (skill === 9) return
+    const hz =
+      skill >= 10
+        ? [1480, 990, 89, 58, 76, 440, 147, 1120][skill - 10] || 90
+        : [520, 330, 115, 82, 94, 440, 147, 740][skill] || 100
+    for (const n of [1, 1.5]) {
+      const wave = ctx.createOscillator(),
+        amp = ctx.createGain()
+      wave.type = skill === 4 ? 'sawtooth' : skill <= 2 || skill === 7 ? 'triangle' : 'sine'
+      const t = ctx.currentTime + (n - 1) * 0.11
+      wave.frequency.setValueAtTime(hz * n, t)
+      wave.frequency.exponentialRampToValueAtTime(
+        hz * n * (skill >= 10 || [0, 1, 2, 7].includes(skill) ? 0.24 : 1.51),
+        t + 0.21,
+      )
+      amp.gain.setValueAtTime(0.001, t)
+      amp.gain.exponentialRampToValueAtTime(0.072, t + 0.018)
+      amp.gain.exponentialRampToValueAtTime(0.0001, t + 0.39)
+      wave.connect(amp)
+      amp.connect(ctx.destination)
+      wave.start(t)
+      wave.stop(t + 0.4)
+    }
+  }
+  function message(name: string, text: string) {
+    const row = document.createElement('p')
+    const author = document.createElement('b')
+    author.textContent = name
+    row.append(author, document.createTextNode('  ' + text))
+    $('messages').append(row)
+    while ($('messages').childElementCount > 4) $('messages').firstChild?.remove()
+  }
+  function notify(text: string) {
+    const item = document.createElement('div')
+    item.textContent = text
+    $('notifications').append(item)
+    if (text.includes('+5 stat points')) item.dataset.level = '1'
+    if ($('notifications').childElementCount > 3)
+      $('notifications').querySelector(':scope > div:not([data-level])')?.remove()
+    item.addEventListener('animationend', () => item.remove(), { once: true })
+  }
+  let showcase: ReturnType<typeof stage> | undefined
+  let inspected = 8,
+    confirmMount = 0
+  let filter = 'All',
+    stableKey = ''
+  function refresh(h: Link['hero']) {
+    const el = document.getElementById('collection')
+    if (!el) return
+    const key = [
+      filter,
+      inspected,
+      confirmMount,
+      h.cores,
+      h.growth.stars,
+      h.growth.iron,
+      h.level,
+      h.quest,
+      h.gold,
+      h.bridle,
+      h.boxes,
+      ...h.seals,
+      h.shards,
+      h.dragonShards,
+      h.equipped,
+      h.riding,
+      distance(h, town[2]) < 5.6,
+      ...h.mounts,
+    ].join(',')
+    if (key !== stableKey) {
+      stableKey = key
+      const y = el.querySelector('.exhibit')?.scrollTop ?? 0
+      el.innerHTML = collection(h, filter, tab === 'stable', inspected, confirmMount)
+      if (tab === 'stable') {
+        showcase ??= stage(signal)
+        showcase.mount($('mountStage'), inspected)
+        for (const key of ['flight', 'run'] as const)
+          el.querySelector('[data-demo="' + key + '"]')?.setAttribute(
+            'aria-pressed',
+            String(showcase.state[key]),
+          )
+        el.querySelector('.exhibit')!.scrollTop = y
+      }
+    }
+  }
+  const panels = progressionUI(link, $('content'), toggle, sound, signal)
+  const veil = $('veil'),
+    trigger = $('menuKey')
+  function showMenu(open: boolean) {
+    veil.hidden = !open
+    trigger.setAttribute('aria-expanded', String(open))
+    if (open) {
+      if (!social.network.panel.hidden) social.network.toggle()
+      finishChat(false)
+      $('statusKey').focus({ preventScroll: true })
+    } else trigger.focus({ preventScroll: true })
+  }
+  function toggle(next?: Tab) {
+    if (!veil.hidden) showMenu(false)
+    confirmMount = 0
+    tab = tab === next ? undefined : next
+    $('overlay').hidden = !tab
+    finishChat(false)
+    if (!tab) {
+      panels.open('')
+      $('content').replaceChildren()
+      return
+    }
+    const h = link.hero
+    const q = questFor(h)
+    set('title', titles[tab])
+    const content = $('content')
+    const mission = q.task + (q.count > 1 ? ' · ' + h.progress + ' / ' + q.count : '')
+    content.className = tab
+    if (tab === 'map')
+      content.innerHTML = `<canvas id="atlas" width="760" height="760"></canvas><p>◆ Quest　 <span class="red">●</span> Enemy　 <span class="cyan">●</span> Crystal　 ▲ Rider</p>`
+    panels.open(tab)
+    if (tab === 'book')
+      content.innerHTML = `<h3>${q.name}</h3><p>${mission}</p>
+    <p>${!h.growth.legacy && (!h.quest || h.quest === 2) ? q.task : ['Use E near the two marked townsfolk. Follow the east road to the meadow.', 'Hunt boars and moss slimes east of town. Z toggles Auto.', 'Use R or skills 1–5 against slimes and young wolves.', 'Continue east past the meadow. Hunt stalkers and direwolves.', 'Mount with F and climb with Space. Fly west above the gold arch.', 'Return to Sanctuary Haven for supplies or hunt golems in Ironwood.', 'Dismount inside the west arena. Leave the red circle before it erupts.', 'Patrol either hunting ground.'][h.quest]}</p>
+    <div class="reward">+${q.xp} XP · ${q.reward}</div><button data-route="objective">Navigate</button> ${h.quest === 5 ? '<button data-route="shop">Visit Quartermaster</button>' : ''} ${navigator.report === h.quest ? '<button data-route="default">Return to Elder Kael</button>' : ''} <button data-tab="map">View world map</button>
+    <h3>Journey</h3>${quests
+      .map((_, i) => questFor(h, i))
+      .map(
+        (q, i) =>
+          `<p class="${i === h.quest ? 'current' : ''}">${i < h.quest ? '✓' : i === h.quest ? '◆' : '◇'}　${q.name}</p>`,
+      )
+      .join('')}`
+    if (tab === 'book')
+      content.insertAdjacentHTML(
+        'afterbegin',
+        '<button data-expedition="finder">⚔ Party Dungeons & World Boss Raid</button>',
+      )
+    if (tab === 'stable') content.innerHTML = ''
+    if (tab === 'stable' || tab === 'book') {
+      content.insertAdjacentHTML(
+        tab === 'book' ? 'afterbegin' : 'beforeend',
+        '<section id="collection"></section>',
+      )
+      stableKey = ''
+      filter = 'All'
+      refresh(h)
+    }
+    $('panel').scrollTop = 0
+    if (tab === 'settings')
+      content.innerHTML = `<div id="networkPill"></div><h3>Controls</h3>
+      <div class="controls"><b>Status / Skills</b><span>C / K</span><b>Move / sprint</b><span>WASD / Shift</span><b>Auto / Social</b><span>Z / O</span><b>Town interaction</b><span>Tap E</span><b>Turn / look</b><span>Q / E or drag</span><b>Zoom</b><span>Scroll</span>
+      <b>Jump / ascend</b><span>Space</span><b>Descend</b><span>C</span><b>Mount / dismount</b><span>F</span><b>Attack / skills</b><span>R / 1–5</span><b>Mount skills</b><span>G / T</span><b>Gather / potion</b><span>G or Shift + G / H</span><b>Walk / select</b><span>Click</span><b>Cycle / clear</b><span>Tab / Esc</span><b>Bag / journal / map / stables</b><span>B or I / J / M / V</span></div>
+      <h3>Preferences</h3>
+      <button id="calm">Reduced motion and flashes · ${view.options.reduced ? 'On' : 'Off'}</button><button id="sound">Sound · ${muted ? 'Off' : 'On'}</button><button id="detail">Graphics · ${view.input.quality === 1 ? 'High' : 'Performance'}</button><button id="characters">Create New Character / Switch</button><button data-act="unstuck">Unstuck</button><button data-act="return">Return to Windreach</button>`
+    if (tab === 'settings') {
+      set('networkPill', link.telemetry)
+      if (link.cloud) accountSettings(content, link.cloud)
+    }
+    elapsed = 1
+  }
+  function talk() {
+    if (tab) return
+    input.hidden = false
+    $('talk').hidden = true
+    input.focus()
+  }
+  function unstuck() {
+    navigator.cancel(link.hero)
+    if (assist.auto.enabled) assist.auto.toggle(link.hero)
+    view.world.nav.cancel()
+    link.act('unstuck')
+  }
+  function finishChat(submit: boolean) {
+    if (submit && input.value.trim().toLowerCase() === '/unstuck') {
+      unstuck()
+      submit = false
+    }
+    if (submit && input.value.trim()) link.say(input.value.trim())
+    input.value = ''
+    input.hidden = true
+    $('talk').hidden = false
+    input.blur()
+  }
+  input.addEventListener('blur', () => finishChat(false), { signal })
+  app.addEventListener(
+    'click',
+    (e) => {
+      const node = e.target as Element
+      const b = node.closest('button')
+      if (b === trigger) return showMenu(!!veil.hidden)
+      if (node === veil) return showMenu(false)
+      if (b && veil.contains(b)) showMenu(false)
+      if (node.id === 'overlay' || b?.id === 'close') return toggle()
+      if (!b) return
+      if (panels.click(b)) return
+      if (b.dataset.cast) {
+        navigator.cancel(link.hero)
+        link.act('mountSkill', b.dataset.cast)
+        return
+      }
+      if (b.dataset.demo) {
+        const state = showcase!.play(b.dataset.demo)
+        for (const key of ['flight', 'run'] as const)
+          document
+            .querySelector('[data-demo="' + key + '"]')
+            ?.setAttribute('aria-pressed', String(state[key]))
+        return
+      }
+      if ('abort' in b.dataset || 'attempt' in b.dataset) {
+        if ('abort' in b.dataset) confirmMount = 0
+        else if (++confirmMount >= (inspected >= 8 ? 3 : 2)) {
+          link.act('craftMount', String(inspected) + (inspected >= 8 ? ',confirm' : ''))
+          confirmMount = 0
+        }
+        refresh(link.hero)
+        return
+      }
+      if (b.dataset.mount) {
+        inspected = +b.dataset.mount
+        confirmMount = 0
+        refresh(link.hero)
+        $('mountStage').parentElement!.scrollTop = 0
+        return
+      }
+      if (b.dataset.filter) {
+        confirmMount = 0
+        if (b.dataset.filter !== 'All') inspected = mounts.findIndex((m) => m.rank === b.dataset.filter)
+        filter = b.dataset.filter
+        refresh(link.hero)
+        return
+      }
+      if (b.dataset.stable) {
+        const action = b.dataset.stable as StableAction
+        if (action === 'summon') {
+          navigator.cancel(link.hero)
+          if (assist.auto.enabled) assist.key('KeyZ')
+          toggle()
+        }
+        link.act(action, b.dataset.index)
+        return
+      }
+      if (b.id === 'quest' || b.dataset.route) {
+        if (link.hero.room) return
+        const p = link.hero
+        if (
+          !p.growth.legacy &&
+          (!p.quest || p.quest === 2) &&
+          (p.progress || (!p.quest && !$('elder').hidden)) &&
+          (!b.dataset.route || b.dataset.route === 'objective')
+        ) {
+          $('elder').hidden = true
+          navigator.cancel(p)
+          toggle(p.quest ? 'forge' : 'skills')
+          return
+        }
+        if (tab) toggle()
+        $('elder').hidden = $('shop').hidden = true
+        view.world.nav.cancel()
+        if (b.id === 'quest' && navigator.active) navigator.cancel(link.hero)
+        else
+          navigator.start(
+            link.hero,
+            b.dataset.route === 'bridle'
+              ? 'bridle'
+              : b.dataset.route === 'stable'
+                ? 'stable'
+                : b.dataset.route === 'shop'
+                  ? 'shop'
+                  : b.dataset.route === 'objective'
+                    ? 'objective'
+                    : 'default',
+          )
+        return
+      }
+      const selected = link.selected
+      if (b.dataset.skill || b.id === 'npc' || b.dataset.act === 'return') navigator.cancel(link.hero)
+      if (b.dataset.expedition && tab) toggle()
+      if (b.dataset.tab) toggle(b.dataset.tab as Tab)
+      if (b.dataset.skill) {
+        view.world.nav.cancel()
+        if (+b.dataset.skill === 6 && assist.auto.enabled) assist.key('KeyZ')
+        if (assist.auto.enabled) assist.auto.yield()
+        link.act(+b.dataset.skill, selected)
+      }
+      if (b.dataset.act === 'unstuck') {
+        unstuck()
+        toggle()
+        return
+      }
+      if (b.dataset.act) {
+        link.act(b.dataset.act === '5' ? 5 : (b.dataset.act as Action))
+        if (b.dataset.act === 'return') toggle()
+      }
+      if (b.id === 'characters') {
+        location.hash = 'characters'
+        location.reload()
+        return
+      }
+      if (b.id === 'talk') talk()
+      if (b.id === 'calm') {
+        view.options.reduced = !view.options.reduced
+        localStorage.calm = view.options.reduced ? '1' : '0'
+        b.textContent = 'Reduced motion and flashes · ' + (view.options.reduced ? 'On' : 'Off')
+      }
+      if (b.id === 'sound') {
+        muted = !muted
+        localStorage.quiet = muted ? '1' : '0'
+        if (!muted) unlock()
+        b.textContent = 'Sound · ' + (muted ? 'Off' : 'On')
+      }
+      if (b.id === 'detail') {
+        view.input.quality = view.input.quality === 1 ? 0.73 : 1
+        view.renderer.shadowMap.enabled = view.input.quality === 1
+        view.resize()
+        b.textContent = 'Graphics · ' + (view.input.quality === 1 ? 'High' : 'Performance')
+      }
+    },
+    { signal },
+  )
+  const social = socialUI(link, view, talk, signal)
+  const modal = () =>
+    expeditions.visible() ||
+    link.hero.downed ||
+    !veil.hidden ||
+    !!tab ||
+    !input.hidden ||
+    social.inspecting()
+  function key(code: string) {
+    if (expeditions.visible()) {
+      if (code === 'Escape') expeditions.close()
+      return true
+    }
+    if (!veil.hidden) {
+      if (!['Escape', 'KeyC', 'KeyB', 'KeyI', 'KeyK', 'KeyV', 'KeyJ', 'KeyO', 'KeyM'].includes(code))
+        return true
+      showMenu(false)
+      if (code === 'Escape') return true
+    }
+    if (!input.hidden) {
+      if (code === 'Enter' || code === 'Escape') finishChat(code === 'Enter')
+      return true
+    }
+    if (!tab && !social.inspecting()) {
+      if (assist.key(code)) return true
+      if (code === 'KeyO') {
+        social.network.toggle()
+        return true
+      }
+    }
+    if (!tab && code === 'Escape' && social.escape()) return true
+    if (social.inspecting()) return true
+    if (code === 'Enter' && !tab) {
+      talk()
+      return true
+    }
+    if (
+      code === 'Escape' &&
+      (tab === 'forge' || tab === 'bag') &&
+      document.querySelector('[data-cancel]')
+    ) {
+      document.querySelector<HTMLButtonElement>('[data-cancel]')!.click()
+      return true
+    }
+    if (code === 'Escape') {
+      toggle(tab ? undefined : 'settings')
+      return true
+    }
+    if (code === 'KeyI') {
+      toggle('bag')
+      return true
+    }
+    if (code === 'KeyK' || (code === 'KeyC' && (!link.hero.flying || tab))) {
+      toggle(code === 'KeyK' ? 'skills' : 'status')
+      return true
+    }
+    if (code === 'KeyV') {
+      toggle('stable')
+      return true
+    }
+    const index = ['KeyB', 'KeyJ', 'KeyM'].indexOf(code)
+    if (index >= 0) {
+      toggle(tabs[index])
+      return true
+    }
+    return !!tab
+  }
+  function update(dt: number) {
+    expeditions.update(dt)
+    if (view.ambience.flutter && !muted && context && context.state === 'running') {
+      const ctx = context,
+        buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.38), ctx.sampleRate),
+        samples = buf.getChannelData(0)
+      for (let j = 0; j < samples.length; j++) {
+        const u = j / samples.length
+        samples[j] = (Math.random() - 0.5) * Math.sin(4 * Math.PI * u) ** 4 * (1 - u) * 0.21
+      }
+      const src = ctx.createBufferSource(),
+        low = ctx.createBiquadFilter()
+      low.frequency.value = 2100
+      src.buffer = buf
+      src.connect(low).connect(ctx.destination)
+      src.start()
+    }
+    if (banner > 0 && (banner -= dt) <= 0) $('arrival').hidden = true
+    const h = link.hero
+    const yaw = view.input.yaw
+    for (const e of link.events) {
+      view.fx(e)
+      if (e.actor === h.id || e.target === h.id) {
+        if (e.reveal !== undefined) {
+          const m = mounts[e.reveal],
+            card = $('reveal')
+          card.dataset.tier = m.rank
+          card.textContent = m.rank + '　✦　' + m.name
+          card.hidden = false
+          card.getAnimations().forEach((a) => a.cancel())
+          const flash = card.animate(
+            [
+              { opacity: 0, transform: 'scale(.55)' },
+              { offset: 0.18, opacity: 1, transform: 'scale(1.05)' },
+              { offset: 0.78, opacity: 1, transform: 'scale(1)' },
+              { opacity: 0 },
+            ],
+            1200,
+          )
+          flash.onfinish = () => (card.hidden = true)
+        }
+        if (e.message) {
+          if (e.message.includes(' won ') || e.message === 'All passed') {
+            message('Realm', e.message)
+            notify(e.message)
+            $('notifications').lastElementChild?.classList.add('lootResult')
+          } else if (e.message.startsWith('CRAFT ')) {
+            const card = $('reveal')
+            card.hidden = false
+            card.textContent = e.message
+            card.dataset.tier = 'S'
+            card.animate(
+              [
+                { transform: 'scale(.35)', opacity: 0 },
+                { offset: 0.4, transform: 'scale(1.12)', opacity: 1 },
+                { offset: 0.85, transform: 'scale(1)', opacity: 1 },
+                { opacity: 0 },
+              ],
+              2400,
+            ).onfinish = () => (card.hidden = true)
+          } else if (!panels.feedback(e.message)) notify(e.message)
+        } else if (!e.damageOnly && !e.landing && e.actor === h.id) sound(e.skill)
+      }
+    }
+    link.events.length = 0
+    for (const m of link.chat.splice(0)) if (!social.blocked.has(m.name)) message(m.name, m.text)
+    if (previousStatus !== link.status && link.status !== 'Connecting') {
+      if (!previousStatus) message('Realm', 'Welcome to Windreach Vale!')
+      if (link.status !== 'Online' || previousStatus) message('Realm', link.status)
+      previousStatus = link.status
+    }
+    const bearing = (yaw / Math.PI) * 180
+    const base = Math.round(bearing / 11.25)
+    ticks.forEach((el, i) => {
+      const k = base + i - 16
+      const d = (k * 11.25 - bearing) * 2.09
+      const name = k % 4 === 0 ? compassNames[(((k / 4) % 8) + 8) % 8] : ''
+      if (el.textContent !== name) el.textContent = name
+      el.style.transform = 'translateX(' + d + 'px)'
+      el.classList.toggle('major', !!name)
+    })
+    elapsed += dt
+    if (elapsed < 0.08) return
+    elapsed = 0
+    if (tab === 'settings') set('networkPill', link.telemetry)
+    stream()
+    const q = questFor(h)
+    const reporting = navigator.report === h.quest
+    const dest = navigator.destination ?? (reporting ? town[0] : goalFor(h))
+    const route = navigator.destination ? [...navigator.nodes, navigator.destination] : undefined
+    const at = zone(h.x, h.z)
+    if (last !== at) {
+      last = at
+      set('zone', at)
+    }
+    if (prevName !== h.name) {
+      prevName = h.name
+      set('name', h.name + ' · ' + h.role)
+    }
+    set('level', String(h.level))
+    const stats = derived(h)
+    const remaining = points(h),
+      train = h.growth.ranks.some((_, i) => !skillGate(h, i).reason)
+    trigger.classList.toggle('notice', !!remaining || train || !!$('socialCount').textContent)
+    if (!veil.hidden) {
+      set('statusCount', remaining ? '+' + remaining + ' Pts' : '')
+      set('bagCount', h.growth.gear.length + '/' + h.bagCapacity)
+      set('skillsCount', train ? '!' : '')
+      set('stableCount', String(h.mounts.length))
+      set('bookCount', String(1 + Number(h.bridle === 1)))
+    }
+    set('health', Math.ceil(h.hp) + ' / ' + stats.hp)
+    set('mana', 'MP　' + Math.floor(h.mp) + ' / ' + stats.mana)
+    $('hp').style.width = (h.hp / stats.hp) * 100 + '%'
+    $('mp').style.width = (h.mp / stats.mana) * 100 + '%'
+    $('xp').querySelector('i')!.style.width = (100 * h.xp) / needed(h.level) + '%'
+    $('xp').querySelector('b')!.textContent = h.xp + ' / ' + needed(h.level) + ' XP'
+    const actions = h.mounts.includes(h.riding) ? (mountSkills[h.riding] ?? []) : []
+
+    const bar = $('mountBar')
+    const mark = actions.length + ':' + h.riding + ':' + h.mountCD.map(Math.ceil).join()
+    if (bar.dataset.mark !== mark) {
+      $('interact').querySelector('kbd')!.textContent = actions.length ? 'Shift + G' : 'G'
+      bar.dataset.mark = mark
+      bar.innerHTML = actions
+        .map(
+          (id, j) =>
+            `<button data-cast="${j}" ${h.mountCD[j] ? 'disabled' : ''}>${j ? 'T' : 'G'} · ${signatures[id].name} ${h.mountCD[j] ? Math.ceil(h.mountCD[j]) + 's' : ''}</button>`,
+        )
+        .join('')
+    }
+    if (tab) refresh(h)
+    $('ride').hidden = h.riding < 0
+    set(
+      'ride',
+      h.flying
+        ? 'Space Ascend　C Descend　Shift Boost　F Dismount'
+        : 'Space Jump　Shift Gallop　F Dismount',
+    )
+    social.update()
+    set(
+      'grit',
+      h.radiance
+        ? 'Radiant Roar · ' + Math.ceil(h.radiance) + 's'
+        : h.roar
+          ? skills[4].name + ' · ' + Math.ceil(h.roar) + 's'
+          : '',
+    )
+    $('pips').style.setProperty('--drain', h.window / 0.85 + '')
+    $('pips')
+      .querySelectorAll('u')
+      .forEach((el, i) => el.classList.toggle('lit', h.combo > i))
+    $('interact').hidden = !link.state.nodes.some(
+      (n) => !n.wait && distance(n, h) < 4 && Math.abs(h.y - crystalsAt(n)) < 5,
+    )
+    set('qname', q.name)
+    set(
+      'task',
+      !h.quest && h.growth.legacy
+        ? 'Speak with ' + (h.progress ? 'the Quartermaster' : 'Elder Kael')
+        : q.task + (q.count > 1 ? '　' + h.progress + '/' + q.count : ''),
+    )
+    app.classList.toggle('mounted', h.flying)
+    assist.update()
+    set('quantity', String(h.potions + h.greater))
+    document.querySelector('.a5 .tip small')!.textContent =
+      h.potions +
+      ' regular · ' +
+      h.greater +
+      ' greater · ' +
+      (h.potions + h.greater < 4 ? 'Buy in Haven · 5 gold' : '4s cooldown')
+    $('heading').hidden = !dest
+    $('quest').classList.toggle('routing', navigator.active)
+    $('stopRoute').hidden = !navigator.active
+    $('quest').title = navigator.active ? 'Cancel navigation' : 'Click to Auto-Navigate'
+    const meters = Math.round(distance(h, dest)) + ' m'
+    set('goal', navigator.active ? '' : meters)
+    set(
+      'routeStatus',
+      navigator.active
+        ? (assist.auto.enabled ? 'Auto-Hunt' : 'Navigating') + ' → ' + navigator.label + ' · ' + meters
+        : reporting
+          ? '➤ Return to Elder Kael'
+          : '➤ Click to Auto-Navigate',
+    )
+    if (dest) {
+      const dir = Math.atan2(dest.x - h.x, h.z - dest.z) - yaw
+      const dx = Math.atan2(Math.sin(dir), Math.cos(dir)) * 120
+      $('heading').style.left = 'calc(50% + ' + clampDistance(dx) + 'px)'
+    }
+    actionButtons.forEach((b) => {
+      const i = Number(b.dataset.skill)
+      if (active.includes(i)) {
+        const gate = skillGate(h, active.indexOf(i))
+        b.classList.toggle('sealed', !gate.current)
+        b.dataset.hint = 'Lv ' + gate.level
+        b.querySelector('small')!.textContent = gate.current
+          ? fee(h, i, skills[i].cost) +
+            ' MP · ' +
+            (skills[i].cd * (1 - 0.025 * (gate.current - 1))).toFixed(1) +
+            's'
+          : 'Unlock in Skills [K] · Lv ' + gate.level
+      }
+      b.querySelector('i')!.style.background =
+        'conic-gradient(#020617c9 ' +
+        Math.min(
+          100,
+          (100 * h.cds[i]) / (i === 0 && h.combo ? comboTimes(h.role)[h.combo - 1] : skills[i].cd),
+        ) +
+        '%,transparent 0)'
+      b.querySelector('b')!.textContent = i && h.cds[i] > 0 ? Math.ceil(h.cds[i]).toString() : ''
+      b.classList.toggle(
+        'dim',
+        h.mp < fee(h, i, skills[i].cost) || (h.flying && i !== 0 && i !== 6 && i !== 5),
+      )
+      if (i === 0)
+        b.querySelector('.tip strong')!.textContent = h.flying
+          ? h.riding === 6 && !h.mounts.includes(6)
+            ? 'Scouting only'
+            : h.riding < 8
+              ? 'Aerial strike'
+              : 'Dragon breath'
+          : skills[0].name
+      if (i === 6) {
+        const id = rideChoice(h),
+          locked = id < 0
+        b.classList.toggle('active', h.riding >= 0)
+        b.classList.toggle('locked', locked)
+        const title = locked
+          ? h.level < 3
+            ? 'Unlock your first mount at Level 3 (Quest: First Bridle)'
+            : 'Equip a mount in Stables · V'
+          : h.riding >= 0
+            ? 'Dismount'
+            : (h.mounts.includes(id) ? '' : 'Trial ') + mounts[id].name
+        if (b.title !== title) {
+          b.title = title
+          b.setAttribute('aria-label', title)
+          b.querySelector('.tip')!.innerHTML = '<strong>' + title + '</strong>'
+        }
+      }
+    })
+    draw($<HTMLCanvasElement>('radar'), h, link.state, h.yaw, false, route)
+    if (tab === 'map') draw($<HTMLCanvasElement>('atlas'), h, link.state, h.yaw, true, route)
+    if (tab) panels.refresh()
+    const time = new Date()
+    $('clock').querySelector('b')!.textContent = time.toLocaleTimeString('en-GB', {
+      hour: '2-digit',
+      minute: '2-digit',
+    })
+  }
+  function clampDistance(x: number) {
+    return Math.max(-158, Math.min(158, x))
+  }
+  return {
+    key,
+    social,
+    assist,
+    navigator,
+    modal,
+    update,
+    dispose: () => {
+      void context?.close()
+    },
+  }
+}

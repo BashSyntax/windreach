@@ -1,0 +1,143 @@
+import { derived } from '../progression.ts'
+import type { Hero, Motion, ServerMessage, Command, Profile, Snapshot } from '../game.ts'
+import type { Role } from '../classes.ts'
+
+export type Entry = { name: string; role: Role; token: string; level: number; cp?: number; mount?: number }
+export type Current = Partial<Entry> & { claim?: boolean }
+export interface StorageProvider {
+  readonly mode: 'local' | 'supabase'
+  current(token: string): Promise<Current>
+  check(name: string): Promise<{ valid: boolean; available: boolean; reason: string }>
+  create(name: string, role: Role, claim?: string): Promise<Partial<Entry> & { reason?: string }>
+}
+export interface RealtimeTransport {
+  start(receive: (msg: ServerMessage) => void, disconnect: (code: number) => void): void
+  send(msg: Command): void
+  close(): void
+  readonly ping?: number
+  readonly online?: number
+  sample?(dt: number): void
+}
+export type Saved = {
+  profile: Profile
+  id: string
+  version: number
+  cp: number
+  position: { x: number; z: number }
+  auto: Record<string, unknown>
+  message?: string
+}
+export type Intent = Exclude<Command, { type: 'move' | 'join' }>
+export type Input = {
+  id: string
+  session: string
+  seq: number
+  version: number
+  motion: Motion
+  commands: Intent[]
+  auto?: Record<string, unknown>
+  flush?: boolean
+}
+export type Reply = {
+  frame: Snapshot
+  version: number
+  messages: ServerMessage[]
+  online: number
+  tick: number
+  host?: string
+}
+export const mainTopic = 'windreach:realm:main'
+export const roomTopic = (room: string) =>
+  room.startsWith('rift') ? 'windreach:raid:ignis' : 'windreach:dungeon:' + room
+export const elect = (players: readonly string[], leader?: string) =>
+  leader && players.includes(leader) ? leader : [...players].sort()[0]
+export function backend(env: {
+  VITE_BACKEND_MODE?: string
+  VITE_SUPABASE_URL?: string
+  VITE_SUPABASE_ANON_KEY?: string
+  VITE_REALM_NAME?: string
+}) {
+  const url = env.VITE_SUPABASE_URL?.trim() || '',
+    key = env.VITE_SUPABASE_ANON_KEY?.trim() || ''
+  const mode = env.VITE_BACKEND_MODE !== 'local' && url && key ? 'supabase' : 'local'
+  return { mode, url, key, name: env.VITE_REALM_NAME?.trim() || 'Windreach Global 1' } as const
+}
+export function presence(h: Hero) {
+  const item = h.growth.gear.find((i) => i.slot === 0 && i.worn)
+  return {
+    charId: h.id,
+    nickname: h.name,
+    classId: h.role.toLowerCase(),
+    level: h.level,
+    weaponTemplateId: item ? h.role.toLowerCase() + '-0-' + item.tier : null,
+    weaponEnhancement: item?.plus ?? 0,
+    activeMountId: h.equipped,
+    zone: h.room || 'main',
+  }
+}
+export const wire = (h: Hero, t: number) => [
+  t,
+  Math.round(h.x * 100),
+  Math.round(h.y * 100),
+  Math.round(h.z * 100),
+  Math.round(h.yaw * 1000),
+  h.flying ? 2 : h.speed > 0.1 ? 1 : 0,
+  h.riding,
+  Math.round((h.hp * 100) / Math.max(1, derived(h).hp)),
+]
+export class Cadence {
+  last = -Infinity
+  due(now: number, moving: boolean) {
+    if (now - this.last < (moving ? 90 : 1000)) return false
+    this.last = now
+    return true
+  }
+}
+export class Samples {
+  private points: { at: number; values: number[] }[] = []
+  push(at: number, v: number[]) {
+    if (
+      !Array.isArray(v) ||
+      v.length !== 8 ||
+      !v.every(Number.isFinite) ||
+      Math.abs(v[4]) > 1e6 ||
+      v[0] <= (this.points.at(-1)?.values[0] ?? -1)
+    )
+      return
+    this.points.push({ at, values: v })
+    if (this.points.length > 8) this.points.shift()
+  }
+  sample(now: number, h: Hero) {
+    const time = now - 100
+    while (this.points.length > 2 && this.points[1].at < time) this.points.shift()
+    const a = this.points[0],
+      b = this.points[1] ?? a
+    if (!a || now - b.at > 1200) return
+    const k = Math.max(0, Math.min(1, (time - a.at) / Math.max(1, b.at - a.at)))
+    const f = (i: number) => (a.values[i] + (b.values[i] - a.values[i]) * k) / 100
+    const x = f(1),
+      y = f(2),
+      z = f(3)
+    // Broadcast data only smooths a verified actor within its last server envelope.
+    if (Math.hypot(h.x - x, h.z - z, h.y - y) > 12) return
+    const yaw = a.values[4] / 1000,
+      d = b.values[4] / 1000 - yaw
+    h.x = x
+    h.y = y
+    h.z = z
+    h.yaw = yaw + k * Math.atan2(Math.sin(d), Math.cos(d))
+  }
+}
+export class SaveClock {
+  private last = 0
+  private dirty = Infinity
+  mark(now: number) {
+    this.dirty = Math.min(this.dirty, now + 350)
+  }
+  due(now: number, flush = false) {
+    if (!flush && now - this.last < 30000 && now < this.dirty) return false
+    this.last = now
+    this.dirty = Infinity
+    return true
+  }
+}
