@@ -1,13 +1,26 @@
 import type { RealtimeChannel } from '@supabase/supabase-js'
-import { move, still, type Hero, type Snapshot, type Command, type ServerMessage } from '../game.ts'
+import { roles, validName } from '../classes.ts'
+import { derived } from '../progression.ts'
+import {
+  Realm,
+  starter,
+  spawn,
+  profile,
+  still,
+  type Effect,
+  type Hero,
+  type Command,
+  type ServerMessage,
+} from '../game.ts'
 import type { SupabaseStorageProvider } from './storage.ts'
 import {
   Cadence,
+  elect,
   mainTopic,
   presence,
   roomTopic,
   Samples,
-  SaveClock,
+  type Run,
   wire,
   type Input,
   type Intent,
@@ -23,7 +36,24 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
   private session = crypto.randomUUID()
   private controller = new AbortController()
   private cadence = new Cadence()
-  private save = new SaveClock()
+  private realm = new Realm()
+  private tell?: RealtimeChannel
+  private remotes = new Map<string, Hero>()
+  private runs: Run[] = []
+  private acts: Run[2] = []
+  private time = 0
+  private tick = 0
+  private steps = 0
+  private sync = false
+  private pingAt = 0
+  private remoteRaid = false
+  private leader = ''
+  private host = ''
+  private encounterSample?: { at: number; id: string; stage: number; phase: number; foes: number[][] }
+  private damage = new Map<string, number>()
+  private effects: Effect[] = []
+
+  private ready?: NonNullable<Reply['frame']['encounters']>['check']
   private main?: RealtimeChannel
   private inbox?: RealtimeChannel
   private zone?: RealtimeChannel
@@ -32,15 +62,15 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
   private available = false
   private seen = new Set<string>()
   private samples = new Map<string, Samples>()
-  private frame?: Snapshot
+
   private hero?: Hero
   private motion = still()
-  private jumpUntil = 0
+
   private moving = false
   private commands: Intent[] = []
   private pending?: Input
   private seq = 0
-  private stamp = 0
+
   private next = 0
   private last = 0
   private failures = 0
@@ -48,7 +78,7 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
   private stopped = false
   private force = false
   private urgent = true
-  private host = false
+
   private jwt = ''
   ping = 0
   online = 0
@@ -86,8 +116,7 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
       await this.store.sdk.realtime.setAuth(this.jwt)
       if (this.stopped) return
       if (!this.main) this.subscribe()
-      this.urgent = true
-      this.next = 0
+      if (!this.hero) this.urgent = true
     } catch {
       this.status('Reconnecting')
     }
@@ -99,125 +128,378 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
     }))
     main
       .on('presence', { event: 'sync' }, () => {
-        const previous = this.seen
-        this.seen = new Set(Object.keys(main.presenceState()))
-        if (this.seen.has(this.id)) {
-          this.online = this.seen.size
-          if (this.frame)
-            this.frame.heroes = this.frame.heroes.filter(
-              (h) => h.id === this.id || !previous.has(h.id) || this.seen.has(h.id),
-            )
+        const state = main.presenceState<ReturnType<typeof presence>>()
+        this.seen = new Set(Object.keys(state))
+        this.online = this.seen.size
+        for (const key of this.remotes.keys())
+          if (!this.seen.has(key)) {
+            this.remotes.delete(key)
+            this.samples.delete(key)
+          }
+        for (const [key, entries] of Object.entries(state)) {
+          const meta = entries[0]
+          if (!meta || key === this.id || !validName(meta.nickname) || meta.charId !== key) continue
+          const role = roles.find((r) => r.toLowerCase() === meta.classId)
+          if (!role) continue
+          const h = this.remotes.get(key) ?? spawn(key, starter(meta.nickname))
+          h.name = meta.nickname
+          h.role = role
+          h.room = meta.zone
+          h.level = Number.isInteger(meta.level) ? Math.min(100, Math.max(1, meta.level)) : 1
+          const gear = h.growth.gear[0]
+          gear.plus = Number.isInteger(meta.weaponEnhancement)
+            ? Math.max(0, Math.min(10, meta.weaponEnhancement))
+            : 0
+          gear.tier = Number(String(meta.weaponTemplateId).match(/-([0-4])$/)?.[1] ?? 0)
+          gear.worn = !!meta.weaponTemplateId
+          h.equipped =
+            Number.isInteger(meta.activeMountId) && meta.activeMountId >= 0 && meta.activeMountId < 10
+              ? meta.activeMountId
+              : -1
+          this.remotes.set(key, h)
         }
-        for (const key of this.samples.keys()) if (!this.seen.has(key)) this.samples.delete(key)
-        this.urgent = true
       })
       .on('broadcast', { event: 'move' }, ({ payload }) => {
-        const id = payload?.id
-        if (id === this.id || !this.seen.has(id) || !this.frame?.heroes.some((h) => h.id === id)) return
-        let history = this.samples.get(id)
-        if (!history) {
+        const h = this.remotes.get(payload?.id),
+          p = payload?.p
+        if (
+          !h ||
+          !Array.isArray(p) ||
+          p.length !== 8 ||
+          !p.every(Number.isFinite) ||
+          Math.max(...p.slice(1, 4).map(Math.abs)) > 200000
+        )
+          return
+        let history = this.samples.get(h.id)
+        if (!history || Math.hypot(h.x - p[1] / 100, h.z - p[3] / 100, h.y - p[2] / 100) > 12) {
           history = new Samples()
-          this.samples.set(id, history)
+          this.samples.set(h.id, history)
+          h.x = p[1] / 100
+          h.y = p[2] / 100
+          h.z = p[3] / 100
         }
-        history.push(performance.now(), payload.p)
+        history.push(performance.now(), p)
+        h.flying = p[5] === 2
+        h.speed = p[5] ? 6 : 0
+        h.riding = Number.isInteger(p[6]) && p[6] >= 0 && p[6] <= 9 ? p[6] : -1
+        h.hp = (derived(h).hp * Math.min(100, Math.max(0, p[7]))) / 100
+        if (h.room !== this.hero?.room) return
+        if (h.room) {
+          if (Number.isSafeInteger(payload.damage) && payload.damage >= 0 && payload.damage <= 1000000)
+            this.damage.set(h.id, payload.damage)
+          const r = payload.room
+          if (
+            this.host === h.id &&
+            r &&
+            [1, 2, 3].includes(r.phase) &&
+            [1, 2, 3].includes(r.stage) &&
+            Array.isArray(r.foes) &&
+            r.foes.length <= 12 &&
+            r.foes.every(
+              (row: unknown) =>
+                Array.isArray(row) &&
+                row.length === 4 &&
+                row.every((x) => Number.isFinite(x) && Math.abs(x) < 100000),
+            )
+          ) {
+            this.encounterSample = {
+              at: performance.now(),
+              id: h.room,
+              stage: r.stage,
+              phase: r.phase,
+              foes: r.foes,
+            }
+          }
+        }
+        if (Array.isArray(payload.effects))
+          for (const e of payload.effects.slice(0, 8)) {
+            if (e && Number.isInteger(e.skill) && e.skill >= 0 && e.skill <= 7 && this.effects.length < 64)
+              this.effects.push({
+                actor: h.id,
+                skill: e.skill,
+                stage: [1, 2, 3].includes(e.stage) ? e.stage : 1,
+                target: typeof e.target === 'string' ? e.target : undefined,
+              })
+          }
+        // A peer can animate a pull but cannot credit damage or loot locally.
+        if (!h.room && Array.isArray(payload.mobs))
+          for (const row of payload.mobs.slice(0, 6)) {
+            if (!Array.isArray(row) || row.length !== 4 || !row.slice(1).every(Number.isFinite)) continue
+            const f = this.realm.foes.find((m) => m.id === row[0])
+            if (
+              f &&
+              f.hp &&
+              (!f.aggroTargetId || f.aggroTargetId === h.id) &&
+              Math.hypot(f.home.x - row[1], f.home.z - row[2]) < 42
+            ) {
+              this.observed.set(f.id, {
+                x: row[1],
+                z: row[2],
+                hp: Math.max(0, Math.min(f.max, row[3])),
+                aggroTargetId: h.id,
+                until: performance.now() + 1200,
+              })
+            }
+          }
+      })
+      .on('broadcast', { event: 'chat' }, ({ payload }) => this.chat(payload, false))
+      .on('broadcast', { event: 'raid' }, ({ payload }) => {
+        if (this.remotes.has(payload?.id)) this.remoteRaid = payload.live === true
       })
       .subscribe((state) => {
         this.available = state === 'SUBSCRIBED'
-        if (this.available) {
-          this.presenceKey = ''
-          this.urgent = true
-        } else if (!this.stopped) this.status('Reconnecting')
+        if (this.available) this.presenceKey = ''
+        if (!this.stopped) this.status(this.available && this.hero ? 'Online' : 'Reconnecting')
       })
+    this.tell = sdk
+      .channel('windreach:tell:' + this.id, { config: { private: true } })
+      .on('broadcast', { event: 'chat' }, ({ payload }) => this.chat(payload, true))
+      .subscribe()
     this.inbox = sdk
       .channel('windreach:inbox:' + this.id, { config: { private: true } })
       .on('broadcast', { event: 'sync' }, () => {
+        this.sync = true
         this.urgent = true
       })
       .subscribe()
   }
+  private observed = new Map<
+    string,
+    { x: number; z: number; hp: number; aggroTargetId: string; until: number }
+  >()
+  private chat(payload: { id: string; text: string }, whisper: boolean) {
+    const h = this.remotes.get(payload?.id)
+    if (h && typeof payload.text === 'string')
+      this.receive({
+        type: 'chat',
+        name: h.name,
+        text: (whisper ? '[Whisper] ' : '') + payload.text.slice(0, 160),
+      })
+  }
+  private say(text: string) {
+    const match = /^\/w\s+(\w+)\s+(.+)/.exec(text)
+    const h = this.hero
+    if (!h || !this.available || !text.trim()) return
+    const payload = { id: this.id, text: (match?.[2] ?? text).slice(0, 160) }
+    if (match) {
+      const to = [...this.remotes.values()].find((r) => r.name === match[1])
+      if (!to) return
+      const ch = this.store.sdk.channel('windreach:tell:' + to.id, {
+        config: { private: true, broadcast: { ack: true } },
+      })
+      ch.subscribe((state) => {
+        if (state === 'SUBSCRIBED')
+          void ch
+            .send({ type: 'broadcast', event: 'chat', payload })
+            .finally(() => this.store.sdk.removeChannel(ch))
+        else if (state === 'CHANNEL_ERROR' || state === 'TIMED_OUT') void this.store.sdk.removeChannel(ch)
+      })
+    } else if (!text.startsWith('/w')) void this.main?.send({ type: 'broadcast', event: 'chat', payload })
+    else return
+    this.receive({
+      type: 'chat',
+      name: h.name,
+      text: (match ? '[To ' + match[1] + '] ' : '') + payload.text,
+    })
+  }
   private join(room: string) {
-    if (this.room === room) return
+    if (room === this.room) return
     if (this.zone) void this.store.sdk.removeChannel(this.zone)
     this.room = room
+    this.damage.clear()
+    this.encounterSample = undefined
     this.zone = undefined
-    this.samples.clear()
     if (!room) return
     this.zone = this.store.sdk
       .channel(roomTopic(room), { config: { private: true } })
       .on('broadcast', { event: 'sync' }, ({ payload }) => {
-        const current = this.frame?.encounters?.room
-        if (!current || !this.frame || payload?.room?.id !== this.room || payload.tick <= this.stamp) return
-        if (payload.room.won || payload.room.stage !== current.stage) {
+        if (payload?.room?.id !== this.room) return
+        const current = this.realm.encounters.rooms.get(room)
+        if (!current) return
+        if (payload.room.won !== current.won || payload.room.stage !== current.stage) {
+          this.sync = true
           this.urgent = true
-          return
+        } else {
+          current.rolls = payload.room.rolls
+          current.winner = payload.room.winner
+          current.hazards = payload.room.hazards
+          current.phase = payload.room.phase
+          current.lootTime = payload.room.lootTime
         }
-        // Only the DB can write this channel. Keep private reward fields local.
-        this.stamp = payload.tick
-        Object.assign(current, payload.room)
-        this.frame.foes = payload.foes
       })
       .subscribe()
   }
   send(m: Command) {
     if (m.type === 'move') {
-      // A quick jump can begin and end between two authoritative input requests.
-      if (this.motion.lift !== m.motion.lift) {
-        this.urgent = true
-        if (m.motion.lift > 0 && !this.hero?.flying) this.jumpUntil = performance.now() + 350
-      }
       this.motion = m.motion
-      const moving = !!(this.motion.x || this.motion.z || this.motion.lift)
-      if (moving !== this.moving) this.urgent = true
-      this.moving = moving
-    } else if (m.type !== 'join' && this.commands.length < 24) {
+      this.moving = !!(m.motion.x || m.motion.z || m.motion.lift)
+      return
+    }
+    if (m.type === 'join' || !this.hero) return
+    if (m.type === 'chat') {
+      this.say(m.text)
+      return
+    }
+    if (
+      m.type === 'act' &&
+      (typeof m.action === 'number' ||
+        ['mountSkill', 'gather', 'collect', 'manualLoot', 'autoLoot'].includes(m.action))
+    ) {
+      if (this.acts.length < 16) this.acts.push(m)
+    } else if (this.commands.length < 24) {
       this.commands.push(m)
       this.urgent = true
-      if (m.type === 'act' && typeof m.action === 'string') this.save.mark(performance.now())
     }
+  }
+  get remainder() {
+    return Math.min(0.025, this.time)
   }
   sample(dt: number) {
     if (this.stopped || document.hidden) return
     const now = performance.now(),
       h = this.hero
     if (h) {
-      if (!h.downed && now - this.last < 450) move(h, this.motion, Math.min(0.05, dt))
-      if (this.available && this.main && this.cadence.due(now, this.moving || h.speed > 0.1 || !!h.vy)) {
+      if (this.steps < 1250) this.time += dt
+      const level = h.level,
+        quest = h.quest,
+        room = this.realm.encounters.room(h),
+        won = room?.won,
+        stage = room?.stage
+      while (this.time >= 0.025 && this.steps < 1250) {
+        this.time -= 0.025
+        const acts = this.acts.splice(0),
+          m = this.motion
+        for (const a of acts) this.realm.act(this.id, a.action, a.lock)
+        this.realm.inputs.set(this.id, m)
+        this.realm.step(0.025)
+        const prev = this.runs.at(-1)
+        if (prev && !acts.length && JSON.stringify(prev[1]) === JSON.stringify(m)) prev[0]++
+        else this.runs.push([1, { ...m }, acts])
+        this.steps++
+      }
+      if (h.level !== level || h.quest !== quest || room?.won !== won || room?.stage !== stage)
+        this.urgent = true
+      const frame = this.realm.forPlayer(this.realm.snapshot(), h)
+      if (frame.encounters) {
+        if (this.ready && this.ready.time > 0) {
+          this.ready.time -= dt
+          frame.encounters.check = this.ready
+        }
+        if (this.remoteRaid && !h.room) frame.encounters.live = true
+      }
+      if (!h.room && this.observed.size)
+        frame.foes = frame.foes.map((f) => {
+          const o = this.observed.get(f.id)
+          if (!o || o.until < now || f.aggroTargetId === this.id || !f.hp) return f
+          return { ...f, ...o }
+        })
+      for (const other of this.remotes.values())
+        if (other.room === h.room && this.samples.has(other.id)) {
+          this.samples.get(other.id)?.sample(now, other)
+          frame.heroes.push(other)
+        }
+      // The host projects shared visuals only. Never feed peer HP or DPS back
+      // into the validation journal or use it to determine a victory.
+      if (room && frame.encounters?.room) {
+        const ids = [h.id, ...frame.heroes.filter((o) => o !== h).map((o) => o.id)]
+        this.host = elect(ids, room.raid ? undefined : this.leader) ?? h.id
+        const ui = frame.encounters.room
+        ui.scores = room.scores.map((s) => ({ ...s, damage: this.damage.get(s.id) ?? s.damage }))
+        const peer = this.encounterSample
+        if (
+          this.host !== h.id &&
+          peer?.id === room.id &&
+          now - peer.at < 850 &&
+          peer.stage === room.stage
+        ) {
+          ui.phase = peer.phase
+          frame.foes = frame.foes.map((f, i) => {
+            const p = peer.foes[i]
+            return p ? { ...f, x: p[0], z: p[1], hp: Math.max(0, Math.min(f.max, p[2])), yaw: p[3] } : f
+          })
+        }
+      }
+      for (const e of frame.events)
+        if (e.actor === h.id && e.skill >= 0 && !e.damageOnly && this.outgoing.length < 8)
+          this.outgoing.push({ actor: h.id, skill: e.skill, target: e.target, stage: e.stage })
+      frame.events.push(...this.effects.splice(0))
+      this.receive({ type: 'state', tick: ++this.tick, ack: this.seq, data: frame })
+      if (this.available && this.main) {
         const meta = presence(h),
           key = JSON.stringify(meta)
         if (key !== this.presenceKey) {
           this.presenceKey = key
-          void this.main.track(meta).then((result) => {
-            if (result !== 'ok') this.presenceKey = ''
+          void this.main.track(meta)
+        }
+        if (
+          this.cadence.due(
+            now,
+            this.moving || !!h.speed || !!h.vy || !!this.outgoing.length || !!h.recovery || !!h.room,
+          )
+        ) {
+          const mobs = this.realm.foes
+            .filter((f) => f.aggroTargetId === h.id)
+            .slice(0, 6)
+            .map((f) => [f.id, +f.x.toFixed(2), +f.z.toFixed(2), f.hp])
+          void this.main.send({
+            type: 'broadcast',
+            event: 'move',
+            payload: {
+              id: h.id,
+              p: wire(h, Date.now()),
+              effects: this.outgoing.splice(0),
+              mobs,
+              damage: room?.scores.find((s) => s.id === h.id)?.damage,
+              room:
+                room && this.host === h.id
+                  ? {
+                      stage: room.stage,
+                      phase: room.phase,
+                      foes: room.foes.map((f) => [
+                        +f.x.toFixed(2),
+                        +f.z.toFixed(2),
+                        f.hp,
+                        +f.yaw.toFixed(3),
+                      ]),
+                    }
+                  : undefined,
+            },
           })
         }
-        void this.main.send({
-          type: 'broadcast',
-          event: 'move',
-          payload: { id: this.id, p: wire(h, Date.now()) },
-        })
+        if (now >= this.pingAt) {
+          this.pingAt = now + 15000
+          void this.main.track(meta).then((res) => {
+            if (res === 'ok') this.ping = Math.round(performance.now() - now)
+          })
+        }
       }
-      for (const other of this.frame?.heroes ?? [])
-        if (other !== h) this.samples.get(other.id)?.sample(now, other)
     }
-    if (this.busy || now < this.next) return
-    const interval = h?.room ? (this.host ? 180 : 300) : this.moving || h?.recovery || h?.speed ? 180 : 1000
-    if (this.urgent || now - this.last >= interval) void this.poll()
+    if (
+      !this.busy &&
+      now >= this.next &&
+      (this.pending || this.urgent || now - this.last >= 25000 || this.steps >= 1100)
+    )
+      void this.poll()
   }
-  private input(now: number, flush: boolean): Input {
-    const s: Input = {
+  private outgoing: Effect[] = []
+  private input(): Input {
+    const runs = this.runs
+    this.runs = []
+    this.steps = 0
+    const input: Input = {
       id: this.id,
       session: this.session,
       version: this.store.version,
       seq: ++this.seq,
-      motion: flush ? still() : now < this.jumpUntil ? { ...this.motion, lift: 1 } : this.motion,
+      motion: still(),
+      runs,
       commands: this.commands.splice(0, 12),
+      sync: this.sync,
+      flush: true,
     }
-    this.jumpUntil = 0
-    if (this.save.due(now, flush)) {
-      s.flush = true
-      s.auto = JSON.parse(localStorage['assist:' + this.id] || '{}')
-    }
-    return s
+    this.sync = false
+    if (this.hero) input.auto = JSON.parse(localStorage['assist:' + this.id] || '{}')
+    return input
   }
   private post(body: Input, keepalive: boolean) {
     return fetch(this.store.url.replace(/\/$/, '') + '/functions/v1/realm', {
@@ -240,22 +522,21 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
     try {
       if (!this.jwt) await this.wake()
       if (!this.jwt) throw Error('No session')
-      const pending = (this.pending ??= this.input(now, this.force))
+      const pending = (this.pending ??= this.input())
+      const closing = this.force || document.hidden
       this.force = false
-      const response = await this.post(pending, !!pending.flush)
+      const response = await this.post(pending, closing)
       if (this.stopped) return
       if (response.status === 410) {
-        // A mobile OS may suspend timers beyond the server presence lease.
-        // Discard outdated inputs and resume the same character from its last checkpoint.
         await this.store.current(this.id)
+        this.session = crypto.randomUUID()
         this.seq = 0
         this.pending = undefined
-        this.commands = []
-        this.session = crypto.randomUUID()
         this.hero = undefined
+        this.runs = []
+        this.steps = 0
         this.urgent = true
-        this.next = 0
-        return
+        throw Error('Resume')
       }
       if (response.status === 409) {
         // Never replay an old tab's action list over a newer character lease.
@@ -279,32 +560,51 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
       if (this.stopped) return
       this.pending = undefined
       this.failures = 0
-      this.next = Math.max(now + 90, performance.now() + 62)
-      this.ping = Math.round(performance.now() - now)
-      this.online = this.seen.has(this.id) ? this.seen.size : reply.online
-      this.store.version = reply.version
-      this.host = reply.host === this.id
+      this.next = performance.now() + 100
       this.last = now
-      const next = reply.frame.heroes.find((h) => h.id === this.id)!
-      if (!this.hero) this.receive({ type: 'hello', id: this.id, token: this.id })
-      // Predict at most one input interval, never feed positions back to the server.
-      if (!next.downed && this.hero?.resetSeq === next.resetSeq && this.moving)
-        move(next, this.motion, Math.min(0.1, this.ping / 1000))
-      if (
-        this.hero &&
-        (this.hero.level !== next.level ||
-          this.hero.quest !== next.quest ||
-          (reply.frame.encounters?.room?.won && !this.frame?.encounters?.room?.won))
-      )
-        this.save.mark(now)
-      if (this.seen.has(this.id))
-        reply.frame.heroes = reply.frame.heroes.filter((h) => h.id === this.id || this.seen.has(h.id))
-      this.hero = next
-      this.frame = reply.frame
-      this.stamp = reply.tick
-      this.join(next.room)
-      for (const message of reply.messages) this.receive(message)
-      this.receive({ type: 'state', tick: pending.seq, ack: pending.seq, data: reply.frame })
+      this.store.version = reply.version
+      const server = reply.frame.heroes.find((v) => v.id === this.id)!
+      const initial = !this.hero,
+        transition = initial || this.hero!.room !== server.room || this.hero!.resetSeq !== server.resetSeq
+      if (initial) this.receive({ type: 'hello', id: this.id, token: this.id })
+      if (transition) {
+        this.realm = new Realm()
+        this.hero = this.realm.join(this.id, profile(server))
+        Object.assign(this.hero, server)
+        this.join(server.room)
+      } else {
+        Object.assign(this.hero!, profile(server))
+      }
+      this.leader = reply.host ?? ''
+      this.ready = reply.frame.encounters?.check
+      if (reply.instance) {
+        for (const ally of reply.instance.allies) {
+          const index = reply.instance.scores.findIndex((s) => s.id === ally.id)
+          if (index >= 0) reply.instance.scores[index] = ally
+        }
+        const r = { ...reply.instance, summary: new Map(reply.instance.summary) }
+        this.realm.encounters.rooms.set(r.id, r)
+        this.realm.encounters.raid = r.raid && !r.won ? r : undefined
+        if (r.raid) {
+          this.remoteRaid = !r.won
+          void this.main?.send({ type: 'broadcast', event: 'raid', payload: { id: this.id, live: !r.won } })
+        }
+      } else {
+        for (const f of reply.frame.foes) {
+          const target = this.realm.foes.find((v) => v.id === f.id)
+          if (target) Object.assign(target, f)
+        }
+      }
+      if (transition || pending.commands.length) this.effects.push(...reply.frame.events)
+      for (const msg of reply.messages)
+        if (
+          msg.type !== 'roster' ||
+          pending.sync ||
+          pending.commands.some((c) => c.type !== 'act') ||
+          initial
+        )
+          this.receive(msg)
+      if (this.commands.length || this.sync) this.urgent = true
       this.status(this.available ? 'Online' : 'Reconnecting')
     } catch {
       if (this.stopped) return
@@ -325,7 +625,7 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
     if (this.stopped) return
     this.stopped = true
     this.controller.abort()
-    for (const channel of [this.main, this.inbox, this.zone])
+    for (const channel of [this.main, this.inbox, this.tell, this.zone])
       if (channel) void this.store.sdk.removeChannel(channel)
     this.samples.clear()
   }

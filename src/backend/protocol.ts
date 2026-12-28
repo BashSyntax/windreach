@@ -16,6 +16,7 @@ export interface RealtimeTransport {
   close(): void
   readonly ping?: number
   readonly online?: number
+  readonly remainder?: number
   sample?(dt: number): void
 }
 export type Saved = {
@@ -28,7 +29,11 @@ export type Saved = {
   message?: string
 }
 export type Intent = Exclude<Command, { type: 'move' | 'join' }>
+// Run-length encoded 25 ms inputs. No client-supplied balances, hits or positions.
+export type Run = [number, Motion, Extract<Intent, { type: 'act' }>[]]
 export type Input = {
+  runs: Run[]
+  sync?: boolean
   id: string
   session: string
   seq: number
@@ -39,6 +44,7 @@ export type Input = {
   flush?: boolean
 }
 export type Reply = {
+  instance?: ReturnType<import('../game.ts').Realm['checkpoint']>['rooms'][number]
   frame: Snapshot
   version: number
   messages: ServerMessage[]

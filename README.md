@@ -4,7 +4,7 @@ Windreach is a Three.js WebGL2 multiplayer RPG. Online realms use Supabase and a
 
 ## Online deployment
 
-See [DEPLOY.md](DEPLOY.md) for Supabase Auth, the two SQL migrations, trusted realm Edge Function, Vercel variables, guest upgrades, one-use SQLite transfers and the two-device launch checklist. Without cloud credentials, the local Node server continues to run SQLite and WebSockets. Use `npm run playtest:online` for the production client against an isolated Supabase protocol fixture.
+See [DEPLOY.md](DEPLOY.md) for Supabase Auth, the three SQL migrations, trusted realm Edge Function, Vercel variables, guest upgrades, one-use SQLite transfers and the two-device launch checklist. Without cloud credentials, the local Node server continues to run SQLite and WebSockets. Use `npm run playtest:online` for the production client against an isolated Supabase protocol fixture.
 
 ## Run
 

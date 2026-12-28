@@ -16,7 +16,7 @@ export async function database() {
  grant select,insert on realtime.messages to authenticated;
  set request.jwt.claim.sub='${alice}';`)
   for (let pass = 0; pass < 2; pass++)
-    for (const file of ['001_windreach_core_schema', '002_rls_and_atomic_rpcs']) {
+    for (const file of ['001_windreach_core_schema', '002_rls_and_atomic_rpcs', '003_realtime_whispers']) {
       await db.exec(readFileSync('supabase/migrations/' + file + '.sql', 'utf8'))
     }
   return db

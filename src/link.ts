@@ -109,9 +109,9 @@ export class Link {
   // Extrapolate at most one snapshot, then converge on the next server position.
   // The display copy never awards loot, changes resources, or feeds the server.
   presentation() {
-    if (this.cloud || this.solo || !this.id) return this.hero
+    if (this.solo || !this.id) return this.hero
     Object.assign(this.predicted, this.hero)
-    const dt = Math.min(0.05, this.sinceFrame)
+    const dt = this.socket?.remainder ?? Math.min(0.05, this.sinceFrame)
     if (dt > 0 && !this.hero.downed) move(this.predicted, this.motion, dt)
     return this.predicted
   }

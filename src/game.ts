@@ -1326,10 +1326,11 @@ export class Realm {
     }
     this.events.push({ actor: id, skill: k, stage: k === 0 ? p.combo : 1 })
   }
-  private resolve(dt: number) {
+  private resolve(dt: number, actor?: string) {
     for (let i = this.attacks.length - 1; i >= 0; i--) {
       const a = this.attacks[i],
         { p, k, yaw } = a
+      if (actor && p.id !== actor) continue
       a.time += dt
       if (a.time > 2) {
         this.attacks.splice(i, 1)
@@ -1476,10 +1477,11 @@ export class Realm {
       this.attacks.splice(i, 1)
     }
   }
-  step(dt: number) {
+  step(dt: number, actor?: string, advanceRoom = true) {
     if (!Number.isFinite(dt) || dt <= 0) return
     this.time += dt
     for (const p of this.heroes.values()) {
+      if (actor && p.id !== actor) continue
       if (p.downed) continue
       p.grace = Math.max(0, p.grace - dt)
       const direct = this.inputs.get(p.id)!
@@ -1515,8 +1517,8 @@ export class Realm {
       if (!p.recovery) p.hp = Math.min(limits.hp, p.hp + (3 + p.growth.stats[3] * 0.15) * dt)
       if (p.flying && p.y >= 35.75 && distance(p, arch) < 18) this.advance(p, 4)
     }
-    this.resolve(dt)
-    this.encounters.step(dt)
+    this.resolve(dt, actor)
+    if (advanceRoom) this.encounters.step(dt)
     for (const a of this.nodes) a.wait = Math.max(0, a.wait - dt)
     for (const m of this.foes) {
       if (m.wait > 0) {

@@ -269,6 +269,8 @@ test('Edge transactions preserve party readiness, host migration, shared raid, w
       motion: still(),
       version: saved.version,
       commands: [],
+      runs: [],
+      sync: true,
     }
     const run = () =>
       db.transaction((tx) =>
@@ -279,6 +281,7 @@ test('Edge transactions preserve party readiness, host migration, shared raid, w
       replay: run,
       send: (...commands: Intent[]) => {
         req.seq++
+        req.runs = req.seq === 1 ? [] : [[7, still(), []]]
         req.commands = commands
         now += 180
         return run()
@@ -307,15 +310,35 @@ test('Edge transactions preserve party readiness, host migration, shared raid, w
   assert.equal(joined.frame.foes.length, 4)
   now += 3700
   assert.equal((await b.send()).host, b.id)
-  await a.send(act('leave'), act('summon'))
-  const raid = await b.send(act('leave'), act('raid'))
+  // End the last vault wave, resolve the party roll and verify durable rewards.
+  const vault = 'room:' + joined.frame.encounters!.room!.id
+  const sim = await one<ReturnType<Realm['checkpoint']>>(
+    "(select state->'simulation' from wind_private.realms where id=$1)",
+    [vault],
+  )
+  sim.rooms[0].stage = 3
+  for (const foe of sim.rooms[0].foes) foe.hp = 0
+  await db.query(
+    "update wind_private.realms set state=jsonb_set(state,'{simulation}',$1::jsonb) where id=$2",
+    [sim, vault],
+  )
+  assert.ok((await a.send(act('Need'))).instance?.won)
+  assert.match((await b.send(act('Pass'))).instance!.winner, /Alyssa/)
+  await b.replay()
+  const persisted = await one<Saved>('wind_private.hydrate($1)', [a.id])
+  assert.equal(persisted.profile.gold, 650)
+  assert.equal(persisted.profile.dragonShards, 3)
+  await a.send(act('leave'))
+  await b.send(act('leave'))
+  await a.send(act('summon'))
+  const raid = await b.send(act('raid'))
   assert.ok(raid.frame.encounters?.room?.raid)
   assert.equal(raid.frame.foes[0].id, (await a.send()).frame.foes[0].id)
   assert.equal(raid.frame.heroes.find((h: Hero) => h.id === a.id)?.gold, 0)
   // Fast-forward the simulation to a final staggered hit. Both real participants
   // contributed before the last AI strike, so each must get exactly one reward.
   const realm = new Realm()
-  realm.restore(await one("(select state->'simulation' from wind_private.realms where id='main')"))
+  realm.restore(await one("(select state->'simulation' from wind_private.realms where id='raid:ignis')"))
   const r = realm.encounters.raid!
   const boss = r.foes[0]
   realm.encounters.damage(boss, a.id, 700)
@@ -323,16 +346,17 @@ test('Edge transactions preserve party readiness, host migration, shared raid, w
   boss.hp = 71
   r.phase = 3
   Object.assign(r.allies[0], { x: boss.x, z: boss.z, clock: 0 })
-  await db.query("update wind_private.realms set state=jsonb_set(state,'{simulation}',$1::jsonb)", [
-    realm.checkpoint(),
-  ])
+  await db.query(
+    "update wind_private.realms set state=jsonb_set(state,'{simulation}',$1::jsonb) where id='raid:ignis'",
+    [realm.checkpoint()],
+  )
   const clear = await a.send()
   assert.equal(clear.frame.encounters?.room?.won, true)
   assert.equal((await a.replay()).version, clear.version)
   await b.send()
   assert.equal(await one("(select count(*)::int from raid_records where mvp_nickname='Alyssa')"), 2)
   assert.equal(await one("(select count(*)::int from economy_audit_log where event='raid_reward')"), 2)
-  assert.equal(Number(await one('(select gold from characters where id=$1)', [a.id])), 1100)
+  assert.equal(Number(await one('(select gold from characters where id=$1)', [a.id])), 1250)
   const other = await client(alice, 'Alyssa')
   await other.send()
   await assert.rejects(a.send(), /Stale/)

@@ -115,6 +115,19 @@ try {
       ws.onMessage((data) => {
         if (typeof data !== 'string') {
           packets++
+          // Realtime v2 user broadcast push header, followed by UTF-8 JSON.
+          let pos = 7
+          const fields = Array.from(data.subarray(1, 6), (n) => data.subarray(pos, (pos += n)).toString())
+          const [joinRef, ref, topic, event] = fields
+          const payload = JSON.parse(data.subarray(pos).toString())
+          for (const [other, channels] of sockets) {
+            const join = channels.get(topic)
+            if (other !== ws && join)
+              other.send(
+                JSON.stringify([join, null, topic, 'broadcast', { type: 'broadcast', event, payload }]),
+              )
+          }
+          ws.send(JSON.stringify([joinRef, ref, topic, 'phx_reply', { status: 'ok', response: {} }]))
           return
         }
         const [joinRef, ref, topic, event, body] = JSON.parse(data)
@@ -290,6 +303,23 @@ try {
       await page.waitForFunction((n) => document.getElementById('name')?.textContent.includes(n), name)
       await page.waitForTimeout(1600)
       await page.evaluate(() => (window.framesSeen.length = 0))
+      const before = visits.filter((p) => p.endsWith('/realm')).length,
+        sent = packets
+      await page.keyboard.down('w')
+      await page.keyboard.press('r')
+      await page.waitForTimeout(4000)
+      await page.keyboard.up('w')
+      await page.keyboard.press('z')
+      await page.waitForSelector('#assist.running')
+      await page.waitForTimeout(6000)
+      const calls = visits.filter((p) => p.endsWith('/realm')).length - before
+      const activeFPS = await page.evaluate(() =>
+        Math.round((1000 * window.framesSeen.length) / window.framesSeen.reduce((a, b) => a + b, 0)),
+      )
+      console.log('10s active movement/combat', { width, calls, broadcasts: packets - sent, activeFPS })
+      assert.ok(calls <= 2 && packets - sent >= 36)
+      await page.waitForTimeout(900)
+      await page.evaluate(() => (window.framesSeen.length = 0))
       const counters = []
       for (let i = 0; i < 3; i++) {
         await page.waitForTimeout(1200)
@@ -300,9 +330,14 @@ try {
         samples: window.framesSeen.length,
       }))
       console.log({ width, perf, total, frames, packets, channels: [...channels], counters, errors })
-      assert.ok(channels.has('realtime:windreach:realm:main') && frames > 3 && packets > 2)
+      assert.ok(channels.has('realtime:windreach:realm:main') && frames >= 2 && packets > 2)
       assert.ok(visits.includes('/auth/v1/token'))
       assert.deepEqual(counters[1], counters[2])
+      if (await page.isVisible('#assist.running')) await page.keyboard.press('z')
+      await page.waitForTimeout(11000)
+      const sustained = visits.filter((p) => p.endsWith('/realm')).length - before
+      console.log('25s checkpoint window', { width, sustained })
+      assert.ok(sustained >= 1 && sustained <= 2)
       assert.deepEqual(errors, [])
     } catch (e) {
       console.log(

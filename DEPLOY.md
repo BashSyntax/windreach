@@ -1,6 +1,6 @@
 # Windreach • Panduan rilis Supabase + Vercel
 
-Gunakan proyek **staging** terpisah untuk pengujian pertama. Vercel menyajikan situs statis dari `dist/`. Supabase menangani Auth, PostgreSQL, Realtime dan satu Edge Function bernama `realm`. Tidak perlu VPS WebSocket. **Jalankan dua migrasi dan deploy fungsi sebelum membuka situs untuk pemain.**
+Gunakan proyek **staging** terpisah untuk pengujian pertama. Vercel menyajikan situs statis dari `dist/`. Supabase menangani Auth, PostgreSQL, Realtime dan satu Edge Function bernama `realm`. Tidak perlu VPS WebSocket. **Jalankan tiga migrasi dan deploy fungsi sebelum membuka situs untuk pemain.**
 
 ## 1. Persiapan
 
@@ -20,10 +20,11 @@ Gunakan proyek **staging** terpisah untuk pengujian pertama. Vercel menyajikan s
 
 ## 2. Database dan izin
 
-Buka SQL Editor → New query di proyek staging. Tempel isi lengkap masing-masing file dan klik **Run** dalam urutan berikut. Kedua file boleh dijalankan ulang pada skema Windreach yang sama. Buat backup sebelum mengubah database berisi data pemain.
+Buka SQL Editor → New query di proyek staging. Tempel isi lengkap masing-masing file dan klik **Run** dalam urutan berikut. Ketiga file boleh dijalankan ulang pada skema Windreach yang sama. Buat backup sebelum mengubah database berisi data pemain.
 
 1. [001_windreach_core_schema.sql](supabase/migrations/001_windreach_core_schema.sql) membuat tabel, indeks unik nickname, view profil publik dan penyimpanan internal.
 2. [002_rls_and_atomic_rpcs.sql](supabase/migrations/002_rls_and_atomic_rpcs.sql) memasang kebijakan akses, fungsi transaksi dan izin channel.
+3. [003_realtime_whispers.sql](supabase/migrations/003_realtime_whispers.sql) mengizinkan kiriman privat ke channel whisper. Hanya pemilik karakter penerima yang dapat membaca channel tersebut.
 
 Biarkan hanya skema API yang diperlukan terekspos. Jangan masukkan `wind_private` ke Exposed schemas. Cek hasil dengan query ini. Query pertama harus kosong. Query kedua harus menghasilkan empat nilai `false`.
 
@@ -105,7 +106,21 @@ Pada roster tujuan klik **Import Local Character**, isi nickname dan kode transf
 
 ## 8. Operasi dan rollback
 
-Mulai dari beta terbatas. Simulasi memproses input dalam transaksi berurutan dengan satu lock per dunia. Posisi visual dikirim sekitar 11 Hz saat bergerak dan 1 Hz saat idle. Panggilan Edge untuk simulasi terpisah dari paket posisi. Ping yang terlihat adalah waktu pulang-pergi permintaan simulasi. Pantau p95, waktu tunggu lock, ukuran checkpoint, biaya pemanggilan Edge, kuota pesan Realtime dan egress. Uji kapasitas staging sebelum meningkatkan jumlah pemain. Hasil dua perangkat tidak menetapkan batas kapasitas. Pecah checkpoint per zona/instance jika antrean meningkat.
+Checkpoint rutin dikirim setiap 25 detik (sekitar 2,4 POST/menit per pemain), ditambah login, aksi ekonomi, progres penting, perubahan grup dan penyimpanan saat keluar. Posisi, animasi dan chat menggunakan Realtime. Ping mengukur respons Presence setiap 15 detik. Server memvalidasi rangkaian input dengan batas waktu dan menyimpan perubahan monster per karakter. Vault dan Ignis punya checkpoint per instance. Undangan dan ready check menggunakan koordinasi sosial.
+
+### Upgrade server yang sudah memakai 001 dan 002
+
+1. Cadangkan database, hentikan sesi lama setelah pemain menyimpan progres, lalu jalankan hanya **003** di SQL Editor. Jadwalkan jeda singkat. Encounter yang sedang berjalan tidak dipindahkan dari checkpoint lama.
+2. Dari root repo, jalankan perintah di bawah setelah mengganti PROJECT_REF. Pastikan proyek Vercel terhubung ke cabang main dan menyimpan variabel pada bagian 5.
+
+```sh
+npx supabase functions deploy realm --project-ref PROJECT_REF
+git add DEPLOY.md README.md server/online.ts src/backend/protocol.ts src/backend/realtime.ts src/game.ts src/link.ts supabase/functions/realm/index.ts supabase/functions/realm/cors.ts supabase/migrations/003_realtime_whispers.sql tests/cloud.test.ts tests/network.test.ts tests/online.mjs tests/postgres.ts
+git commit -m "Batch Windreach checkpoints and stream gameplay over Realtime"
+git push origin main
+```
+
+3. Tunggu deployment Vercel selesai atau gunakan `npx vercel --prod` untuk deployment manual. Wajib muat ulang tab lama karena format input Edge berubah. Ulangi pemeriksaan bagian 6. Di Chrome Network filter `/functions/v1/realm`, pastikan tidak ada polling saat bergerak dan ada satu checkpoint setelah sekitar 25 detik. Periksa header OPTIONS `Access-Control-Max-Age: 86400`. Pantau CPU Edge, waktu tunggu lock, laju Realtime dan latensi p95 dengan beberapa kelompok di staging sebelum rilis publik.
 
 Jika rilis bermasalah, hentikan akses baru, pulihkan deployment Vercel sebelumnya dan deploy ulang versi fungsi yang cocok dengan skema. Pertahankan backup dan audit. Jangan menjatuhkan tabel atau mengarahkan situs produksi ke SQLite. Untuk bekerja offline di komputer pengembang, salin `.env.example` ke `.env.local`, gunakan `VITE_BACKEND_MODE=local`, lalu jalankan `npm run dev`.
 

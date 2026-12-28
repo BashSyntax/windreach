@@ -1,3 +1,4 @@
+import { headers, preflight } from './cors.ts'
 import postgres from 'postgres'
 import { createClient } from '@supabase/supabase-js'
 import { advance, validate } from '../../../server/online.ts'
@@ -7,30 +8,25 @@ const auth = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_
 }).auth
 const sql = postgres(Deno.env.get('SUPABASE_DB_URL')!, {
   prepare: false,
-  max: 1,
+  max: 4,
   idle_timeout: 15,
   connect_timeout: 6,
 })
-const headers = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
-  'Cache-Control': 'no-store',
-}
 const error = (message: string, status: number) => Response.json({ message }, { status, headers })
 Deno.serve(async (request) => {
-  if (request.method === 'OPTIONS') return new Response(null, { headers })
+  if (request.method === 'OPTIONS') return preflight()
   if (request.method !== 'POST') return error('POST required', 405)
   const jwt = request.headers.get('authorization')?.match(/^Bearer (.+)$/i)?.[1]
   if (!jwt) return error('Sign in required', 401)
-  if (Number(request.headers.get('content-length')) > 12000) return error('Request too large', 413)
+  if (Number(request.headers.get('content-length')) > 300000) return error('Request too large', 413)
   try {
     const { data, error: invalid } = await auth.getClaims(jwt)
     if (invalid || !data?.claims.sub || data.claims.role !== 'authenticated')
       return error('Sign in required', 401)
     const raw = await request.text()
-    if (raw.length > 10000) return error('Request too large', 413)
+    if (raw.length > 280000) return error('Request too large', 413)
     const input = JSON.parse(raw)
+    if (!Array.isArray(input?.runs)) return error('Client update required', 400)
     validate(input)
     const reply = await sql.begin(async (tx) =>
       advance(

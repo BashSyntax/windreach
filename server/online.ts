@@ -23,6 +23,8 @@ type Client = {
   session: string
   seq: number
   version: number
+  preferences?: string
+  budget?: number
   seen: number
   saved: number
   chat: number
@@ -40,6 +42,36 @@ type Checkpoint = {
 const json = JSON.stringify
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export function validate(input: Input) {
+  if (!input) throw Error('Invalid input')
+  {
+    if (!Array.isArray(input.runs) || input.runs.length > 1300) throw Error('Invalid input')
+    let ticks = 0,
+      actions = 0
+    for (const run of input.runs) {
+      if (!Array.isArray(run)) throw Error('Invalid input')
+      const [n, m, acts] = run
+      if (
+        !Number.isInteger(n) ||
+        n < 1 ||
+        (ticks += n) > 1300 ||
+        !m ||
+        ![m.x, m.z, m.lift, m.yaw].every(Number.isFinite) ||
+        !Array.isArray(acts) ||
+        (actions += acts.length) > 300
+      )
+        throw Error('Invalid input')
+      for (const a of acts)
+        if (
+          a?.type !== 'act' ||
+          !(
+            (Number.isInteger(a.action) && Number(a.action) >= 0 && Number(a.action) <= 7) ||
+            ['mountSkill', 'collect', 'manualLoot', 'autoLoot', 'gather'].includes(String(a.action))
+          ) ||
+          typeof (a.lock ?? '') !== 'string'
+        )
+          throw Error('Invalid input')
+    }
+  }
   if (
     !input ||
     !uuid.test(input.id) ||
@@ -112,19 +144,100 @@ export async function advance(q: Query, uid: string, input: Input, clock?: numbe
   validate(input)
   const { id, session, seq } = input
   await q("select set_config('request.jwt.claim.sub',$1,true)", [uid])
-  const [access] = await q('select user_id from public.characters where id=$1 and user_id=$2', [id, uid])
+  const [access] = await q(
+    'select nickname,active_room from public.characters where id=$1 and user_id=$2',
+    [id, uid],
+  )
   if (!access) throw Error('Character unavailable')
-  await q("insert into wind_private.realms(id) values('main') on conflict do nothing")
-  const [row] = await q("select state from wind_private.realms where id='main' for update")
-  const now = clock ?? Date.now(),
-    s = row.state as Checkpoint
-  const clients = s.clients ?? {},
-    realm = new Realm(),
-    hub = new Community()
-  if (s.simulation) {
-    realm.restore(s.simulation)
-    hub.restore(s.social)
+  const now = clock ?? Date.now()
+  // Only explicit party/encounter operations consult the coordinator. An ordinary
+  // movement, combat or economy checkpoint touches a single character partition.
+  const coordinated =
+    !!access.active_room ||
+    input.sync ||
+    input.commands.some((c) => c.type !== 'act' || c.action === 'encounter')
+  const active = String(access.active_room ?? '')
+  const raidAction = input.commands.some(
+    (c) => c.type === 'act' && c.action === 'encounter' && (c.lock === 'raid' || c.lock === 'summon'),
+  )
+  // Each vault has its own row. Only the participants in Ignis share its clock.
+  const scope =
+    raidAction || active.startsWith('rift')
+      ? 'raid:ignis'
+      : active.startsWith('vault')
+        ? 'room:' + active
+        : 'social:v2'
+  let shared = {} as Checkpoint
+  if (coordinated) {
+    await q('insert into wind_private.realms(id) values($1) on conflict do nothing', [scope])
+    shared = (await q('select state from wind_private.realms where id=$1 for update', [scope]))[0]
+      .state as Checkpoint
   }
+  const hub = new Community(),
+    realm = new Realm()
+  if (shared.social) hub.restore(shared.social)
+  const names = new Set(hub.parties.get(String(access.nickname)) ?? [])
+  for (const c of input.commands) if ('to' in c && validName(c.to)) names.add(c.to)
+  for (const req of hub.pending.values())
+    if ([req.to, req.from].includes(String(access.nickname))) {
+      names.add(req.to)
+      names.add(req.from)
+    }
+  const group = shared.simulation
+  const members = new Set([id])
+  if (group) {
+    for (const check of group.checks) if (check.ids.includes(id)) for (const k of check.ids) members.add(k)
+    for (const room of group.rooms)
+      for (const score of room.scores) if (!score.id.startsWith('bot')) members.add(score.id)
+  }
+  if (names.size)
+    for (const row of await q(
+      "select id from public.characters where nickname=any(string_to_array($1,','))",
+      [[...names].join(',')],
+    ))
+      members.add(String(row.id))
+  const rows =
+    members.size === 1
+      ? await q('select id,save_version,active_room from public.characters where id=$1 for update', [id])
+      : await q(
+          "select id,save_version,active_room from public.characters where id=any(string_to_array($1,',')::uuid[]) order by id for update",
+          [[...members].join(',')],
+        )
+  const states = await q("select id,state from wind_private.realms where id=any(string_to_array($1,','))", [
+    [...members].join(','),
+  ])
+  const saves = new Map(states.map((r) => [String(r.id), r.state as Checkpoint]))
+  const s = saves.get(id) ?? ({} as Checkpoint)
+  const clients: Record<string, Client> = {}
+  const base = realm.checkpoint()
+  if (group) {
+    Object.assign(base, {
+      rooms: group.rooms,
+      checks: group.checks,
+      raid: group.raid,
+      serial: group.serial,
+      next: group.next,
+      cooldown: group.cooldown,
+    })
+  }
+  for (const [key, data] of saves) {
+    const part = data.simulation
+    clients[key] = data.clients[key]
+    base.heroes.push(...part.heroes)
+    base.inputs.push(...part.inputs)
+    base.attacks.push(...part.attacks)
+    base.rush.push(...part.rush)
+    if (key === id) {
+      base.time = part.time
+      base.nodes = part.nodes
+      base.assists = part.assists
+      for (const f of part.foes) {
+        const idx = base.foes.findIndex((m) => m.id === f.id)
+        if (idx >= 0) base.foes[idx] = f
+      }
+    }
+  }
+  realm.restore(base)
   const enc = realm.encounters
   enc.party = (name) => hub.parties.get(name) ?? [name]
   const list = () => [...realm.heroes.values()]
@@ -142,17 +255,13 @@ export async function advance(q: Query, uid: string, input: Input, clock?: numbe
   }
   for (const h of list()) hub.people.set(h.name, h)
   for (const h of list())
-    if (now - clients[h.id].seen > 20000) {
+    if (now - clients[h.id].seen > 120000) {
       realm.leave(h.id)
       hub.leave(h.name)
       delete clients[h.id]
+      await q('delete from wind_private.realms where id=$1', [h.id])
       await q('update public.characters set active_room=null where id=$1', [h.id])
     }
-  // Lock in stable order. Direct economy RPCs can never be overwritten by a stale checkpoint.
-  const rows = await q(
-    'select id,save_version,active_room from public.characters where id=any(string_to_array($1,chr(44))::uuid[]) order by id for update',
-    [[...new Set([...Object.keys(clients), id])].join(',')],
-  )
   const versions = new Map(rows.map((r) => [String(r.id), r]))
   const load = async (key: string) =>
     (await q('select wind_private.hydrate($1) result', [key]))[0].result as Saved
@@ -187,6 +296,7 @@ export async function advance(q: Query, uid: string, input: Input, clock?: numbe
       hub.people.set(me.name, me)
     }
     client = clients[id] = {
+      budget: client ? Math.min(33000, (client.budget ?? 0) + Math.max(0, now - client.seen)) : 1000,
       session,
       seq: 0,
       seen: now,
@@ -214,17 +324,36 @@ export async function advance(q: Query, uid: string, input: Input, clock?: numbe
     }
   }
   const raidBefore = enc.raid
-  const start = s.time ?? now,
+  const start = (coordinated ? shared.time : s.time) ?? now,
     steps = Math.max(0, Math.floor((now - start) / 25))
-  // Expire old movement after sleep. Never replay minutes of queued combat.
-  for (let i = 0; i < Math.min(steps, 60); i++) {
-    for (const h of list()) if (start + i * 25 - clients[h.id].seen > 450) realm.inputs.set(h.id, still())
-    realm.step(0.025)
+  if (!duplicate) {
+    const ticks = input.runs.reduce((n, r) => n + r[0], 0)
+    const credit = Math.min(33000, (client.budget ?? 1000) + Math.max(0, now - client.seen))
+    if (ticks * 25 > credit) throw Error('Slow down')
+    client.budget = credit - ticks * 25
+    // Restrict validation to the local hunting area. Distant spawns are static.
+    let roomTicks = steps
+    const all = realm.foes
+    const active = all.filter((m) => m.wait || m.aggroTargetId || m.hp !== m.max || distance(m, me!) < 52)
+    realm.foes = active
+    let origin = { x: me.x, z: me.z }
+    for (const [n, m, acts] of input.runs) {
+      realm.inputs.set(id, motion(m))
+      for (const a of acts) realm.act(id, a.action, a.lock)
+      for (let t = 0; t < n; t++) {
+        if (distance(origin, me) > 18) {
+          origin = { x: me.x, z: me.z }
+          for (const f of all) if (distance(f, me) < 52 && !active.includes(f)) active.push(f)
+        }
+        realm.step(0.025, id, !coordinated || roomTicks-- > 0)
+      }
+    }
+    realm.foes = all
+    realm.inputs.set(id, still())
   }
-  if (steps > 60 && !enc.raid) enc.next = Math.max(0, enc.next - (steps - 60) * 0.025)
   hub.tick(now)
   const victory = raidBefore?.won ? raidBefore : undefined
-  const raidId = s.raid ?? crypto.randomUUID()
+  const raidId = shared.raid ?? crypto.randomUUID()
   const committed = new Set<string>()
   async function save(h: Hero, force = false) {
     const peer = clients[h.id],
@@ -239,7 +368,7 @@ export async function advance(q: Query, uid: string, input: Input, clock?: numbe
       )
       peer.version = Number(result.v)
       committed.add(h.id)
-    } else if (force || before.get(h.id) !== json(p) || now - peer.saved >= 30000) {
+    } else if (before.get(h.id) !== json(p)) {
       const [result] = await q('select wind_private.persist($1,$2,$3::jsonb,$4::jsonb,$5) v', [
         h.id,
         peer.version,
@@ -248,6 +377,14 @@ export async function advance(q: Query, uid: string, input: Input, clock?: numbe
         power,
       ])
       peer.version = Number(result.v)
+    } else if (force || now - peer.saved >= 30000) {
+      // Walking and idle saves never rewrite gear, currencies or skills.
+      const [result] = await q(
+        'update public.characters set world_pos=$2::jsonb,save_version=save_version+1,updated_at=now() where id=$1 and save_version=$3 returning save_version',
+        [h.id, position(h), peer.version],
+      )
+      if (!result) throw Error('Stale save version')
+      peer.version = Number(result.save_version)
     } else return
     peer.saved = now
     before.set(h.id, json(p))
@@ -256,7 +393,7 @@ export async function advance(q: Query, uid: string, input: Input, clock?: numbe
   if (!duplicate) {
     client.seen = now
     client.seq = seq
-    realm.inputs.set(id, motion(input.motion))
+    realm.inputs.set(id, still())
     for (const cmd of input.commands) {
       if (!cmd || typeof cmd !== 'object') continue
       if (cmd.type === 'act') {
@@ -376,7 +513,8 @@ export async function advance(q: Query, uid: string, input: Input, clock?: numbe
         hub.command(me.name, social, now)
       }
     }
-    if (input.auto) {
+    if (input.auto && client.preferences !== json(input.auto)) {
+      client.preferences = json(input.auto)
       const [result] = await q('select public.rpc_save_character_snapshot($1,$2,$3::jsonb) result', [
         id,
         client.version,
@@ -385,6 +523,8 @@ export async function advance(q: Query, uid: string, input: Input, clock?: numbe
       client.version = (result.result as Saved).version
     }
   }
+  if (input.commands.some((c) => c.type === 'act' && c.action === 'encounter') || victory)
+    for (const h of list()) notices.add(h.id)
   const frame = realm.snapshot()
   for (const h of list()) {
     const peer = clients[h.id]
@@ -398,12 +538,12 @@ export async function advance(q: Query, uid: string, input: Input, clock?: numbe
     )
     peer.events.push(...events)
     if (peer.events.length > 64) peer.events.splice(0, peer.events.length - 64)
-    if (events.some((e) => e.actor !== h.id)) notices.add(h.id)
+    if (events.some((e) => e.message) && h.room && !input.sync) notices.add(h.id)
     if ((versions.get(h.id)?.active_room ?? '') !== h.room) {
       await q('update public.characters set active_room=$2 where id=$1', [h.id, h.room || null])
       notices.add(h.id)
     }
-    await save(h, h.id === id && (fresh || !!input.flush))
+    await save(h, h.id === id && !duplicate && (fresh || !!input.flush))
   }
   const own = realm.forPlayer(frame, me),
     room = own.encounters?.room
@@ -420,10 +560,10 @@ export async function advance(q: Query, uid: string, input: Input, clock?: numbe
   own.events = receipt.events
   const messages = [...receipt.messages]
   messages.push({ type: 'roster', data: hub.roster(me.name) })
-  const members = list().filter((h) => h.room === me!.room && now - clients[h.id].seen < 3500)
+  const activeMembers = list().filter((h) => h.room === me!.room && now - clients[h.id].seen < 3500)
   const host = room
     ? elect(
-        members.map((h) => h.id),
+        activeMembers.map((h) => h.id),
         room.raid ? undefined : person(enc.party(me.name)[0])?.id,
       )
     : undefined
@@ -431,21 +571,92 @@ export async function advance(q: Query, uid: string, input: Input, clock?: numbe
     q("select realtime.send($1::jsonb,'sync',$2,true)", [payload, topic])
   // Wake the receiver. Payloads stay in its private, reconnectable queue.
   for (const key of notices) if (key !== id) await send('windreach:inbox:' + key, { tick: now })
-  const sent = s.sent ?? {}
+  const sent = shared.sent ?? {}
   for (const key of Object.keys(sent)) if (!enc.rooms.has(key)) delete sent[key]
-  if (room && host === id && now - (sent[room.id] ?? 0) >= 170) {
+  if (
+    room &&
+    (host === id || room.won || input.commands.some((c) => c.type === 'act' && c.action === 'encounter')) &&
+    !input.sync &&
+    now - (sent[room.id] ?? 0) >= 170
+  ) {
     sent[room.id] = now
     const { reward: _, ...safe } = room
     await send(roomTopic(room.id), { tick: now, room: safe, foes: own.foes })
   }
-  const next: Checkpoint = {
-    time: steps > 60 ? now : start + steps * 25,
-    simulation: realm.checkpoint(),
-    clients,
-    social: hub.checkpoint(),
-    sent,
-    raid: enc.raid ? raidId : undefined,
+  const sim = realm.checkpoint()
+  for (const h of list()) {
+    const old = saves.get(h.id)?.simulation
+    const part = {
+      ...sim,
+      heroes: [h],
+      inputs: [[h.id, still()]],
+      rush: sim.rush.filter(([key]) => key === h.id),
+      attacks: sim.attacks.filter((a) => a.p === h.id),
+      rooms: [],
+      checks: [],
+      raid: undefined,
+      nodes: h.id === id ? sim.nodes : (old?.nodes ?? sim.nodes),
+      assists: h.id === id ? sim.assists : (old?.assists ?? []),
+      foes:
+        h.id === id
+          ? sim.foes.filter((f) => f.wait || f.hp !== f.max || f.evading || f.aggroTargetId)
+          : (old?.foes ?? []),
+    }
+    await q(
+      'insert into wind_private.realms(id,state) values($1,$2::jsonb) on conflict(id) do update set state=excluded.state,updated_at=now()',
+      [h.id, { simulation: part, time: now, clients: { [h.id]: clients[h.id] } }],
+    )
   }
-  await q("update wind_private.realms set state=$1::jsonb,updated_at=now() where id='main'", [next])
-  return { frame: own, version: client.version, messages, online: list().length, tick: now, host }
+  if (coordinated) {
+    if (scope === 'social:v2') {
+      for (const room of sim.rooms.filter((r) => !r.raid)) {
+        const instance = {
+          ...sim,
+          rooms: [room],
+          heroes: [],
+          inputs: [],
+          attacks: [],
+          assists: [],
+          rush: [],
+          foes: [],
+          nodes: [],
+          checks: [],
+          raid: undefined,
+        }
+        await q(
+          'insert into wind_private.realms(id,state) values($1,$2::jsonb) on conflict(id) do update set state=excluded.state,updated_at=now()',
+          ['room:' + room.id, { simulation: instance, time: now, social: hub.checkpoint() }],
+        )
+      }
+      sim.rooms = []
+    }
+    const simulation = {
+      ...sim,
+      heroes: [],
+      inputs: [],
+      attacks: [],
+      assists: [],
+      rush: [],
+      foes: [],
+      nodes: [],
+    }
+    await q('update wind_private.realms set state=$1::jsonb,updated_at=now() where id=$2', [
+      { time: now, simulation, social: hub.checkpoint(), sent, raid: enc.raid ? raidId : undefined },
+      scope,
+    ])
+  }
+  if (!room) own.foes = own.foes.filter((f) => f.wait || f.aggroTargetId || f.hp !== f.max)
+  own.events = own.events.filter((e) => e.message)
+  const instance = enc.room(me)
+  return {
+    frame: own,
+    version: client.version,
+    messages,
+    online: list().length,
+    tick: now,
+    host,
+    instance: instance
+      ? { ...instance, summary: instance.summary.has(id) ? [[id, instance.summary.get(id)!]] : [] }
+      : undefined,
+  }
 }
