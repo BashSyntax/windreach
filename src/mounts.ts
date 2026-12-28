@@ -49,12 +49,12 @@ export function rollSeal(tier: number, roll = Math.random(), choice = Math.rando
   const ids = mounts.map((_, i) => i).filter((i) => mounts[i].rank === ranks[rank])
   return ids[Math.floor(choice * ids.length)]
 }
-export const trail = [16, 27, 40].map((x) => ({ x, z: 0 }))
-export const skyRings = [-15, -32, -58].map((x) => ({ x, z: 0 }))
+export const trail = [30, 43, 56].map((x) => ({ x, z: 0 }))
+export const skyRings = [62, 89, 116, 143].map((x) => ({ x, y: 64, z: 0 }))
 export function lesson(p: Profile) {
+  if (!p.growth.legacy && p.quest === 6 && p.level < 7) return 'titanLevel'
   if (p.growth.legacy || p.quest < 3 || p.quest > 4) return
-  if (!p.mounts.includes(0))
-    return p.boxes ? 'box' : p.bridle === 1 && (p.straps ?? 0) < 3 ? 'straps' : 'stable'
+  if (!p.mounts.length) return p.boxes ? 'box' : p.bridle === 1 && (p.straps ?? 0) < 3 ? 'straps' : 'stable'
   if ((p.trail ?? 0) < 3) return 'ride'
   if (p.quest === 4) return p.level < 5 ? 'level' : p.sky === undefined ? 'pilot' : 'fly'
 }
@@ -64,7 +64,9 @@ export const flyingMount = (p: Profile) =>
     : (p.mounts.find((i) => i >= 6) ?? (p.quest === 4 && (p.growth.legacy || lesson(p) === 'fly') ? 6 : -1))
 export const rideChoice = (p: Profile) =>
   lesson(p) === 'ride'
-    ? 0
+    ? p.mounts.includes(p.equipped)
+      ? p.equipped
+      : p.mounts[0]
     : p.quest === 4 && (p.growth.legacy || lesson(p) === 'fly')
       ? flyingMount(p)
       : p.equipped
@@ -102,7 +104,12 @@ export function stableAction(p: Hero, action: StableAction, index: number) {
   if (action === 'stable') {
     if (lesson(p) === 'pilot') {
       p.sky = 0
-      return 'Only A and S mounts fly · Press F, then Space to ascend'
+      p.cds[6] = 0
+      if (!p.flying) p.riding = -1
+      return (
+        (p.mounts.some((i) => i >= 6) ? 'Flying mount ready' : 'Trial Storm Gryphon equipped') +
+        ' · F then Space'
+      )
     }
     if (lesson(p) === 'stable' && (p.straps ?? 0) >= 3) {
       p.bridle = 2

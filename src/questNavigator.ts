@@ -69,10 +69,13 @@ export class QuestNavigator {
   nodes: Point[] = []
   label = ''
   report = -1
+  reportNpc = 0
   private bridle = false
   private quest = -1
+  private patrols = 0
   private progress = 0
   private npc = 0
+  private loot = 0
   private wait = 0
   private stalled = 0
   private last?: Point
@@ -98,6 +101,7 @@ export class QuestNavigator {
     const returnTrip = choice === 'default' && this.report === p.quest
     this.report = -1
     this.quest = p.quest
+    this.patrols = p.patrols ?? 0
     this.progress = p.progress
     this.bridle = choice === 'bridle' && p.bridle === 1
     this.mode = this.bridle
@@ -109,7 +113,7 @@ export class QuestNavigator {
           : p.quest === 4
             ? 'scout'
             : 'hunt'
-    this.npc = choice === 'stable' ? 2 : returnTrip ? 0 : p.quest === 5 ? 1 : p.progress
+    this.npc = choice === 'stable' ? 2 : returnTrip ? this.reportNpc : p.quest === 5 ? 1 : p.progress
     if (!p.growth.legacy && !this.bridle && choice !== 'stable' && (p.quest === 2 || !p.quest)) {
       this.mode = 'npc'
       this.npc = p.quest === 2 ? 3 : 0
@@ -138,7 +142,7 @@ export class QuestNavigator {
             : this.bridle || p.quest < 3
               ? 'Verdant Meadow'
               : 'Ironwood Plains'
-    if (training === 'level') {
+    if (training === 'level' || training === 'titanLevel') {
       this.mode = 'hunt'
       this.label = 'Ironwood Plains'
       this.destination = ironwood
@@ -162,7 +166,7 @@ export class QuestNavigator {
       }
       this.nodes.push({ x: staging.x + 12, z: 0 })
     }
-    this.wait = this.stalled = 0
+    this.loot = this.wait = this.stalled = 0
     this.last = undefined
     this.airborne =
       this.detour || this.mode === 'scout' || Math.abs(p.z) > 42 || p.x < arch.x - 2 || p.x > 194
@@ -172,6 +176,7 @@ export class QuestNavigator {
     if (this.auto.enabled) this.auto.toggle(p)
     this.hooks.select('')
     this.target = ''
+    this.auto.guidedWait = false
     this.mode = undefined
     this.destination = undefined
     this.nodes = []
@@ -179,16 +184,29 @@ export class QuestNavigator {
   tick(dt: number, p: Hero, foes: Foe[], m: Motion) {
     const mode = this.mode
     if (!mode) return
-    if (m.x || m.z || m.lift) return this.cancel(p)
+    if (m.x || m.z || (m.lift && mode !== 'hunt')) return this.cancel(p)
+    if (p.validatingQuest || p.downed) return
     if (
       (this.bridle && (p.bridle !== 1 || p.straps === 3)) ||
       p.quest !== this.quest ||
-      (mode === 'hunt' && !this.bridle && p.quest === 4 && lesson(p) !== 'level') ||
-      (mode === 'hunt' && p.progress < this.progress) ||
+      (mode === 'hunt' &&
+        !this.bridle &&
+        ((p.quest === 4 && lesson(p) !== 'level') || (p.quest === 6 && lesson(p) !== 'titanLevel'))) ||
+      (mode === 'hunt' && p.quest === 7 && (p.patrols ?? 0) > this.patrols) ||
       (!p.quest && this.progress !== p.progress)
     ) {
-      if (mode === 'hunt' && !this.bridle && p.quest !== 6 && (p.growth.legacy || p.quest !== 2))
+      if (
+        mode === 'hunt' &&
+        !this.bridle &&
+        p.quest !== 6 &&
+        !lesson(p) &&
+        (p.growth.legacy || p.quest !== 2)
+      ) {
         this.report = p.quest
+        this.reportNpc = 0
+      }
+      if (mode === 'hunt' && !p.growth.legacy)
+        this.hooks.announce('Objective Complete! Click Quest Tracker to continue')
       this.cancel(p)
       return
     }
@@ -202,7 +220,7 @@ export class QuestNavigator {
     }
     if (mode === 'trail') {
       if (lesson(p) !== 'ride') return this.cancel(p)
-      if (p.riding !== 0) {
+      if (p.riding < 0) {
         mount()
         return
       }
@@ -212,15 +230,27 @@ export class QuestNavigator {
         this.nodes = route(p, target)
       }
     }
-    if (mode === 'scout' && lesson(p) === 'fly') this.destination = skyRings[p.sky ?? 0]
+    if (mode === 'scout' && lesson(p) === 'fly') {
+      this.destination = skyRings[p.sky ?? 0]
+      this.label = 'Ring ' + ((p.sky ?? 0) + 1) + '/' + skyRings.length
+    }
     if (mode === 'hunt') {
+      if (this.target && foes.some((f) => f.id === this.target && !f.hp)) {
+        this.target = ''
+        this.hooks.select('')
+        this.auto.target = ''
+        this.auto.guidedWait = true
+        this.auto.status = 'Collecting loot'
+        this.loot = this.auto.settings.loot ? 0.4 : 0
+      }
+      if ((this.loot -= dt) > 0) return
       let nearest: Foe | undefined
       for (const f of foes) {
         if (
           !f.hp ||
           f.evading ||
           f.boss ||
-          (this.bridle ? f.level > 3 : !matchesQuest(p.quest === 4 ? 3 : p.quest, f))
+          (this.bridle ? f.level > 3 : !matchesQuest([4, 6].includes(p.quest) ? 3 : p.quest, f))
         )
           continue
         if (f.id === this.target) {
@@ -238,14 +268,20 @@ export class QuestNavigator {
         this.label = nearest.kind
         if (this.auto.enabled) {
           this.auto.target = this.target
-          if (this.auto.settings.move || distance(p, nearest) <= getDesiredCombatRange(p.role)) return
-          this.auto.toggle(p)
+          this.auto.guidedWait =
+            !this.auto.settings.move && distance(p, nearest) > getDesiredCombatRange(p.role)
+          if (!this.auto.guidedWait) return
+          this.auto.status = 'Approaching ' + nearest.kind
         }
       } else {
         this.target = ''
-        this.destination = this.bridle ? meadow : quests[p.quest].goal
+        const center = this.bridle ? meadow : [4, 6].includes(p.quest) ? ironwood : quests[p.quest].goal
+        if (this.destination !== center) this.nodes = route(p, center)
+        this.destination = center
         this.label = 'Waiting for targets'
-        if (this.auto.enabled) this.auto.toggle(p)
+        this.auto.target = ''
+        this.auto.guidedWait = true
+        this.auto.status = this.label
       }
     }
     const goal = this.destination!
@@ -264,13 +300,18 @@ export class QuestNavigator {
         mount()
         return
       }
-      m.lift = clamp((40 - p.y) * 0.18, -1, 1)
+      const altitude = Math.max(floorAt(p.x, p.z) + 18, p.growth.legacy ? 64 : skyRings[p.sky ?? 0].y)
+      m.lift = clamp((altitude - p.y) * 0.4, -1, 1)
+      if (p.y < altitude - 0.25) {
+        m.face = heading(p, goal)
+        return
+      }
     } else {
       if (this.airborne && rideChoice(p) >= 6 && !p.flying && (this.detour || d > 12)) {
         mount()
         return
       }
-      if (p.flying) {
+      if (p.flying && mode !== 'trail') {
         m.lift = clamp((floorAt(p.x, p.z) + (d < 22 ? 2 : 10) - p.y) * 0.26, -1, 1)
         if (d < 12 && !this.detour && (mode !== 'boss' || p.x >= staging.x)) {
           if (p.y - floorAt(p.x, p.z) < 5) {
@@ -289,7 +330,8 @@ export class QuestNavigator {
       ) {
         this.nodes = []
         this.hooks.select(this.target)
-        this.auto.toggle(p)
+        if (!this.auto.enabled) this.auto.toggle(p)
+        this.auto.guidedWait = false
         this.auto.bridle = this.bridle
         this.auto.target = this.target
         return

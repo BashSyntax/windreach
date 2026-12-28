@@ -196,7 +196,12 @@ export function host(server: Server, directory = process.env.REALM_DIR || '.real
               text.toLowerCase().startsWith('/w ' + realm.heroes.get(user.id)!.name.toLowerCase() + ' '),
             )
           if (!recipient) {
-            send(ws, { type: 'chat', name: 'Realm', text: 'Rider unavailable' })
+            send(ws, {
+              type: 'chat',
+              name: 'Realm',
+              lane: 'Whisper',
+              text: 'Recipient is currently offline',
+            })
             return
           }
           const to = realm.heroes.get(recipient[1].id)!.name

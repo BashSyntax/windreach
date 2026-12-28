@@ -269,7 +269,24 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
     new T.MeshBasicMaterial({ color: 0xffcf60 }),
   )
   marker.rotation.y = Math.PI / 2
-  scene.add(marker)
+  const halo = new T.Mesh(
+    new T.TorusGeometry(1.07, 0.026, 8, 64),
+    new T.MeshBasicMaterial({ color: 0x54ffff, transparent: true, depthWrite: false, fog: false }),
+  )
+  marker.material.fog = false
+  marker.add(halo)
+  const beam = new T.Mesh(
+    new T.CylinderGeometry(0.18, 0.5, 28, 8),
+    new T.MeshBasicMaterial({
+      color: 0x67ffff,
+      transparent: true,
+      depthWrite: false,
+      blending: T.AdditiveBlending,
+    }),
+  )
+  const signs = skyRings.map((_, i) => label('Ring ' + (i + 1) + '/' + skyRings.length, '#92ffff'))
+  const arrow = new T.ArrowHelper(new T.Vector3(1, 0, 0), new T.Vector3(), 3, 0xffda66, 1, 0.65)
+  scene.add(marker, beam, arrow, ...signs)
   const others = new Map<string, ReturnType<typeof rider>>()
   // Static town warriors share the picking path but need only one draw per body.
   const pickable = new Map<string, { root: T.Group }>()
@@ -583,10 +600,26 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
     const p = link.presentation()
     const mode = lesson(p)
     const gate = mode === 'ride' ? trail[p.trail ?? 0] : mode === 'fly' ? skyRings[p.sky ?? 0] : undefined
-    marker.visible = !!gate && !p.room
+    marker.visible = beam.visible = !!gate && !p.room
+    arrow.visible = marker.visible && mode === 'fly'
+    for (let i = 0; i < signs.length; i++) signs[i].visible = arrow.visible && i === p.sky
     if (gate) {
-      marker.position.set(gate.x, mode === 'ride' ? floorAt(gate.x, gate.z) + 1.9 : 40, gate.z)
-      marker.scale.setScalar(mode === 'ride' ? 2 : 5)
+      const air = mode === 'fly'
+      marker.position.set(gate.x, air ? skyRings[p.sky ?? 0].y : floorAt(gate.x, gate.z) + 0.16, gate.z)
+      marker.rotation.set(air ? 0 : -Math.PI / 2, air ? Math.PI / 2 : 0, 0)
+      marker.scale.setScalar(air ? 6 : 5.5)
+      halo.material.opacity = vfx.options.reduced ? 0.8 : 0.75 + 0.24 * Math.sin(performance.now() * 0.004)
+      beam.material.opacity = halo.material.opacity * 0.36
+      beam.position.copy(marker.position)
+      beam.position.y += air ? -20 : 14
+      if (air) {
+        const sign = signs[p.sky ?? 0]
+        sign.position.copy(marker.position)
+        sign.position.y += 8
+        sign.scale.set(14, 2.33, 1)
+        arrow.position.set(p.x, p.y + 4, p.z)
+        arrow.setDirection(marker.position.clone().sub(arrow.position).normalize())
+      }
     }
     const reduced = vfx.options.reduced
     const pose = local.state.pose

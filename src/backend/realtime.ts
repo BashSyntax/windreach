@@ -107,16 +107,24 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
     signal.addEventListener('abort', () => data.subscription.unsubscribe(), { once: true })
     void this.wake()
   }
-  private async wake() {
+  private waking?: Promise<void>
+  private wake() {
+    // Visibility, auth and online events can arrive in the same frame.
+    return (this.waking ??= this.connect().finally(() => {
+      this.waking = undefined
+    }))
+  }
+  private async connect() {
     if (this.stopped) return
     try {
       const { data, error } = await this.store.sdk.auth.getSession()
       if (error || !data.session) throw Error('Sign in required')
       this.jwt = data.session.access_token
-      await this.store.sdk.realtime.setAuth(this.jwt)
+      if (!this.main || !this.available) await this.store.sdk.realtime.setAuth(this.jwt)
       if (this.stopped) return
       this.presenceKey = ''
       if (!this.main) this.subscribe()
+      else if (this.available && this.hero) this.status('Online')
       if (!this.hero) this.urgent = true
     } catch {
       this.status('Reconnecting')
@@ -337,19 +345,22 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
             }
           }
       })
-      .on('broadcast', { event: 'chat' }, ({ payload }) => this.chat(payload, false))
+      .on('broadcast', { event: 'chat' }, ({ payload }) => this.chat(payload))
       .on('broadcast', { event: 'raid' }, ({ payload }) => {
         if (this.remotes.has(payload?.id)) this.remoteRaid = payload.live === true
       })
       .subscribe((state) => {
         this.available = state === 'SUBSCRIBED'
         if (this.available) this.presenceKey = ''
-        if (!this.stopped) this.status(this.available && this.hero ? 'Online' : 'Reconnecting')
+        if (!this.stopped && this.hero) this.status(this.available ? 'Online' : 'Reconnecting')
       })
     this.tell = sdk
       .channel('windreach:tell:' + this.id, { config: { private: true } })
-      .on('broadcast', { event: 'chat' }, ({ payload }) => this.chat(payload, true))
-      .subscribe()
+      .on('broadcast', { event: 'chat' }, ({ payload }) => this.incoming(payload))
+      .on('broadcast', { event: 'receipt' }, ({ payload }) => this.outbox.get(payload?.key)?.(''))
+      .subscribe((state) => {
+        if (state === 'SUBSCRIBED') void this.resumeMail()
+      })
     this.inbox = sdk
       .channel('windreach:inbox:' + this.id, { config: { private: true } })
       .on('broadcast', { event: 'sync' }, () => {
@@ -363,82 +374,107 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
     { x: number; z: number; hp: number; aggroTargetId: string; until: number }
   >()
   private party: string[] = []
-  private chat(payload: { id: string; text: string; name?: string; party?: boolean }, direct: boolean) {
+  private chat(payload: { id: string; text: string; name?: string }) {
     const name = this.remotes.get(payload?.id)?.name ?? payload?.name
-    if (!validName(name) || typeof payload.text !== 'string' || payload.id === this.id) return
-    const party = direct && payload.party
-    if (party && !this.party.includes(name)) return
-    this.receive({
-      type: 'chat',
-      name,
-      text: payload.text.slice(0, 160),
-      lane: party ? 'Party' : direct ? 'Whisper' : undefined,
-      peer: direct && !party ? name : undefined,
-    })
+    if (validName(name) && typeof payload.text === 'string' && payload.id !== this.id)
+      this.receive({ type: 'chat', name, text: payload.text.slice(0, 160) })
   }
-  private dispatches = new Map<string, Promise<void>>()
-  private tellPlayer(to: Hero, payload: object) {
-    const sdk = this.store.sdk
-    const task = (this.dispatches.get(to.id) ?? Promise.resolve())
-      .then(async () => {
-        if (this.stopped) return
-        const ch = sdk.channel('windreach:tell:' + to.id, {
-          config: { private: true, broadcast: { ack: true } },
-        })
-        try {
-          await new Promise<void>((resolve, reject) =>
-            ch.subscribe((s) => {
-              if (s === 'SUBSCRIBED') resolve()
-              else if (['CLOSED', 'CHANNEL_ERROR', 'TIMED_OUT'].includes(s)) reject()
-            }),
-          )
-          if ((await ch.send({ type: 'broadcast', event: 'chat', payload })) !== 'ok') throw Error()
-        } catch {
-          if (!this.stopped)
-            this.receive({ type: 'chat', name: 'Realm', text: 'Could not send to ' + to.name })
-        } finally {
-          await sdk.removeChannel(ch)
-        }
-      })
-      .finally(() => {
-        if (this.dispatches.get(to.id) === task) this.dispatches.delete(to.id)
-      })
-    this.dispatches.set(to.id, task)
-  }
-  private say(text: string) {
-    const h = this.hero
-    if (!h || !this.available || !text.trim()) return
-    const match = /^\/w\s+(\w+)\s+(.+)/i.exec(text),
-      party = /^\/p /i.test(text)
-    const payload = {
-      id: h.id,
-      name: h.name,
-      text: (party ? text.slice(3) : (match?.[2] ?? text)).slice(0, 160),
-      party,
-    }
-    let peer: string | undefined
-    if (match || party) {
-      const recipients = [...this.remotes.values()].filter((r) =>
-        party ? this.party.includes(r.name) : r.name.toLowerCase() === match![1].toLowerCase(),
+  private friends: string[] = []
+  private received = new Set<string>()
+  private outbox = new Map<string, (reason: string) => void>()
+  private async mailbox(body: object) {
+    const response = await this.post({ id: this.id, ...body }, false)
+    if (!response.ok)
+      throw Error(
+        response.status === 401
+          ? 'Sign in again'
+          : response.status === 400
+            ? 'Check the nickname and message'
+            : 'Realm unavailable',
       )
-      if (!recipients.length)
-        return this.receive({
-          type: 'chat',
-          name: 'Realm',
-          text: party ? 'No party members online' : 'Rider unavailable',
-        })
-      if (!party) peer = recipients[0].name
-      for (const to of recipients) this.tellPlayer(to, payload)
-    } else if (!/^\/[wpr]\b/i.test(text))
-      void this.main?.send({ type: 'broadcast', event: 'chat', payload })
-    else return
-    this.receive({
-      type: 'chat',
-      name: h.name,
-      text: payload.text,
-      lane: party ? 'Party' : peer ? 'Whisper' : undefined,
-      peer,
+    return response.json()
+  }
+  private async resumeMail() {
+    try {
+      const { messages, receipts } = await this.mailbox({ mail: 'resume' })
+      for (const { key } of receipts) this.outbox.get(key)?.('')
+      for (const m of messages) this.incoming(m)
+    } catch {
+      if (!this.stopped)
+        this.receive({ type: 'chat', name: 'Realm', text: 'Could not restore recent whispers' })
+    }
+  }
+  private incoming(m: { key: string; name: string; id: string; text: string }) {
+    if (this.stopped || !m?.key || !validName(m.name) || typeof m.text !== 'string') return
+    if (!this.received.has(m.key)) {
+      this.received.add(m.key)
+      if (this.received.size > 256) this.received.delete(this.received.values().next().value!)
+      this.receive({ type: 'chat', lane: 'Whisper', name: m.name, peer: m.name, text: m.text })
+    }
+    const acknowledge = () => this.mailbox({ mail: 'ack', key: m.key })
+    void acknowledge().catch(async () => {
+      if (!this.stopped)
+        await acknowledge().catch(() =>
+          this.receive({ type: 'chat', name: 'Realm', text: 'Whisper received, receipt unavailable' }),
+        )
     })
+  }
+  private async whisper(name: string, to: string, text: string, key: string = crypto.randomUUID()) {
+    if (this.outbox.has(key)) return
+    if (!validName(to)) {
+      this.receive({
+        type: 'chat',
+        lane: 'Whisper',
+        name,
+        peer: to,
+        key,
+        text,
+        delivery: 'Invalid nickname',
+      })
+      return
+    }
+    const known = [...this.remotes.values()].map((h) => h.name).concat(this.friends, this.party)
+    let peer = known.find((n) => n.toLowerCase() === to.toLowerCase()) ?? to
+    const show = (delivery: string) => {
+      if (!this.stopped) this.receive({ type: 'chat', lane: 'Whisper', name, peer, key, text, delivery })
+    }
+    show('Sending…')
+    const timer = setTimeout(() => finish('No receipt · offline or reconnecting'), 16000)
+    const finish = (reason: string) => {
+      if (!this.outbox.delete(key)) return
+      clearTimeout(timer)
+      show(reason)
+    }
+    this.outbox.set(key, finish)
+    try {
+      const result = await this.mailbox({ mail: 'send', key, to: peer, text })
+      peer = result.peer ?? peer
+      if (result.error || result.delivered) finish(result.error ?? '')
+    } catch (e) {
+      finish(
+        e instanceof Error &&
+          ['Sign in again', 'Realm unavailable', 'Check the nickname and message'].includes(e.message)
+          ? e.message
+          : 'Network error',
+      )
+    }
+  }
+  private say(text: string, key?: string) {
+    const h = this.hero
+    if (!h || !text.trim()) return
+    const match = /^\/w\s+(\w+)\s+(.+)/i.exec(text)
+    if (match) return void this.whisper(h.name, match[1], match[2].slice(0, 160), key)
+    if (/^\/p /i.test(text)) {
+      if (!this.party.length)
+        return this.receive({ type: 'chat', name: 'Realm', text: 'Join a party first' })
+      this.commands.push({ type: 'chat', text })
+      this.urgent = true
+      return
+    }
+    if (!this.available || /^\/[wpr]\b/i.test(text)) return
+    const payload = { id: h.id, name: h.name, text: text.slice(0, 160) }
+    void this.main?.send({ type: 'broadcast', event: 'chat', payload })
+    this.receive({ type: 'chat', name: h.name, text: payload.text })
   }
   private join(room: string) {
     if (room === this.room) return
@@ -475,7 +511,7 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
     }
     if (m.type === 'join' || !this.hero) return
     if (m.type === 'chat') {
-      this.say(m.text)
+      this.say(m.text, m.key)
       return
     }
     if (
@@ -499,6 +535,9 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
     if (h) {
       if (this.steps < 1250) this.time += dt
       const level = h.level,
+        patrols = h.patrols,
+        trail = h.trail,
+        straps = h.straps,
         quest = h.quest,
         room = this.realm.encounters.room(h),
         won = room?.won,
@@ -514,6 +553,15 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
         if (prev && !acts.length && JSON.stringify(prev[1]) === JSON.stringify(m)) prev[0]++
         else this.runs.push([1, { ...m }, acts])
         this.steps++
+      }
+      if (
+        h.quest !== quest ||
+        h.patrols !== patrols ||
+        (h.trail === 3 && trail !== 3) ||
+        (h.straps === 3 && straps !== 3)
+      ) {
+        h.validatingQuest = true
+        this.urgent = true
       }
       if (h.level !== level || h.quest !== quest || room?.won !== won || room?.stage !== stage)
         this.urgent = true
@@ -629,7 +677,12 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
       void this.poll()
   }
   private outgoing: Effect[] = []
+  private checkpointProgress = ''
+  private progress(h: Hero) {
+    return [h.quest, h.progress, h.trail, h.straps, h.sky, h.bridle, h.level, h.patrols].join('/')
+  }
   private input(): Input {
+    this.checkpointProgress = this.hero ? this.progress(this.hero) : ''
     const runs = this.runs
     this.runs = []
     this.steps = 0
@@ -641,24 +694,27 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
       motion: still(),
       runs,
       commands: this.commands.splice(0, 12),
-      sync: this.sync,
+      sync: this.sync || (this.party.length > 1 && !!this.hero?.validatingQuest && this.hero.quest === 7),
       flush: true,
     }
     this.sync = false
     if (this.hero) input.auto = JSON.parse(localStorage['assist:' + this.id] || '{}')
     return input
   }
-  private post(body: Input, keepalive: boolean) {
+  private post(body: object, keepalive: boolean) {
+    const data = JSON.stringify(body)
+    // Browsers reject keepalive request bodies over 64 KiB, even for
+    // visibility changes where the tab remains alive.
     return fetch(this.store.url.replace(/\/$/, '') + '/functions/v1/realm', {
       method: 'POST',
-      keepalive,
+      keepalive: keepalive && new TextEncoder().encode(data).length <= 64000,
       headers: {
         apikey: this.store.key,
         Authorization: 'Bearer ' + this.jwt,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify(body),
-      signal: keepalive ? undefined : AbortSignal.timeout(8500),
+      body: data,
+      signal: AbortSignal.timeout(8500),
     })
   }
   private async poll() {
@@ -720,13 +776,19 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
           this.hero!.room !== server.room ||
           this.hero!.resetSeq !== server.resetSeq
       if (initial) this.receive({ type: 'hello', id: this.id, token: this.id })
+      // The response covers only the journal prefix sent by input(). Keep
+      // advances made during the round trip until their own validation.
+      const ahead = !transition && this.steps > 0 && this.progress(this.hero!) !== this.checkpointProgress
       if (transition) {
         this.realm = new Realm()
-        this.hero = this.realm.join(this.id, profile(server))
+        this.hero = this.realm.join(this.id, profile(server), false)
         Object.assign(this.hero, server)
         this.join(server.room)
       } else {
-        Object.assign(this.hero!, profile(server))
+        if (!ahead) {
+          Object.assign(this.hero!, profile(server))
+          this.hero!.validatingQuest = false
+        } else this.urgent = true
       }
       this.leader = reply.host ?? ''
       this.ready = reply.frame.encounters?.check
@@ -742,7 +804,7 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
           this.remoteRaid = !r.won
           void this.main?.send({ type: 'broadcast', event: 'raid', payload: { id: this.id, live: !r.won } })
         }
-      } else {
+      } else if (!ahead) {
         for (const f of reply.frame.foes) {
           const target = this.realm.foes.find((v) => v.id === f.id)
           if (target) Object.assign(target, f)
@@ -756,14 +818,17 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
           pending.commands.some((c) => c.type !== 'act') ||
           initial
         ) {
-          if (msg.type === 'roster') this.party = msg.data.party.map((p) => p.name)
+          if (msg.type === 'roster') {
+            this.party = msg.data.party.map((p) => p.name)
+            this.friends = msg.data.friends
+          }
           this.receive(msg)
         }
       if (this.commands.length || this.sync) this.urgent = true
-      this.status(this.available ? 'Online' : 'Reconnecting')
+      if (this.available) this.status('Online')
     } catch {
       if (this.stopped) return
-      this.status('Reconnecting')
+      if (!this.available || this.failures > 0) this.status('Reconnecting')
       this.next = performance.now() + Math.min(16000, 300 * 2 ** Math.min(6, this.failures++))
     } finally {
       this.busy = false
@@ -782,6 +847,7 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
     this.controller.abort()
     for (const channel of [this.main, this.inbox, this.tell, this.zone])
       if (channel) void this.store.sdk.removeChannel(channel)
+    for (const finish of this.outbox.values()) finish('Disconnected')
     this.samples.clear()
   }
 }

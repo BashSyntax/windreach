@@ -1,6 +1,6 @@
 import type { Link } from '../link.ts'
 
-export function chatPanel(link: Link, open: () => void, notify: (text: string) => void) {
+export function chatPanel(link: Link, open: () => void, notify: (text: string) => void, chime: () => void) {
   const root = document.getElementById('chat')!,
     feed = document.getElementById('messages')!,
     input = document.getElementById('entry') as HTMLInputElement
@@ -67,27 +67,42 @@ export function chatPanel(link: Link, open: () => void, notify: (text: string) =
     open()
   }
   function receive(m: Link['chat'][number]) {
-    const row = document.createElement('p'),
+    const previous = m.key
+      ? Array.from(feed.querySelectorAll('p')).find((p) => p.dataset.key === m.key)
+      : undefined
+    const row = previous ?? document.createElement('p'),
       channel = m.lane ?? 'Global',
       out = m.name === link.hero.name
+    row.replaceChildren()
+    if (m.key) row.dataset.key = m.key
     row.dataset.channel = channel
     const author = document.createElement('b')
     let text = m.text
     if (m.lane === 'Whisper' && m.peer) {
       const name = m.peer
       text = text.replace(/^\[Whisper\] /, '')
-      author.textContent = '[' + (out ? 'To ' : 'From ') + name + ']:'
+      author.textContent = m.delivery
+        ? name + ' · ' + m.delivery
+        : '[' + (out ? 'To ' : 'From ') + name + ']:'
       author.onclick = () => whisper(name)
       if (!out) {
         last = name
+        chime()
         if (input.hidden || lane !== 'Whisper') {
           unread++
-          notify('Whisper from ' + name)
+          notify('Whisper from ' + name + ' · ' + text.slice(0, 56))
         } else if (!peer) peer = name
       }
     } else author.textContent = (channel === 'Party' ? '[Party] ' : '') + m.name + ':'
     row.append(author, document.createTextNode(' ' + text))
-    feed.append(row)
+    if (m.delivery && m.delivery !== 'Sending…') {
+      const retry = document.createElement('button')
+      retry.type = 'button'
+      retry.textContent = 'Failed · Tap to retry'
+      retry.onclick = () => link.say('/w ' + m.peer + ' ' + text, m.key)
+      row.append(retry)
+    }
+    if (!previous) feed.append(row)
     if (feed.childElementCount > 80) feed.firstChild?.remove()
     refresh()
   }

@@ -67,8 +67,11 @@ let lastReset = 0
 function frame() {
   if (lastReset !== link.hero.resetSeq) {
     lastReset = link.hero.resetSeq
-    quest.cancel(link.hero)
-    if (auto.enabled) auto.toggle(link.hero)
+    if (quest.mode === 'hunt') quest.start(link.hero, 'objective')
+    else {
+      quest.cancel(link.hero)
+      if (auto.enabled) auto.toggle(link.hero)
+    }
     view.world.nav.cancel()
     view.world.clear()
     link.selected = ''
@@ -130,7 +133,7 @@ function frame() {
       link.motion.yaw += turn
     }
     camera.yaw = link.motion.yaw
-    if (auto.enabled) {
+    if (auto.enabled && !link.hero.validatingQuest) {
       if (view.world.nav.destination) auto.yield()
       else {
         auto.tick(dt, link.hero, link.state.foes, link.motion, (skill, id) => {
@@ -159,6 +162,7 @@ window.addEventListener(
     if (
       !ui.modal() &&
       quest.active &&
+      (quest.mode !== 'hunt' || ['Escape', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyZ'].includes(e.code)) &&
       [
         'Escape',
         'KeyW',
@@ -180,7 +184,7 @@ window.addEventListener(
         'Digit5',
       ].includes(e.code)
     ) {
-      const hunting = auto.enabled
+      const hunting = auto.enabled || quest.mode === 'hunt'
       quest.cancel(link.hero)
       if (e.code === 'Escape' || (e.code === 'KeyZ' && hunting)) return
     }
@@ -189,7 +193,7 @@ window.addEventListener(
       return
     }
     if (e.code === 'KeyE' && ui.assist.nearby() >= 0) interactAt = performance.now()
-    if (e.code === 'KeyF' && auto.enabled) ui.assist.key('KeyZ')
+    if (e.code === 'KeyF' && auto.enabled && quest.mode !== 'hunt') ui.assist.key('KeyZ')
     if (e.code === 'Digit6') link.act(5)
     if (e.code === 'Space') queueJump()
     if (e.code === 'Tab') {

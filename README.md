@@ -47,7 +47,7 @@ Run `npm run playtest:field` to check the menu, quest approach, ranged casts and
 
 ## Stables
 
-New heroes start on foot. At level 3, open **V → Navigate to Stable Master**, hunt one meadow beast and open the **Novice Mount Box** in **B**. This equips the Meadow Pony. Use **V** to filter the collection or summon a mount. Shop and craft near the Stable Master. War Preparations awards a Gilded Battle Ram and a Royal Seal. If you have no flyer during Wings Over Windreach, **F** calls a trial gryphon until scouting ends.
+New heroes start on foot. After the Forge tutorial, visit the Stable Master, collect three straps from meadow beasts and return for the Meadow Pony. If you already have a **Novice Mount Box**, open it in **B**. Any owned mount unlocks the three ground checkpoints. Use **V** to filter the collection or summon a mount. Shop and craft near the Stable Master. War Preparations awards a Gilded Battle Ram and a Royal Seal. If you have no flyer during Wings Over Windreach, **F** calls a trial gryphon until scouting ends.
 
 | Tier | Mounts and speed bonuses |
 | --- | --- |
@@ -94,7 +94,7 @@ Click the **quest card** or open **J → Navigate** to travel to the current obj
 
 - Town routes stop about three blocks in front of the NPC and open the conversation or shop.
 - Guided hunts use your Auto-Assist preferences. When the quota is met, hunting stops and the realm awards the quest immediately. Click **Return to Elder Kael** for a debrief or use **J → Navigate** to continue directly.
-- Wings Over Windreach summons a permanent flyer or a borrowed Storm Gryphon and stops steering after scouting the arch. For War Preparations, use the tracker to hunt elites or choose **Visit Quartermaster** in the journal. Buy the supplies yourself.
+- Accept the flight lesson at the Stable Master. **F** or the tracker selects an owned flyer or a borrowed Storm Gryphon. Climb to Y 64 and pass through the four numbered rings east of Haven. Click the tracker for a debrief or **J → Navigate** for the next objective.
 - The Trial route stops in front of the arch facing the Titan, with Auto off. Walk in when ready.
 
 You arrive south of the fountain. Click the tracker to find Elder Kael in the north, the Quartermaster to the east, the Blacksmith to the west or the Stable Master in the south as quests unlock.
@@ -117,7 +117,7 @@ Select an item in **B** to compare or enhance it. Each attempt consumes the disp
 
 Visit the Quartermaster for supplies. More potions cost 5 gold each and basic armor costs 25. Regular potions heal 60 HP and greater potions heal 130. Both share a four-second cooldown.
 
-Follow the road east through Verdant Meadow and Ironwood Plains. Complete the hunts, scout the Sanctum arch from at least 12 metres above the ground on a flying mount, then buy six potions or hunt Ironhide elites for War Preparations. Enter Titan’s Sanctum on foot at level 7 or above with the Trial active. Step out of the red circle before the blast. The Titan resets when the last eligible fighter leaves.
+Follow the road east through Verdant Meadow and Ironwood Plains. After flight training, stock six regular potions, buy supplies at the Quartermaster or defeat Ironhide elites for War Preparations. The original campaign on legacy saves still scouts the Sanctum arch. Enter Titan’s Sanctum on foot at level 7 or above with the Trial active. Step out of the red circle before the blast. The Titan resets when the last eligible fighter leaves.
 
 | Input | Action |
 | --- | --- |
@@ -138,6 +138,8 @@ Follow the road east through Verdant Meadow and Ironwood Plains. Complete the hu
 | O | Open Social |
 | B / I, J, M, Esc | Inventory and crafting, journal, map, settings or close |
 | Enter | Open or send realm chat |
+
+Use **/w Name message** or select a rider and open Whisper. Tap an incoming sender or use **/r message** to reply. Online whispers show **Sending…** until the recipient's client acknowledges them. Tap a failed row to retry.
 
 Press **S** to turn toward the camera. Releasing movement keeps the last heading. **Q/E** and mouse drag orbit the stationary hero or hovering dragon. A ground click sets a destination and WASD cancels it. On Skywing, combine **Shift** with **Space** to power climb or **C** to dive.
 

@@ -24,6 +24,8 @@ export const defaults = () => ({
 })
 export class Assist {
   enabled = false
+  // Navigation owns movement while collecting drops or waiting for a respawn.
+  guidedWait = false
   settings = defaults()
   status = ''
   bridle = false
@@ -41,6 +43,7 @@ export class Assist {
     this.anchor = undefined
     this.blocked = this.sidestep = 0
     this.bridle = false
+    this.guidedWait = false
     this.enabled = !this.enabled
     this.boss = distance(p, nest) <= arenaRadius && p.quest >= 6
     this.target = ''
@@ -55,7 +58,7 @@ export class Assist {
     this.target = ''
   }
   tick(dt: number, p: Hero, foes: Foe[], m: Motion, act: (a: Action, id: string) => void) {
-    if (!this.enabled || !Number.isFinite(dt) || dt <= 0) return
+    if (!this.enabled || this.guidedWait || !Number.isFinite(dt) || dt <= 0) return
     if (m.x || m.z || m.lift) return this.yield()
     this.pause -= dt
     this.wait -= dt
@@ -89,7 +92,8 @@ export class Assist {
       fire(6, 0.65)
       return
     }
-    const quest = [1, 3, 5].includes(p.quest) || (p.quest === 2 && p.growth.legacy)
+    const training = !p.growth.legacy && ((p.quest === 4 && p.level < 5) || (p.quest === 6 && p.level < 7))
+    const quest = training || [1, 3, 5].includes(p.quest) || (p.quest === 2 && p.growth.legacy)
     const valid = p.room
       ? foes.filter((f) => f.hp)
       : foes.filter(
@@ -102,7 +106,7 @@ export class Assist {
                 (this.bridle
                   ? f.level <= 3
                   : quest
-                    ? matchesQuest(p.quest, f)
+                    ? matchesQuest(training ? 3 : p.quest, f)
                     : f.level <= p.level + 1 && distance(p, f) < 36)),
         )
     const f =
@@ -143,9 +147,15 @@ export class Assist {
     if (empty) this.status = 'Out of potions'
     else this.status = f ? 'Hunting ' + f.kind : 'No nearby targets'
     if (!f) {
-      if (!p.room && quest && cfg.move && !this.boss && distance(p, quests[p.quest].goal) > 8) {
+      if (
+        !p.room &&
+        quest &&
+        cfg.move &&
+        !this.boss &&
+        distance(p, quests[training ? 3 : p.quest].goal) > 8
+      ) {
         if (!empty) this.status = 'Moving to quest zone'
-        walk(quests[p.quest].goal)
+        walk(quests[training ? 3 : p.quest].goal)
       }
       return
     }

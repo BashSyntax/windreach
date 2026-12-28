@@ -176,7 +176,7 @@ export const quests = [
   },
   {
     name: 'War Preparations',
-    task: 'Defeat Ironhide elites or buy 6 potions',
+    task: 'Defeat Ironhide elites or stock 6 potions',
     count: 6,
     xp: 650,
     goal: ironwood,
@@ -227,15 +227,20 @@ export function questFor(p: Profile, index = p.quest) {
       if (mode === 'ride')
         return step(
           'Saddle Up · Ground Mount Mastery',
-          (p.trail === undefined
-            ? 'F · Summon Meadow Pony [0/1]'
-            : 'Pony [1/1] · Shift gallop / Space jump') +
+          (p.trail === undefined ? 'F · Summon mount [0/1]' : 'Mounted [1/1] · Shift gallop / Space jump') +
             ' · Trail [' +
             (p.trail ?? 0) +
             '/3]',
           trail[p.trail ?? 0],
           '40 gold · Novice Seal',
           60,
+        )
+      if (mode === 'titanLevel')
+        return step(
+          'Prepare for Titan’s Sanctum',
+          'Reach Lv 7 in Ironwood · ' + p.level + '/7',
+          ironwood,
+          'Titan’s Sanctum',
         )
       if (mode === 'level')
         return step('Prepare for flight', 'Reach Lv 5 in Ironwood', ironwood, 'Aerial training')
@@ -244,7 +249,11 @@ export function questFor(p: Profile, index = p.quest) {
           'Wings Over Windreach · Aerial Flight Trial',
           mode === 'pilot'
             ? 'Meet the Stable Master'
-            : 'F · Space ↑ C ↓ Shift boost · Rings [' + (p.sky ?? 0) + '/3]',
+            : 'F · Space ↑ C ↓ · Ring ' +
+                Math.min((p.sky ?? 0) + 1, skyRings.length) +
+                '/' +
+                skyRings.length +
+                ' · Y 64',
           mode === 'pilot' ? town[2] : (skyRings[p.sky ?? 0] ?? arch),
           q.reward,
           q.xp,
@@ -257,7 +266,7 @@ export function questFor(p: Profile, index = p.quest) {
         count: 1,
         task: !p.progress
           ? '1 · Talk to Elder Kael in Sanctuary Haven'
-          : !p.growth.ranks[0]
+          : !p.growth.ranks.slice(0, 5).some(Boolean)
             ? '2 · ☰ → Skills [K] → Active · Unlock Skill 1 [0/1]'
             : '3 · Active ✓ → Skills [K] → Passive · Unlock one [0/1]',
       }
@@ -295,6 +304,7 @@ export const canFight = (p: Hero) =>
 export const maxHP = (lv: number) => 120 + 20 * (lv - 1)
 export const needed = (lv: number) => 100 * lv
 export type Profile = ReturnType<typeof initialStable> & {
+  patrols?: number
   straps?: number
   trail?: number
   sky?: number
@@ -347,6 +357,7 @@ export const starter = (name = 'Kael'): Profile => ({
 export type Body = Point & { y: number; yaw: number; hp: number; id: string }
 export type Hero = Body &
   Profile & {
+    validatingQuest?: boolean
     remoteMaxHP?: number
     room: string
     stage: number
@@ -467,14 +478,22 @@ export type ServerMessage =
   | { type: 'roster'; data: Roster }
   | { type: 'state'; tick: number; ack: number; data: Snapshot }
   | { type: 'hello'; id: string; token: string }
-  | { type: 'chat'; name: string; text: string; lane?: 'Party' | 'Whisper'; peer?: string }
+  | {
+      type: 'chat'
+      name: string
+      text: string
+      lane?: 'Party' | 'Whisper'
+      peer?: string
+      key?: string
+      delivery?: string
+    }
 export type Command =
   | TradeCommand
   | SocialCommand
   | { type: 'join'; token: string }
   | { type: 'move'; seq: number; motion: Motion }
   | { type: 'act'; action: Action; lock?: string }
-  | { type: 'chat'; text: string }
+  | { type: 'chat'; text: string; key?: string }
 export const spawn = (id: string, p: Profile): Hero => ({
   ...p,
   id,
@@ -550,7 +569,7 @@ export const profile = (p: Hero): Profile =>
   ({
     ...Object.fromEntries(savedKeys.map((k) => [k, p[k]])),
     ...Object.fromEntries(
-      ['straps', 'trail', 'sky']
+      ['straps', 'trail', 'sky', 'patrols']
         .filter((k) => p[k as keyof Profile] !== undefined)
         .map((k) => [k, p[k as keyof Profile]]),
     ),
@@ -756,11 +775,12 @@ export class Realm {
     const resetSeq = p.resetSeq + 1
     Object.assign(p, spawn(p.id, profile(p)), spot, { y: floorAt(spot.x, spot.z), grace: 2.5, resetSeq })
   }
-  join(id: string, data: Profile) {
+  join(id: string, data: Profile, reconcile = true) {
     const p = spawn(id, migrate(data))
     if ([...this.heroes.values()].some((h) => distance(h, p) < 2.5)) Object.assign(p, this.freeSpot(p))
     this.heroes.set(id, p)
     this.inputs.set(id, still())
+    if (reconcile) this.reconcile(p)
     return p
   }
   leave(id: string) {
@@ -786,12 +806,31 @@ export class Realm {
       if (p.level === 3) this.message(p, 'First Bridle unlocked · Visit the Stable Master with V')
     }
   }
+  reconcile(p: Hero) {
+    if (p.growth.legacy) return
+    if ([1, 3, 5, 6, 7].includes(p.quest) && p.progress >= quests[p.quest].count && !lesson(p))
+      this.advance(p, p.quest)
+    const ranks = p.growth.ranks
+    if (!p.quest && p.progress && ranks.slice(0, 5).some(Boolean) && ranks.slice(5).some(Boolean))
+      this.advance(p, 0)
+    if (p.quest === 2 && p.growth.smithGift) p.progress = 1
+    if (p.quest === 2 && p.growth.gear.some((i) => i.plus >= 1)) {
+      p.progress = 1
+      this.advance(p, 2)
+    }
+    if (p.quest === 4 && lesson(p) === 'fly' && p.sky === skyRings.length) this.advance(p, 4)
+    if (p.quest === 5 && p.potions >= 6) {
+      p.progress = 5
+      this.advance(p, 5)
+    }
+  }
   advance(p: Hero, index: number) {
     if (p.quest !== index) return
-    if (lesson(p) && !(index === 4 && lesson(p) === 'fly' && p.sky === 3)) return
+    if (lesson(p) && !(index === 4 && lesson(p) === 'fly' && p.sky === skyRings.length)) return
     const q = questFor(p)
     if (++p.progress < q.count) return
     p.progress = 0
+    if (index === 7) p.patrols = (p.patrols ?? 0) + 1
     p.quest = Math.min(p.quest + 1, quests.length - 1)
     if (index || p.growth.legacy) p.potions += [10, 5, 5, 0, 0, 0, 0, 0][index]
     p.greater += [0, 0, 0, 6, 5, 8, 0, 0][index]
@@ -824,6 +863,8 @@ export class Realm {
     if (!index && !p.growth.legacy) this.message(p, '✦ Awakening complete · Active and Passive unlocked!')
     this.message(p, q.reward)
     this.message(p, q.name + ' complete')
+    if (index === 1 || index === 4) this.reconcile(p)
+    if (index === 4 && !p.growth.legacy) this.message(p, 'Aerial Trial Complete! Return to Stable Master')
   }
   collect(p: Hero) {
     if (p.growth.pending.length && p.growth.gear.length === p.bagCapacity)
@@ -845,6 +886,7 @@ export class Realm {
     p.lootArmor = false
     p.gold += p.lootGold
     p.potions += p.lootPotions
+    if (p.quest === 5) this.reconcile(p)
     p.crystals += p.lootGear
     p.lootGold = p.lootPotions = p.lootGear = 0
   }
@@ -1034,6 +1076,22 @@ export class Realm {
         )
           this.advance(ally, ally.quest)
       }
+      // Nearby party members share the objective. Damage-based loot stays
+      // with contributors, even when the server validates a solo journal.
+      if (m.boss) {
+        const party = this.encounters.party(p.name)
+        for (const ally of this.heroes.values())
+          if (
+            !team.has(ally.id) &&
+            party.includes(ally.name) &&
+            ally.quest === 6 &&
+            !ally.downed &&
+            !ally.room &&
+            canFight(ally) &&
+            distance(ally, m) <= 48
+          )
+            this.advance(ally, 6)
+      }
       this.assists.delete(m.id)
     }
   }
@@ -1053,12 +1111,7 @@ export class Realm {
       if (before.hp !== after.hp) p.hp = Math.min(after.hp, (p.hp * after.hp) / before.hp)
       if (before.mana !== after.mana) p.mp = Math.min(after.mana, (p.mp * after.mana) / before.mana)
       if (result) this.message(p, result)
-      if (!p.growth.legacy && p.progress === 1) {
-        const ranks = p.growth.ranks
-        if (!p.quest && ranks[0] && ranks.slice(5).some(Boolean)) this.advance(p, 0)
-        if (p.quest === 2 && result.startsWith('ENHANCEMENT') && Number(lock.split(',')[1]) === 1)
-          this.advance(p, 2)
-      }
+      this.reconcile(p)
       return
     }
     if (k === 'mountSkill') {
@@ -1107,7 +1160,8 @@ export class Realm {
             p.gold += 35
             p.potions += 10
           }
-          if (p.growth.ranks[0] && p.growth.ranks.slice(5).some(Boolean)) this.advance(p, 0)
+          this.reconcile(p)
+          if (p.quest) return
           return this.message(p, 'Open Skills [K] · Learn skill 1 and first passive')
         }
         if (p.growth.legacy && p.quest === 0 && p.progress === npc) this.advance(p, 0)
@@ -1127,6 +1181,7 @@ export class Realm {
       } else {
         p.potions++
         this.advance(p, 5)
+        this.reconcile(p)
       }
       return this.message(p, k === 'gear' ? 'Leather armor equipped' : '+1 Health potion')
     }
@@ -1171,6 +1226,7 @@ export class Realm {
         this.message(p, 'Weapon upgraded to rank ' + p.blade)
       } else {
         p.potions++
+        this.reconcile(p)
         this.message(p, 'Health potion brewed')
       }
       return
@@ -1352,6 +1408,7 @@ export class Realm {
       p.queued = false
       p.vy = p.flying ? 14 : Math.max(-6, p.vy * 0.4)
       if (p.flying) {
+        p.speed = 0
         p.y = Math.max(p.y + 1.9, floorAt(p.x, p.z) + 2)
       }
     } else if (k === 5) {
@@ -1587,9 +1644,9 @@ export class Realm {
       p.mp = Math.min(limits.mana, p.mp + 4 * dt)
       p.recovery = Math.max(0, p.recovery - dt)
       if (!p.recovery) p.hp = Math.min(limits.hp, p.hp + (3 + p.growth.stats[3] * 0.15) * dt)
-      if (!p.room && lesson(p) === 'ride' && p.riding === 0) {
+      if (!p.room && lesson(p) === 'ride' && p.riding >= 0) {
         p.trail ??= 0
-        if (distance(p, trail[p.trail]) < 2.8) {
+        if (distance(p, trail[p.trail]) <= 5.75) {
           p.trail++
           if (p.trail === 3) {
             p.seals[0]++
@@ -1603,10 +1660,10 @@ export class Realm {
         lesson(p) === 'fly' &&
         p.flying &&
         p.sky !== undefined &&
-        Math.abs(p.y - 40) < 5 &&
-        distance(p, skyRings[p.sky]) < 5
+        p.sky < skyRings.length &&
+        Math.hypot(p.y - skyRings[p.sky].y, distance(p, skyRings[p.sky])) <= 8.5
       ) {
-        if (++p.sky === 3) this.advance(p, 4)
+        if (++p.sky === skyRings.length) this.advance(p, 4)
       } else if (p.growth.legacy && p.flying && p.y >= 35.75 && distance(p, arch) < 18) this.advance(p, 4)
     }
     this.resolve(dt, actor)

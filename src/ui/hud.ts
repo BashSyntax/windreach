@@ -85,7 +85,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
   <button hidden id="smithKey" data-tab="forge"></button><aside hidden id="reveal"></aside>
  <button id="mini" aria-label="Open world map" data-tab="map"><canvas id="radar" width="342" height="342"></canvas>${dial}<strong>N</strong><span id="clock">${icon('sun')}<b></b></span></button>
   <button id="quest" title="Click to Auto-Navigate"><span>${icon('quest')}</span><div><h2 id="qname"></h2>
-    <p id="task"></p><small id="goal"></small><small id="routeStatus"></small></div><b id="stopRoute" hidden>×</b></button><aside id="arrival" role="status" hidden></aside>
+    <small id="checks"></small><p id="task"></p><small id="goal"></small><small id="routeStatus"></small></div><b id="stopRoute" hidden>×</b></button><aside id="arrival" role="status" hidden></aside>
   <div id="notifications" aria-live="polite"></div>
   <div id="target" hidden><span></span><div><i></i></div></div>
   <small id="loanBadge" hidden>Trial Flying Mount Active</small><div id="mountBar"></div><button id="interact" hidden data-act="gather"><kbd>G</kbd> Gather crystal</button>
@@ -143,6 +143,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     last = '',
     elapsed = 1,
     prevName = '',
+    previousQuest = -1,
     previousStatus = '',
     muted = localStorage.quiet === '1'
   let context: AudioContext | undefined
@@ -256,7 +257,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
       wave.stop(t + 0.4)
     }
   }
-  const chat = chatPanel(link, talk, notify)
+  const chat = chatPanel(link, talk, notify, () => sound(5))
   function message(name: string, text: string) {
     chat.receive({ name, text })
   }
@@ -343,7 +344,8 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     const q = questFor(h)
     set('title', titles[tab])
     const content = $('content')
-    const mission = q.task + (q.count > 1 ? ' · ' + h.progress + ' / ' + q.count : '')
+    const mission =
+      q.task + (q.count > 1 || (h.quest === 6 && !lesson(h)) ? ' · ' + h.progress + ' / ' + q.count : '')
     content.className = tab
     if (tab === 'map')
       content.innerHTML = `<canvas id="atlas" width="760" height="760"></canvas><p>◆ Quest　 <span class="red">●</span> Enemy　 <span class="cyan">●</span> Crystal　 ▲ Rider</p>`
@@ -351,7 +353,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     if (tab === 'book')
       content.innerHTML = `<h3>${q.name}</h3><p>${mission}</p>
     <p>${!h.growth.legacy && (!h.quest || h.quest === 2 || lesson(h)) ? q.task : ['Use E near the two marked townsfolk. Follow the east road to the meadow.', 'Hunt boars and moss slimes east of town. Z toggles Auto.', 'Use R or skills 1–5 against slimes and young wolves.', 'Continue east past the meadow. Hunt stalkers and direwolves.', 'Mount with F and climb with Space. Fly west above the gold arch.', 'Return to Sanctuary Haven for supplies or hunt golems in Ironwood.', 'Dismount inside the west arena. Leave the red circle before it erupts.', 'Patrol either hunting ground.'][h.quest]}</p>
-    <div class="reward">+${q.xp} XP · ${q.reward}</div><button data-route="objective">Navigate</button> ${h.quest === 5 ? '<button data-route="shop">Visit Quartermaster</button>' : ''} ${navigator.report === h.quest ? '<button data-route="default">Return to Elder Kael</button>' : ''} <button data-tab="map">View world map</button>
+    <div class="reward">+${q.xp} XP · ${q.reward}</div><button data-route="objective">Navigate</button> ${h.quest === 5 ? '<button data-route="shop">Visit Quartermaster</button>' : ''} ${navigator.report === h.quest ? '<button data-route="default">Return to ' + town[navigator.reportNpc].name + '</button>' : ''} <button data-tab="map">View world map</button>
     <h3>Journey</h3>${quests
       .map((_, i) => questFor(h, i))
       .map(
@@ -569,12 +571,13 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
         return
       }
       const selected = link.selected
-      if (b.dataset.skill || b.id === 'npc' || b.dataset.act === 'return') navigator.cancel(link.hero)
+      if ((b.dataset.skill && navigator.mode !== 'hunt') || b.id === 'npc' || b.dataset.act === 'return')
+        navigator.cancel(link.hero)
       if (b.dataset.expedition && tab) toggle()
       if (b.dataset.tab) toggle(b.dataset.tab as Tab)
       if (b.dataset.skill) {
         view.world.nav.cancel()
-        if (+b.dataset.skill === 6 && assist.auto.enabled) assist.key('KeyZ')
+        if (+b.dataset.skill === 6 && assist.auto.enabled && navigator.mode !== 'hunt') assist.key('KeyZ')
         if (assist.auto.enabled) assist.auto.yield()
         link.act(+b.dataset.skill, selected)
       }
@@ -769,8 +772,15 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     if (tab === 'settings') set('networkPill', link.telemetry)
     stream()
     const q = questFor(h)
+    if (!h.validatingQuest) {
+      if (previousQuest === 4 && h.quest > 4 && !h.growth.legacy) {
+        navigator.report = h.quest
+        navigator.reportNpc = 2
+      }
+      previousQuest = h.quest
+    }
     const reporting = !lesson(h) && navigator.report === h.quest
-    const dest = navigator.destination ?? (reporting ? town[0] : goalFor(h))
+    const dest = navigator.destination ?? (reporting ? town[navigator.reportNpc] : goalFor(h))
     const route = navigator.destination ? [...navigator.nodes, navigator.destination] : undefined
     const at = zone(h.x, h.z)
     if (last !== at) {
@@ -840,11 +850,36 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     trigger.classList.toggle('guiding', !h.quest && !!h.progress && !h.growth.legacy)
     $('loanBadge').hidden = lesson(h) !== 'fly' || h.mounts.some((i) => i >= 6)
     set('qname', q.name)
+    const training = lesson(h)
+    const steps =
+      !h.growth.legacy &&
+      (!h.quest
+        ? [
+            h.progress ? 'Kael' : '',
+            h.growth.ranks.slice(0, 5).some(Boolean) ? 'Active' : '',
+            h.growth.ranks.slice(5).some(Boolean) ? 'Passive' : '',
+          ]
+        : h.quest === 2 && h.progress
+          ? ['Smith']
+          : training === 'ride'
+            ? ['Mount']
+            : training === 'fly'
+              ? ['Pilot']
+              : training === 'straps'
+                ? ['Stable']
+                : [])
+    const checks = steps
+      ? steps
+          .filter(Boolean)
+          .map((s) => '✓ ' + s)
+          .join(' ')
+      : ''
+    set('checks', checks)
     set(
       'task',
       !h.quest && h.growth.legacy
         ? 'Speak with ' + (h.progress ? 'the Quartermaster' : 'Elder Kael')
-        : q.task + (q.count > 1 ? '　' + h.progress + '/' + q.count : ''),
+        : q.task + (q.count > 1 || (h.quest === 6 && !lesson(h)) ? '　' + h.progress + '/' + q.count : ''),
     )
     app.classList.toggle('mounted', h.flying)
     assist.update()
@@ -864,9 +899,23 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     set(
       'routeStatus',
       navigator.active
-        ? (assist.auto.enabled ? 'Auto-Hunt' : 'Navigating') + ' → ' + navigator.label + ' · ' + meters
+        ? navigator.mode === 'hunt'
+          ? 'Auto-Hunting ' +
+            navigator.label +
+            ' (' +
+            (training === 'straps'
+              ? (h.straps ?? 0) + '/3'
+              : training === 'titanLevel'
+                ? h.level + '/7'
+                : training === 'level'
+                  ? h.level + '/5'
+                  : h.progress + '/' + q.count) +
+            ')'
+          : 'Navigating → ' + navigator.label + ' · ' + meters
         : reporting
-          ? '➤ Return to Elder Kael'
+          ? (navigator.reportNpc === 2 ? '✓ Flight complete' : '✓ Hunt complete') +
+            ' · Visit ' +
+            town[navigator.reportNpc].name
           : '➤ Click to Auto-Navigate',
     )
     if (dest) {

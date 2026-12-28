@@ -67,7 +67,7 @@ function skills(h: Hero, tab: number) {
   return (
     nav(['Active Skills', 'Passive Skills'], tab, 'tree') +
     (!h.quest && !h.growth.legacy
-      ? `<div class="lesson ${!h.progress ? '' : h.growth.ranks[0] ? 'stepTwo' : 'stepOne'}">${!h.progress ? 'Talk to Elder Kael for starter gold.' : !h.growth.ranks[0] ? 'Tutorial 1/2 · Active Skills → Unlock Skill 1 below.' : 'Tutorial 2/2 · Great! Tap Passive Skills → Unlock ' + R.passives[h.role][0] + '.'}</div>`
+      ? `<div class="lesson ${!h.progress ? '' : h.growth.ranks.slice(0, 5).some(Boolean) ? 'stepTwo' : 'stepOne'}">${!h.progress ? 'Talk to Elder Kael for starter gold.' : !h.growth.ranks.slice(0, 5).some(Boolean) ? 'Tutorial 1/2 · Active Skills → Unlock Skill 1 below.' : 'Tutorial 2/2 · Great! Tap Passive Skills → Unlock ' + R.passives[h.role][0] + '.'}</div>`
       : '') +
     h.growth.ranks
       .map((_, i) => {
@@ -213,7 +213,8 @@ export function progressionUI(
     screen = ['status', 'skills', 'bag', 'forge'].includes(tab) ? tab : ''
     decision = ''
     draft.fill(0)
-    tree = !link.hero.quest && link.hero.progress && link.hero.growth.ranks[0] ? 1 : 0
+    tree =
+      !link.hero.quest && link.hero.progress && link.hero.growth.ranks.slice(0, 5).some(Boolean) ? 1 : 0
     slot = -1
     f = filters()
     clear = ''

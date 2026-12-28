@@ -21,6 +21,7 @@ export async function database() {
       '002_rls_and_atomic_rpcs',
       '003_realtime_whispers',
       '004_online_presence_and_trade',
+      '005_whisper_receipts',
     ]) {
       await db.exec(readFileSync('supabase/migrations/' + file + '.sql', 'utf8'))
     }

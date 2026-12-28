@@ -3,6 +3,7 @@
 import { build, preview } from 'vite'
 import { chromium } from 'playwright'
 import { database, alice, bob } from './postgres.ts'
+import { mail } from '../server/whispers.ts'
 import { advance } from '../server/online.ts'
 import { mkdtempSync, rmSync, mkdirSync, readFileSync, readdirSync } from 'node:fs'
 import { gzipSync } from 'node:zlib'
@@ -65,7 +66,7 @@ try {
   for (const width of [1280, 844]) {
     const mobile = width === 844,
       uid = mobile ? bob : alice,
-      name = mobile ? 'Lunaris' : 'Kaelen'
+      name = mobile ? 'guest7' : 'Kaelen'
     await db.query('update auth.users set is_anonymous=true where id=$1', [uid])
     const page = await browser.newPage({
       viewport: { width, height: mobile ? 390 : 720 },
@@ -102,7 +103,9 @@ try {
       expires_in: 3600,
       token_type: 'bearer',
     })
+    let liveSocket
     await page.routeWebSocket('**/realtime/v1/websocket**', (ws) => {
+      liveSocket = ws
       const topics = new Map()
       sockets.set(ws, topics)
       let key
@@ -172,7 +175,7 @@ try {
         }
         if (path.startsWith('/functions')) {
           const result = await db.transaction((tx) =>
-            advance(async (s, p) => (await tx.query(s, p)).rows, uid, body),
+            (body.mail ? mail : advance)(async (s, p) => (await tx.query(s, p)).rows, uid, body),
           )
           for (const e of (await db.query('delete from events returning *')).rows)
             push(e.topic, 'broadcast', { event: e.event, payload: e.payload, type: 'broadcast' })
@@ -342,7 +345,8 @@ try {
           Math.round((1000 * window.framesSeen.length) / window.framesSeen.reduce((a, b) => a + b, 0)),
         )
         console.log('10s active movement/combat', { width, calls, broadcasts: packets - sent, activeFPS })
-        assert.ok(calls <= 2 && packets - sent >= 36)
+        assert.equal(calls, 0)
+        assert.ok(packets - sent >= 36)
         await page.waitForTimeout(900)
         await page.evaluate(() => (window.framesSeen.length = 0))
         const counters = []
@@ -365,9 +369,26 @@ try {
         assert.ok(sustained >= 1 && sustained <= 2)
       }
       if (mobile) {
+        await page.keyboard.press('Enter')
+        await page.fill('#entry', '/unstuck')
+        await page.keyboard.press('Enter')
+        await page.waitForTimeout(750)
+        await click('#quest')
+        // The fixture already owns +6 gear, so Forge receives retroactive credit.
+        await page.waitForFunction(
+          () => /First Bridle|Saddle Up/.test(document.querySelector('#qname')?.textContent),
+          null,
+          { timeout: 105000 },
+        )
+        await page.waitForFunction(() => document.querySelector('#stopRoute').hidden)
+        await db.query(
+          'delete from character_mounts where character_id=(select id from characters where nickname=$1)',
+          [name],
+        )
+        console.log('Single click Meadow Hunt complete')
         // Resume at the return-to-stables checkpoint, just before getting the first pony.
         await db.query(
-          `update characters set save_version=save_version+1,level=5,progress=progress||'{"bridle":1,"straps":3}' where nickname=$1`,
+          `update characters set save_version=save_version+1,level=5,currencies=currencies||'{"potions":4}',progress=progress||'{"bridle":1,"straps":3}' where nickname=$1`,
           [name],
         )
         await db.query(
@@ -380,6 +401,9 @@ try {
         const quest = async (text) =>
           page.waitForFunction((t) => document.querySelector('#qname')?.textContent.includes(t), text)
         await quest('First Bridle')
+        await page.waitForFunction(() =>
+          document.querySelector('#task')?.textContent.includes('Return to the Stable Master'),
+        )
         await click('#quest')
         await quest('Saddle Up')
         await click('#close')
@@ -391,7 +415,7 @@ try {
         await page.waitForSelector('#loanBadge:not([hidden])')
         await click('#close')
         await click('#quest')
-        await page.waitForTimeout(1150)
+        await page.waitForTimeout(3600)
         await snap('fly')
         await quest('War Preparations')
         assert.ok(await page.isHidden('#loanBadge'))
@@ -513,7 +537,31 @@ try {
       await click('#talk')
       await page.locator('#messages').getByText('Ready to barter', { exact: false }).waitFor()
       await snap('whispers')
+      await desktop
+        .locator('#messages')
+        .getByText('[To guest7]: Ready to barter', { exact: false })
+        .waitFor()
+      await desktop.bringToFront()
+      await desktop.keyboard.press('Enter')
+      const priorSocket = liveSocket
+      await priorSocket.close({ code: 1012, reason: 'Fixture reconnect' })
+      await desktop.fill('#entry', '/w GUEST7 Case check')
+      await desktop.keyboard.press('Enter')
+      await page.locator('#messages').getByText('Case check', { exact: false }).waitFor()
+      assert.notEqual(priorSocket, liveSocket)
+      assert.equal(await page.locator('#messages p').filter({ hasText: 'Case check' }).count(), 1)
+      await desktop.locator('#messages').getByText('[To guest7]: Case check', { exact: false }).waitFor()
+      await desktop.keyboard.press('Enter')
+      await desktop.fill('#entry', '/w KaelenAlt offline check')
+      await desktop.keyboard.press('Enter')
+      await desktop.locator('#messages').getByText('currently offline', { exact: false }).waitFor()
+      assert.doesNotMatch(
+        await desktop.innerText('#messages'),
+        /Could not send|Rider unavailable|\[To KaelenAlt\]/,
+      )
+      await page.bringToFront()
       await click('#chat [data-lane=All]')
+      await page.locator('#messages').getByText('Case check', { exact: false }).waitFor()
       await page.keyboard.press('Escape')
       await page.keyboard.press('b')
       await click('[data-piece="21"]')
@@ -535,7 +583,7 @@ try {
       await desktop.locator('#incoming [data-op=accept]').click()
       await page.bringToFront()
       await page.locator('#party').getByText('Kaelen', { exact: false }).waitFor()
-      await desktop.locator('#party').getByText('Lunaris', { exact: false }).waitFor()
+      await desktop.locator('#party').getByText('guest7', { exact: false }).waitFor()
       await click('#network [data-op=close]')
       await click('#talk')
       await click('#chat [data-lane=Party]')
@@ -554,7 +602,7 @@ try {
       const wallets = async () =>
         (
           await db.query(
-            "select gold::int from characters where nickname in ('Lunaris','Kaelen') order by nickname",
+            "select gold::int from characters where nickname in ('guest7','Kaelen') order by lower(nickname) desc",
           )
         ).rows.map((r) => r.gold)
       const [kaelen, lunaris] = await wallets()
@@ -641,7 +689,7 @@ try {
         await tab.bringToFront()
         await tab.waitForFunction(
           () =>
-            ['Lunaris', 'Kaelen'].every((n) => document.querySelector('#scores')?.innerText.includes(n)) ||
+            ['guest7', 'Kaelen'].every((n) => document.querySelector('#scores')?.innerText.includes(n)) ||
             document.querySelector('#encounterBar')?.innerText.includes('Ignis'),
         )
       }

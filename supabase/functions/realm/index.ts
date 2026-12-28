@@ -1,7 +1,8 @@
 import { headers, preflight } from './cors.ts'
 import postgres from 'postgres'
 import { createClient } from '@supabase/supabase-js'
-import { advance, validate } from '../../../server/online.ts'
+import { mail } from '../../../server/whispers.ts'
+import { advance, validate, type Query } from '../../../server/online.ts'
 
 const auth = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!, {
   auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
@@ -26,22 +27,18 @@ Deno.serve(async (request) => {
     const raw = await request.text()
     if (raw.length > 280000) return error('Request too large', 413)
     const input = JSON.parse(raw)
-    if (!Array.isArray(input?.runs)) return error('Client update required', 400)
-    validate(input)
-    const reply = await sql.begin(async (tx) =>
-      advance(
-        async (query, params = []) => {
-          const args = params.map((v) =>
-            v !== null && typeof v === 'object'
-              ? tx.json(v as postgres.JSONValue)
-              : (v as string | number | boolean | null),
-          )
-          return [...(await tx.unsafe(query, args))]
-        },
-        data.claims.sub,
-        input,
-      ),
-    )
+    if (!input?.mail) validate(input)
+    const reply = await sql.begin(async (tx) => {
+      const query: Query = async (query, params = []) => {
+        const args = params.map((v) =>
+          v !== null && typeof v === 'object'
+            ? tx.json(v as postgres.JSONValue)
+            : (v as string | number | boolean | null),
+        )
+        return [...(await tx.unsafe(query, args))]
+      }
+      return input.mail ? mail(query, data.claims.sub, input) : advance(query, data.claims.sub, input)
+    })
     return Response.json(reply, { headers })
   } catch (e) {
     const msg = e instanceof Error ? e.message : ''

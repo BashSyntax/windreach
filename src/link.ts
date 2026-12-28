@@ -164,8 +164,8 @@ export class Link {
     if (this.solo) this.solo.act(this.id, action, lock)
     else if (this.id) this.send({ type: 'act', action, lock })
   }
-  say(text: string) {
-    if (/^\/w (Mira|Bram) /.test(text)) {
+  say(text: string, key?: string) {
+    if (!this.cloud && /^\/w (Mira|Bram) /.test(text)) {
       const [, name, ...words] = text.split(' ')
       if (words.length)
         this.chat.push(
@@ -175,7 +175,7 @@ export class Link {
       return
     }
     if (this.solo) this.chat.push({ name: this.hero.name, text })
-    else this.send({ type: 'chat', text })
+    else this.send({ type: 'chat', text, key })
   }
   dispose() {
     this.stopped = true

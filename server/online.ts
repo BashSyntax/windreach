@@ -179,7 +179,14 @@ export async function advance(q: Query, uid: string, input: Input, clock?: numbe
     realm = new Realm()
   if (shared.social) hub.restore(shared.social)
   const names = new Set(hub.parties.get(String(access.nickname)) ?? [])
-  for (const c of input.commands) if ('to' in c && validName(c.to)) names.add(c.to)
+  for (const c of input.commands) {
+    if ('to' in c && validName(c.to)) names.add(c.to)
+    // Older clients can still put private chat into a coordinated journal.
+    if (c.type === 'chat' && typeof c.text === 'string') {
+      const to = /^\/w\s+(\w+)\s+/i.exec(c.text.trim())?.[1]
+      if (validName(to)) names.add(to)
+    }
+  }
   for (const req of hub.pending.values())
     if ([req.to, req.from].includes(String(access.nickname))) {
       names.add(req.to)
@@ -195,7 +202,7 @@ export async function advance(q: Query, uid: string, input: Input, clock?: numbe
   }
   if (names.size)
     for (const row of await q(
-      "select id from public.characters where nickname=any(string_to_array($1,','))",
+      "select id from public.characters where nickname_lower=any(string_to_array(lower($1),','))",
       [[...names].join(',')],
     ))
       members.add(String(row.id))
@@ -292,7 +299,7 @@ export async function advance(q: Query, uid: string, input: Input, clock?: numbe
     await q('update public.characters set save_version=save_version+1 where id=$1', [id])
     const save = await load(id)
     if (!me) {
-      me = realm.join(id, save.profile)
+      me = realm.join(id, save.profile, false)
       const { x, z } = save.position
       if (Math.max(Math.abs(x), Math.abs(z)) <= 300 && distance(save.position, arrival) > 0.1)
         Object.assign(me, { x, z, y: floorAt(x, z) })
@@ -313,6 +320,7 @@ export async function advance(q: Query, uid: string, input: Input, clock?: numbe
   if (!me || seq < client.seq || seq > client.seq + 1) throw Error('Stale save version')
   const duplicate = seq === client.seq
   const before = new Map(list().map((h) => [h.id, json(profile(h))]))
+  realm.reconcile(me)
   const friends = await q(
     `select a.nickname a,b.nickname b,s.status from public.social_relations s join public.characters a on a.id=s.requester_char_id join public.characters b on b.id=s.target_char_id where s.status in ('friends','blocked') and (a.id=$1 or b.id=$1)`,
     [id],
@@ -435,29 +443,45 @@ export async function advance(q: Query, uid: string, input: Input, clock?: numbe
           apply(me, result)
           client.version = result.version
           realm.message(me, result.message!)
-          if (
-            k === 'enhance' &&
-            result.message?.startsWith('ENHANCEMENT') &&
-            me.quest === 2 &&
-            me.progress === 1 &&
-            lock.split(',')[1] === '1'
-          )
-            realm.advance(me, 2)
+          realm.reconcile(me)
           await save(me, true)
         } else realm.act(id, k, lock)
       } else if (cmd.type === 'chat' && typeof cmd.text === 'string' && now - client.chat >= 650) {
         client.chat = now
         const text = cmd.text.trim().slice(0, 160),
-          whisper = /^\/w\s+(\w+)\s+(.+)/.exec(text)
-        if (!text || (text.startsWith('/w') && !whisper)) continue
+          party = /^\/p /i.test(text),
+          whisper = /^\/w\s+(\w+)\s+(.+)/i.exec(text)
+        if (!text || (/^\/w\b/i.test(text) && !whisper)) continue
+        if (whisper) {
+          const target = list().find(
+            (h) => h.id !== id && h.name.toLowerCase() === whisper[1].toLowerCase(),
+          )
+          if (!target || blocked.has(target.name)) {
+            deliver(me, {
+              type: 'chat',
+              name: 'Realm',
+              lane: 'Whisper',
+              text: target ? 'Whisper blocked' : whisper[1] + ' is currently offline',
+            })
+            continue
+          }
+          deliver(target, {
+            type: 'chat',
+            name: me.name,
+            lane: 'Whisper',
+            peer: me.name,
+            text: '[Whisper] ' + whisper[2],
+          })
+          // No recipient receipt is available on this compatibility path.
+          continue
+        }
         for (const h of list()) {
-          if (blocked.has(h.name) || (whisper && h.id !== id && h.name !== whisper[1])) continue
+          if (blocked.has(h.name) || (party && !hub.parties.get(me.name)?.includes(h.name))) continue
           deliver(h, {
             type: 'chat',
             name: me.name,
-            lane: whisper ? 'Whisper' : undefined,
-            peer: whisper ? (h.id === id ? whisper[1] : me.name) : undefined,
-            text: whisper ? (h.id === id ? '' : '[Whisper] ') + whisper[2] : text,
+            lane: party ? 'Party' : undefined,
+            text: party ? text.slice(3) : text,
           })
         }
       } else if (
@@ -563,7 +587,7 @@ export async function advance(q: Query, uid: string, input: Input, clock?: numbe
     )
     peer.events.push(...events)
     if (peer.events.length > 64) peer.events.splice(0, peer.events.length - 64)
-    if (events.some((e) => e.message) && h.room && !input.sync) notices.add(h.id)
+    if (events.some((e) => e.message) && ((h.room && !input.sync) || h.id !== id)) notices.add(h.id)
     if ((versions.get(h.id)?.active_room ?? '') !== h.room) {
       await q('update public.characters set active_room=$2 where id=$1', [h.id, h.room || null])
       notices.add(h.id)

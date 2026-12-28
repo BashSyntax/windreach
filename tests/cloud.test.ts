@@ -91,7 +91,7 @@ test('migrations replay safely, RLS covers every gameplay table, cards reveal on
       "select relname,relrowsecurity from pg_class where relnamespace in ('public'::regnamespace,'wind_private'::regnamespace) and relkind='r' and relname<>'events'",
     )
   ).rows
-  assert.equal(tables.length, 11)
+  assert.equal(tables.length, 12)
   assert.ok(tables.every((t) => t.relrowsecurity))
   await role(alice)
   const a = await create('Alyssa')

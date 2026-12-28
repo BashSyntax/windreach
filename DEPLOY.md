@@ -1,6 +1,6 @@
 # Windreach • Panduan rilis Supabase + Vercel
 
-Gunakan proyek **staging** terpisah untuk pengujian pertama. Vercel menyajikan situs statis dari `dist/`. Supabase menangani Auth, PostgreSQL, Realtime dan satu Edge Function bernama `realm`. Tidak perlu VPS WebSocket. **Jalankan empat migrasi dan deploy fungsi sebelum membuka situs untuk pemain.**
+Gunakan proyek **staging** terpisah untuk pengujian pertama. Vercel menyajikan situs statis dari `dist/`. Supabase menangani Auth, PostgreSQL, Realtime dan satu Edge Function bernama `realm`. Tidak perlu VPS WebSocket. **Jalankan lima migrasi dan deploy fungsi sebelum membuka situs untuk pemain.**
 
 ## 1. Persiapan
 
@@ -20,12 +20,13 @@ Gunakan proyek **staging** terpisah untuk pengujian pertama. Vercel menyajikan s
 
 ## 2. Database dan izin
 
-Buka SQL Editor → New query di proyek staging. Tempel isi lengkap masing-masing file dan klik **Run** dalam urutan berikut. Keempat file boleh dijalankan ulang pada skema Windreach yang sama. Buat backup sebelum mengubah database berisi data pemain.
+Buka SQL Editor → New query di proyek staging. Tempel isi lengkap masing-masing file dan klik **Run** dalam urutan berikut. Kelima file boleh dijalankan ulang pada skema Windreach yang sama. Buat backup sebelum mengubah database berisi data pemain.
 
 1. [001_windreach_core_schema.sql](supabase/migrations/001_windreach_core_schema.sql) membuat tabel, indeks unik nickname, view profil publik dan penyimpanan internal.
 2. [002_rls_and_atomic_rpcs.sql](supabase/migrations/002_rls_and_atomic_rpcs.sql) memasang kebijakan akses, fungsi transaksi dan izin channel.
-3. [003_realtime_whispers.sql](supabase/migrations/003_realtime_whispers.sql) mengizinkan kiriman privat ke channel whisper. Hanya pemilik karakter penerima yang dapat membaca channel tersebut.
+3. [003_realtime_whispers.sql](supabase/migrations/003_realtime_whispers.sql) memasang kebijakan awal untuk channel whisper. Migrasi 005 mencabut akses tulis klien. Hanya pemilik karakter penerima yang dapat membaca channel tersebut.
 4. [004_online_presence_and_trade.sql](supabase/migrations/004_online_presence_and_trade.sql) memberi pengguna terautentikasi, termasuk tamu, akses Presence dan Broadcast di `windreach:realm:main`. Hanya backend yang boleh memanggil `rpc_execute_trade`. Fungsi mengunci kedua karakter menurut UUID, memeriksa ulang penawaran, lalu memindahkan emas dan barang serta menulis satu catatan `player_trade` per karakter dalam transaksi yang sama.
+5. [005_whisper_receipts.sql](supabase/migrations/005_whisper_receipts.sql) membatasi pengiriman ke fungsi `realm`. Jalankan 005 paling akhir, termasuk setelah menjalankan ulang 003. Klien berlangganan hanya ke `windreach:tell:<id karakter sendiri>`. Isi pesan dihapus saat penerima mengirim tanda terima. Pesan tanpa tanda terima dapat dipulihkan selama 15 detik. Pengiriman berikutnya membersihkan baris berumur lebih dari dua menit.
 
 Biarkan hanya skema API yang diperlukan terekspos. Jangan masukkan `wind_private` ke Exposed schemas. Cek hasil dengan query ini. Query pertama harus kosong. Query kedua harus menghasilkan lima nilai `false`.
 
@@ -113,17 +114,19 @@ Pada roster tujuan klik **Import Local Character**, isi nickname dan kode transf
 
 Checkpoint rutin dikirim setiap 25 detik (sekitar 2,4 POST/menit per pemain), ditambah login, aksi ekonomi, progres penting, perubahan grup dan penyimpanan saat keluar. Posisi, animasi dan chat menggunakan Realtime. Ping mengukur respons Presence setiap 15 detik. Server memvalidasi rangkaian input dengan batas waktu dan menyimpan perubahan monster per karakter. Vault dan Ignis punya checkpoint per instance. Undangan dan ready check menggunakan koordinasi sosial.
 
-### Upgrade server yang sudah memakai 001 sampai 003
+### Upgrade server yang sudah memakai 001 sampai 004
 
-Cadangkan database dan pastikan sesi lama sudah menyimpan progres. Jika baru memakai 001 dan 002, jalankan 003 terlebih dahulu. Dari root repo, periksa `supabase/.temp/project-ref`, akun GitHub BashSyntax dan `git status`. Perintah berikut memakai proyek Supabase yang sudah ditautkan dan cabang main yang terhubung ke Vercel. Jalankan satu per satu dan lanjutkan hanya jika berhasil.
+Cadangkan database dan pastikan sesi lama sudah menyimpan progres. Jika baru memakai 001 dan 002, jalankan 003 terlebih dahulu. Jika 004 belum terpasang, jalankan 004 sebelum 005. Dari root repo, periksa `supabase/.temp/project-ref`, akun GitHub BashSyntax dan `git status`. Perintah berikut memakai proyek Supabase yang sudah ditautkan dan cabang main yang terhubung ke Vercel. Jalankan satu per satu dan lanjutkan hanya jika berhasil.
 
 ```sh
-npx supabase db query --remote --file supabase/migrations/004_online_presence_and_trade.sql
+npx supabase db query --remote --file supabase/migrations/005_whisper_receipts.sql
 npx supabase functions deploy realm
-git add DEPLOY.md server src tests supabase/migrations/004_online_presence_and_trade.sql && git commit -m "Fix online avatars, chat, training and direct trades" && git push origin main
+git add DEPLOY.md README.md CAMPAIGN-AUDIT.md server src tests supabase/functions/realm/index.ts supabase/migrations/005_whisper_receipts.sql
+git commit -m "Confirm private whispers and stabilize campaign navigation and checkpoints"
+git push origin main
 ```
 
-Sebagai alternatif perintah pertama, jalankan seluruh isi 004 di SQL Editor. Verifikasi hak akses pada bagian 2. Penawaran dikirim lewat aksi pemain dan pemberitahuan Realtime pribadi. Tidak ada polling berkala untuk transaksi.
+Sebagai alternatif perintah pertama, jalankan seluruh isi 005 di SQL Editor. Verifikasi hak akses pada bagian 2. Penawaran dikirim lewat aksi pemain dan pemberitahuan Realtime pribadi. Tidak ada polling berkala untuk transaksi.
 
 Tunggu deployment Vercel selesai atau gunakan `npx vercel --prod` untuk deployment manual. Wajib muat ulang tab lama karena format input Edge berubah. Ulangi pemeriksaan bagian 6. Di Chrome Network filter `/functions/v1/realm`, pastikan tidak ada polling saat bergerak dan ada satu checkpoint setelah sekitar 25 detik. Periksa header OPTIONS `Access-Control-Max-Age: 86400`. Pantau CPU Edge, waktu tunggu lock, laju Realtime dan latensi p95 dengan beberapa kelompok di staging sebelum rilis publik.
 

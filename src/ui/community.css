@@ -577,3 +577,20 @@
 #trade form .picker {
   align-content: start;
 }
+#hud #messages p[hidden] {
+  display: none !important;
+}
+#messages p button {
+  color: #ffcb97;
+  background: #462338;
+  padding: 4px 7px;
+  margin-left: 5px;
+}
+#checks {
+  color: #8aefaa;
+  font-weight: bold;
+}
+#checks:empty,
+.folded #checks {
+  display: none;
+}
