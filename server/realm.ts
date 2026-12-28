@@ -27,7 +27,7 @@ export function host(server: Server, directory = process.env.REALM_DIR || '.real
   const characters = registry(db)
   const save = db.prepare('INSERT OR REPLACE INTO profiles(token,data) VALUES(?,?)')
   let count = Number(db.prepare('SELECT COUNT(*) AS n FROM profiles').get()!.n)
-  const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 })
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 3072 })
   const trades: Deal[] = []
   const social = new Community()
   db.exec('CREATE TABLE IF NOT EXISTS friends(name TEXT PRIMARY KEY, data TEXT NOT NULL)')
@@ -183,17 +183,31 @@ export function host(server: Server, directory = process.env.REALM_DIR || '.real
         const text = m.text.trim().slice(0, 160)
         if (!text) return
         const name = realm.heroes.get(peer.id)!.name
-        if (text.startsWith('/w ')) {
+        if (/^\/p /i.test(text)) {
+          const group = social.parties.get(name)
+          if (!group) return send(ws, { type: 'chat', name: 'Realm', text: 'Join a party first' })
+          for (const [client, user] of peers)
+            if (group.includes(realm.heroes.get(user.id)!.name))
+              send(client, { type: 'chat', name, lane: 'Party', text: text.slice(3) })
+        } else if (/^\/w /i.test(text)) {
           const recipient = [...peers.entries()]
             .sort((a, b) => realm.heroes.get(b[1].id)!.name.length - realm.heroes.get(a[1].id)!.name.length)
-            .find(([, user]) => text.startsWith('/w ' + realm.heroes.get(user.id)!.name + ' '))
+            .find(([, user]) =>
+              text.toLowerCase().startsWith('/w ' + realm.heroes.get(user.id)!.name.toLowerCase() + ' '),
+            )
           if (!recipient) {
             send(ws, { type: 'chat', name: 'Realm', text: 'Rider unavailable' })
             return
           }
           const to = realm.heroes.get(recipient[1].id)!.name
-          send(recipient[0], { type: 'chat', name, text: '[Whisper] ' + text.slice(to.length + 4) })
-          send(ws, { type: 'chat', name, text: '[To ' + to + '] ' + text.slice(to.length + 4) })
+          send(recipient[0], {
+            type: 'chat',
+            name,
+            lane: 'Whisper',
+            peer: name,
+            text: '[Whisper] ' + text.slice(to.length + 4),
+          })
+          send(ws, { type: 'chat', name, lane: 'Whisper', peer: to, text: text.slice(to.length + 4) })
         } else for (const client of peers.keys()) send(client, { type: 'chat', name, text })
       }
     })
@@ -212,7 +226,21 @@ export function host(server: Server, directory = process.env.REALM_DIR || '.real
         input.x = input.z = input.lift = 0
       }
       if (tick % 4 === 0) {
-        const roster = social.roster(h.name),
+        const roster = {
+            ...social.roster(h.name),
+            peers: [...realm.heroes.values()]
+              .filter((p) => p.id !== h.id)
+              .map(({ id, name, x, z, level, role, room, hp }) => ({
+                id,
+                name,
+                x: Math.round(x),
+                z: Math.round(z),
+                level,
+                role,
+                room,
+                hp,
+              })),
+          },
           key = JSON.stringify(roster)
         if (rosters.get(ws) !== key) {
           send(ws, { type: 'roster', data: roster })

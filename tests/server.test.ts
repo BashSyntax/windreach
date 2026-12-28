@@ -247,3 +247,49 @@ test(
     }
   },
 )
+
+test(
+  'LAN directory and private chat use the same identity in both directions',
+  { timeout: 6000 },
+  async () => {
+    const { dir, connect, close } = await fixture()
+    try {
+      const db = new DatabaseSync(join(dir, 'characters.sqlite'))
+      for (const name of ['Luna', 'Boris', 'Aria'])
+        db.prepare('insert into profiles(token,data) values(?,?)').run(
+          name,
+          JSON.stringify({ story: 2, name, level: 4 }),
+        )
+      db.close()
+      const a = await connect('Luna'),
+        b = await connect('Boris'),
+        c = await connect('Aria')
+      const peers = (await c.next('roster')).data.peers!
+      assert.deepEqual(peers.map((p) => p.name).sort(), ['Boris', 'Luna'])
+      let leaked = false
+      c.socket.on('message', (data) => {
+        if (JSON.parse(String(data)).type === 'chat') leaked = true
+      })
+      for (const [sender, receiver, to, from] of [
+        [a, b, 'Boris', 'Luna'],
+        [b, a, 'Luna', 'Boris'],
+      ] as const) {
+        const result = Promise.all([sender.next('chat'), receiver.next('chat')])
+        sender.send({ type: 'chat', text: '/w ' + to.toLowerCase() + ' hello' })
+        const [echo, received] = await result
+        assert.equal(echo.peer, to)
+        assert.equal(received.peer, from)
+        assert.equal(received.lane, 'Whisper')
+      }
+      b.socket.close()
+      const left = await c.next('roster')
+      assert.deepEqual(
+        left.data.peers?.map((p) => p.name),
+        ['Luna'],
+      )
+      assert.equal(leaked, false)
+    } finally {
+      await close()
+    }
+  },
+)

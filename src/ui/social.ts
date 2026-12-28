@@ -10,7 +10,7 @@ import { icon } from './icons.ts'
 export function socialUI(
   link: Link,
   view: ReturnType<typeof createView>,
-  talk: () => void,
+  talk: (name?: string) => void,
   signal: AbortSignal,
 ) {
   const app = document.getElementById('hud')!
@@ -73,7 +73,7 @@ export function socialUI(
             ? 'Invite Pending…'
             : 'Invite',
         'Info',
-        'Chat',
+        'Whisper',
         blocked.has(name) ? 'Unblock' : 'Block',
         ...(!blocked.has(name) && !p.id.startsWith('guide') ? ['Trade'] : []),
       ]
@@ -156,8 +156,7 @@ export function socialUI(
         info.showModal()
       }
       if (action === '3') {
-        talk()
-        ;(get('entry') as HTMLInputElement).value = '/w ' + name + ' '
+        talk(name)
       }
     }
   }

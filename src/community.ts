@@ -18,7 +18,13 @@ export type Notice = { [K in EventType]: { type: K; request: Request; reply?: Re
 import { derived } from './progression.ts'
 import type { Hero } from './game.ts'
 export type Member = { maxHealth?: number; role?: string; name: string; level: number; hp: number }
-export type Roster = { pending: Request[]; party: Member[]; friends: string[]; online: string[] }
+export type Roster = {
+  peers?: Pick<Hero, 'name' | 'id' | 'x' | 'z' | 'room' | 'level' | 'role' | 'hp'>[]
+  pending: Request[]
+  party: Member[]
+  friends: string[]
+  online: string[]
+}
 export const emptyRoster = (): Roster => ({ pending: [], party: [], friends: [], online: [] })
 const bots = ['Mira', 'Bram']
 const bot = (name: string) => bots.includes(name)

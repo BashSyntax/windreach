@@ -418,7 +418,10 @@ export async function advance(q: Query, uid: string, input: Input, clock?: numbe
         if (result.both && other) deliver(other, event)
       } else if (cmd.type === 'act') {
         const k = cmd.action,
-          lock = typeof cmd.lock === 'string' ? cmd.lock.slice(0, 512) : ''
+          lock =
+            typeof cmd.lock === 'string' && cmd.lock.length <= (k === 'sellBatch' ? 2048 : 512)
+              ? cmd.lock
+              : ''
         if (typeof k === 'number' ? !Number.isInteger(k) || k < 0 || k > 7 : !extras.some((a) => a === k))
           continue
         if (k === 'enhance' || k === 'craftMount' || k === 'expandBag') {
@@ -452,7 +455,9 @@ export async function advance(q: Query, uid: string, input: Input, clock?: numbe
           deliver(h, {
             type: 'chat',
             name: me.name,
-            text: whisper ? (h.id === id ? '[To ' + whisper[1] + '] ' : '[Whisper] ') + whisper[2] : text,
+            lane: whisper ? 'Whisper' : undefined,
+            peer: whisper ? (h.id === id ? whisper[1] : me.name) : undefined,
+            text: whisper ? (h.id === id ? '' : '[Whisper] ') + whisper[2] : text,
           })
         }
       } else if (

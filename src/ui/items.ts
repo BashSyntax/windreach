@@ -60,7 +60,7 @@ function art(type: number, tier: number, job?: Hero['role']) {
             : ['#c6e7ff', '#99b8d6', '#aab9ce', '#ef5457', '#6fe1cd', '#c78355'][type]
   return `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="${paths[type]}" fill="${color}" stroke="#16182b" stroke-width="5" fill-rule="evenodd"/><path d="${paths[type]}" fill="${color}" stroke="#ffe7b3" stroke-width="1.5" fill-rule="evenodd"/><path d="${['M17 45L48 14', 'M16 18L32 24L48 18', 'M14 26L32 19L50 26', 'M24 27L16 45', 'M31 22L26 31L31 38', 'M15 43L36 45', 'M21 34L27 28M26 13H38', 'M17 22L29 10', 'M12 47L31 28'][type]}" stroke="#fff" stroke-width="3" opacity=".8"/><path fill="#182040" opacity=".35" d="${['M31 34L54 11L53 16L35 36', 'M17 35L32 46L46 35V47L32 53L17 47Z', 'M12 30L31 23L51 30L33 28Z', 'M29 30L22 51L14 49Z', 'M32 54L51 35L47 21L45 35Z', 'M11 45L40 48L45 52L15 50Z', 'M15 42L26 48L50 43L43 53H20Z', 'M34 54L45 25L50 37Z', 'M11 50L29 32L16 51Z'][type]}"/><path d="M48 6l1 6 6 1-6 1-1 6-2-6-6-1 6-1Z" fill="#fff"/></svg>`
 }
-type Entry = {
+export type Entry = {
   id: number
   type: number
   category: number
@@ -70,7 +70,7 @@ type Entry = {
   description: string
   gear?: R.Gear
 }
-function entry(h: Hero, g: R.Gear): Entry {
+export function entry(h: Hero, g: R.Gear): Entry {
   return {
     id: g.id,
     type: g.slot,
@@ -82,7 +82,7 @@ function entry(h: Hero, g: R.Gear): Entry {
     gear: g,
   }
 }
-export function inventory(h: Hero) {
+export function inventory(h: Hero, allStacks = false) {
   const g = h.growth,
     items = g.gear.map((i) => entry(h, i))
   const counts = [
@@ -121,7 +121,7 @@ export function inventory(h: Hero) {
     'Contains a Meadow Pony.',
   ]
   counts.forEach((qty, i) => {
-    if (qty)
+    if (qty || allStacks)
       items.push({
         id: -i - 1,
         type: i < 2 ? 6 : i < 6 ? 7 : 8,
@@ -158,9 +158,28 @@ export function filtered(h: Hero, f: Filters) {
     )
 }
 const icon = (h: Hero, i: Entry) => art(i.type, i.tier, i.gear?.job ?? h.role)
-function tile(h: Hero, i: Entry, id: number, slot = false) {
+export function itemSlot(
+  h: Hero,
+  i: Entry,
+  attrs: string,
+  selected = false,
+  lock = locked(h, i),
+  price?: number,
+) {
   const g = i.gear
-  return `<button class="tile" aria-label="${i.name}" title="${i.name}" style="--tone:${frame[i.tier]}" data-${slot ? 'slot' : g ? 'piece' : 'stack'}="${slot ? i.type : i.id}" aria-pressed="${id === i.id}">${icon(h, i)}${locked(h, i) ? '<b>🔒</b>' : ''}${g?.worn ? '<i>E</i>' : ''}${g?.plus || i.qty ? '<u>' + (i.qty ? '×' + i.qty : '+' + g!.plus) + '</u>' : ''}</button>`
+  return `<button type="button" class="tile" aria-label="${i.name}" style="--tone:${frame[i.tier]}" ${attrs} aria-pressed="${selected}">${icon(h, i)}${lock ? '<b>🔒</b>' : ''}${g?.worn ? '<i>E</i>' : ''}${g?.plus || i.qty ? '<u>' + (i.qty ? '×' + i.qty : '+' + g!.plus) + '</u>' : ''}${price ? '<small>' + price + 'g</small>' : ''}</button>`
+}
+function tile(h: Hero, i: Entry, id: number, slot = false) {
+  return itemSlot(
+    h,
+    i,
+    `title="${i.name}" data-${slot ? 'slot' : i.gear ? 'piece' : 'stack'}="${slot ? i.type : i.id}"`,
+    id === i.id,
+  )
+}
+export function itemTooltip(i: Entry) {
+  const g = i.gear
+  return `<strong style="color:${ink[i.tier]}">${i.name}</strong> · ${R.rarity[i.tier]} · ${typeNames[i.type]} ${g ? 'Lv ' + g.level + ' · +' + g.plus + '<section>' + diff(g) + '</section>' : '×' + i.qty + ' · ' + i.description}`
 }
 function diff(i: R.Gear, other?: R.Gear) {
   const v = R.value(i),

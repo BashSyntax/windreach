@@ -192,6 +192,8 @@
   scrollbar-width: thin;
 }
 #hud #content .pack .tile,
+#trade button.tile,
+#merchant button.tile,
 .gridBag .empty,
 .frameArt {
   position: relative;

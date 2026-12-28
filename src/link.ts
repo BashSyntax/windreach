@@ -24,7 +24,7 @@ export class Link {
   hero: Hero = spawn('guest', starter())
   motion = still()
   events: Effect[] = []
-  chat: { name: string; text: string }[] = []
+  chat: Omit<Extract<ServerMessage, { type: 'chat' }>, 'type'>[] = []
   status = 'Connecting'
   private id = ''
   readonly cloud?: SupabaseStorageProvider
@@ -169,8 +169,8 @@ export class Link {
       const [, name, ...words] = text.split(' ')
       if (words.length)
         this.chat.push(
-          { name: this.hero.name, text: '[To ' + name + '] ' + words.join(' ') },
-          { name, text: '[Whisper] Safe travels, Warrior.' },
+          { name: this.hero.name, lane: 'Whisper', peer: name, text: words.join(' ') },
+          { name, lane: 'Whisper', peer: name, text: 'Safe travels, Warrior.' },
         )
       return
     }

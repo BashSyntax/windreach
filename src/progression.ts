@@ -343,6 +343,7 @@ export const actions = [
   'allocate',
   'respec',
   'wear',
+  'sellBatch',
   'sell',
   'enhance',
   'smith',
@@ -351,6 +352,7 @@ export const actions = [
 ] as const
 export type ProgressAction = (typeof actions)[number]
 export function progress(p: Hero, action: ProgressAction, args: string) {
+  if (action === 'sellBatch') return sellBatch(p, args)
   if (action === 'autoEquip' || action === 'strip') return dress(p, action === 'autoEquip')
   if (!/^\d+(,\d+)*$/.test(args) && action !== 'smith' && action !== 'respec') return 'Invalid selection'
   const [id, n, confirm] = args.split(',').map(Number),
@@ -462,4 +464,54 @@ export function progress(p: Hero, action: ProgressAction, args: string) {
   g.gear.splice(g.gear.indexOf(item), 1)
   syncOutfit(p)
   return 'Sold · +' + sale(item) + ' gold'
+}
+
+// Only ordinary potions and forge materials have a buyback price.
+const prices = [1, 3, 2, 7, 45]
+function stock(p: Profile) {
+  return [p.potions, p.greater, p.growth.stones, p.growth.iron, p.growth.stars]
+}
+export function quote(p: Profile, id: number) {
+  const g = p.growth.gear.find((v) => v.id === id)
+  if (g) {
+    if (g.worn || g.locked || (p.quest === 2 && p.growth.smithGift === id)) return
+    return { unit: sale(g), max: 1, risk: g.tier >= 2 || g.plus > 0 }
+  }
+  const k = -id - 1,
+    unit = prices[k],
+    max = stock(p)[k]
+  if (unit && max > 0 && !p.growth.stackLocks?.includes(-id)) return { unit, max, risk: k === 4 }
+}
+export function saleOrder(p: Profile, chosen: Map<number, number>) {
+  let total = 0,
+    risk = false
+  const rows = []
+  for (const [id, quantity] of chosen) {
+    const q = quote(p, id)
+    if (!q || !Number.isSafeInteger(quantity) || quantity < 1 || quantity > q.max) return
+    total += q.unit * quantity
+    risk ||= q.risk
+    rows.push([id, quantity, q.unit].join(':'))
+  }
+  if (rows.length && Number.isSafeInteger(total)) return { total, risk, order: rows.join(',') }
+}
+function sellBatch(p: Hero, args: string) {
+  if (p.room || p.flying || distance(p, town[1]) > 5.6) return 'Visit the Quartermaster'
+  const [confirm, order] = args.split('|')
+  if (!order || args.length > 2048) return 'Invalid sale'
+  const chosen = new Map(
+    order.split(',').map((line) => {
+      const [id, n] = line.split(':')
+      return [+id, +n]
+    }),
+  )
+  const check = saleOrder(p, chosen)
+  if (!check || check.order !== order || confirm !== (check.risk ? 'rare' : 'sell'))
+    return 'Inventory changed · Review sale'
+  const counts = stock(p)
+  for (const [id, n] of chosen) if (id < 0) counts[-id - 1] -= n
+  ;[p.potions, p.greater, p.growth.stones, p.growth.iron, p.growth.stars] = counts
+  p.growth.gear = p.growth.gear.filter((g) => !chosen.has(g.id))
+  p.gold += check.total
+  return 'Sold · +' + check.total + ' gold'
 }

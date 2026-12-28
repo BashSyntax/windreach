@@ -126,7 +126,9 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
   get directory() {
     return this.remotes
   }
+  private outfits = new Map<string, string>()
   private forget(key: string) {
+    this.outfits.delete(key)
     this.remotes.delete(key)
     this.samples.delete(key)
     this.beats.delete(key)
@@ -150,12 +152,51 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
     h.role = role
     h.room = meta.zone === 'main' ? '' : meta.zone
     h.level = Number.isInteger(meta.level) ? Math.min(100, Math.max(1, meta.level)) : 1
-    const gear = h.growth.gear[0]
-    gear.plus = Number.isInteger(meta.weaponEnhancement)
-      ? Math.max(0, Math.min(10, meta.weaponEnhancement))
-      : 0
-    gear.tier = Number(String(meta.weaponTemplateId).match(/-([0-4])$/)?.[1] ?? 0)
-    gear.worn = !!meta.weaponTemplateId
+    const load = meta.visualLoadout
+    if (
+      load &&
+      load.job === role &&
+      Array.isArray(load.slots) &&
+      load.slots.length <= 6 &&
+      load.slots.every(
+        (v) =>
+          Array.isArray(v) &&
+          v.length === 4 &&
+          v.every(Number.isSafeInteger) &&
+          v[0] >= 0 &&
+          v[0] < 6 &&
+          v[1] > 0 &&
+          v[2] >= 0 &&
+          v[2] <= 4 &&
+          v[3] >= 0 &&
+          v[3] <= 10,
+      )
+    ) {
+      const signature = JSON.stringify(load)
+      if (this.outfits.get(key) !== signature) {
+        this.outfits.set(key, signature)
+        h.growth.gear = load.slots.map(([slot, id, tier, plus]) => ({
+          slot,
+          id,
+          tier,
+          plus,
+          level: h.level,
+          worn: true,
+        }))
+        h.armor = h.growth.gear.some((g) => g.slot === 1)
+        h.cloak = h.growth.gear.some((g) => g.slot === 3)
+        h.charm = h.growth.gear.some((g) => g.slot === 4)
+        h.riding = Number.isInteger(load.mount) && load.mount >= 0 && load.mount < 10 ? load.mount : -1
+        h.flying = h.riding >= 6
+      }
+    } else if (!this.outfits.has(key)) {
+      const gear = h.growth.gear[0]
+      gear.plus = Number.isInteger(meta.weaponEnhancement)
+        ? Math.max(0, Math.min(10, meta.weaponEnhancement))
+        : 0
+      gear.tier = Number(String(meta.weaponTemplateId).match(/-([0-4])$/)?.[1] ?? 0)
+      gear.worn = !!meta.weaponTemplateId
+    }
     h.equipped =
       Number.isInteger(meta.activeMountId) && meta.activeMountId >= 0 && meta.activeMountId < 10
         ? meta.activeMountId
@@ -203,6 +244,9 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
         for (const m of newPresences) this.register(m as unknown as ReturnType<typeof presence>)
       })
       .on('presence', { event: 'leave' }, () => queueMicrotask(sync))
+      .on('broadcast', { event: 'avatar_update' }, ({ payload }) => {
+        if (payload?.id === payload?.meta?.charId) this.register(payload?.meta)
+      })
       .on('broadcast', { event: 'move' }, ({ payload }) => {
         const h =
             payload?.meta && payload.meta.charId === payload.id
@@ -318,39 +362,82 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
     string,
     { x: number; z: number; hp: number; aggroTargetId: string; until: number }
   >()
-  private chat(payload: { id: string; text: string }, whisper: boolean) {
-    const h = this.remotes.get(payload?.id)
-    if (h && typeof payload.text === 'string')
-      this.receive({
-        type: 'chat',
-        name: h.name,
-        text: (whisper ? '[Whisper] ' : '') + payload.text.slice(0, 160),
+  private party: string[] = []
+  private chat(payload: { id: string; text: string; name?: string; party?: boolean }, direct: boolean) {
+    const name = this.remotes.get(payload?.id)?.name ?? payload?.name
+    if (!validName(name) || typeof payload.text !== 'string' || payload.id === this.id) return
+    const party = direct && payload.party
+    if (party && !this.party.includes(name)) return
+    this.receive({
+      type: 'chat',
+      name,
+      text: payload.text.slice(0, 160),
+      lane: party ? 'Party' : direct ? 'Whisper' : undefined,
+      peer: direct && !party ? name : undefined,
+    })
+  }
+  private dispatches = new Map<string, Promise<void>>()
+  private tellPlayer(to: Hero, payload: object) {
+    const sdk = this.store.sdk
+    const task = (this.dispatches.get(to.id) ?? Promise.resolve())
+      .then(async () => {
+        if (this.stopped) return
+        const ch = sdk.channel('windreach:tell:' + to.id, {
+          config: { private: true, broadcast: { ack: true } },
+        })
+        try {
+          await new Promise<void>((resolve, reject) =>
+            ch.subscribe((s) => {
+              if (s === 'SUBSCRIBED') resolve()
+              else if (['CLOSED', 'CHANNEL_ERROR', 'TIMED_OUT'].includes(s)) reject()
+            }),
+          )
+          if ((await ch.send({ type: 'broadcast', event: 'chat', payload })) !== 'ok') throw Error()
+        } catch {
+          if (!this.stopped)
+            this.receive({ type: 'chat', name: 'Realm', text: 'Could not send to ' + to.name })
+        } finally {
+          await sdk.removeChannel(ch)
+        }
       })
+      .finally(() => {
+        if (this.dispatches.get(to.id) === task) this.dispatches.delete(to.id)
+      })
+    this.dispatches.set(to.id, task)
   }
   private say(text: string) {
-    const match = /^\/w\s+(\w+)\s+(.+)/.exec(text)
     const h = this.hero
     if (!h || !this.available || !text.trim()) return
-    const payload = { id: this.id, text: (match?.[2] ?? text).slice(0, 160) }
-    if (match) {
-      const to = [...this.remotes.values()].find((r) => r.name === match[1])
-      if (!to) return
-      const ch = this.store.sdk.channel('windreach:tell:' + to.id, {
-        config: { private: true, broadcast: { ack: true } },
-      })
-      ch.subscribe((state) => {
-        if (state === 'SUBSCRIBED')
-          void ch
-            .send({ type: 'broadcast', event: 'chat', payload })
-            .finally(() => this.store.sdk.removeChannel(ch))
-        else if (state === 'CHANNEL_ERROR' || state === 'TIMED_OUT') void this.store.sdk.removeChannel(ch)
-      })
-    } else if (!text.startsWith('/w')) void this.main?.send({ type: 'broadcast', event: 'chat', payload })
+    const match = /^\/w\s+(\w+)\s+(.+)/i.exec(text),
+      party = /^\/p /i.test(text)
+    const payload = {
+      id: h.id,
+      name: h.name,
+      text: (party ? text.slice(3) : (match?.[2] ?? text)).slice(0, 160),
+      party,
+    }
+    let peer: string | undefined
+    if (match || party) {
+      const recipients = [...this.remotes.values()].filter((r) =>
+        party ? this.party.includes(r.name) : r.name.toLowerCase() === match![1].toLowerCase(),
+      )
+      if (!recipients.length)
+        return this.receive({
+          type: 'chat',
+          name: 'Realm',
+          text: party ? 'No party members online' : 'Rider unavailable',
+        })
+      if (!party) peer = recipients[0].name
+      for (const to of recipients) this.tellPlayer(to, payload)
+    } else if (!/^\/[wpr]\b/i.test(text))
+      void this.main?.send({ type: 'broadcast', event: 'chat', payload })
     else return
     this.receive({
       type: 'chat',
       name: h.name,
-      text: (match ? '[To ' + match[1] + '] ' : '') + payload.text,
+      text: payload.text,
+      lane: party ? 'Party' : peer ? 'Whisper' : undefined,
+      peer,
     })
   }
   private join(room: string) {
@@ -519,6 +606,12 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
           })
         }
         if (key !== this.presenceKey || now >= this.pingAt) {
+          if (key !== this.presenceKey)
+            void this.main.send({
+              type: 'broadcast',
+              event: 'avatar_update',
+              payload: { id: h.id, meta: { ...meta, position: wire(h, Date.now()) } },
+            })
           this.presenceKey = key
           this.pingAt = now + 15000
           void this.main.track({ ...meta, position: wire(h, Date.now()) }).then((res) => {
@@ -662,8 +755,10 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
           pending.sync ||
           pending.commands.some((c) => c.type !== 'act') ||
           initial
-        )
+        ) {
+          if (msg.type === 'roster') this.party = msg.data.party.map((p) => p.name)
           this.receive(msg)
+        }
       if (this.commands.length || this.sync) this.urgent = true
       this.status(this.available ? 'Online' : 'Reconnecting')
     } catch {

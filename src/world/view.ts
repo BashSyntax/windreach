@@ -470,6 +470,8 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
         other.root.position.set(p.x, p.y, p.z)
       }
       const data = other.root.userData
+      if (import.meta.env.VITE_PLAYTEST === 'true')
+        data.plus = p.growth.gear.find((g) => g.worn && g.slot === 0)?.plus ?? -1
       if (data.level !== p.level) {
         if (data.subtitle) {
           other.root.remove(data.subtitle)
@@ -719,6 +721,7 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
             ((1 - point.y) * innerHeight) / 2,
             root.position.x,
             root.position.z,
+            root.userData.plus,
           ]
         }),
       )

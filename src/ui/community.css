@@ -23,6 +23,7 @@
 }
 #chatSend,
 #trade button,
+#merchant button,
 .onlineRow button {
   background: #243952;
   color: #ffe4b4;
@@ -70,7 +71,8 @@
 #trade em {
   color: #84e4d3;
 }
-#trade {
+#trade,
+#merchant {
   position: fixed;
   margin: auto;
   inset: 0;
@@ -86,6 +88,7 @@
   font: 500 14px Inter;
   pointer-events: auto;
 }
+#merchant::backdrop,
 #trade::backdrop {
   background: #020716a8;
 }
@@ -189,4 +192,388 @@
 
 #hud #network {
   z-index: 45;
+}
+.liveDot {
+  color: #71efae;
+  margin-left: 6px;
+}
+#hud #chat nav {
+  display: flex;
+  gap: 2px;
+  background: #081222e8;
+  padding: 3px;
+  border-radius: 8px 8px 0 0;
+  pointer-events: auto;
+}
+#chat nav button,
+#recipient {
+  font: 600 12px Inter;
+  padding: 7px 4px;
+  background: transparent;
+  color: #bdd2e4;
+  flex: 1;
+  border: none;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+#chat nav button[aria-pressed='true'] {
+  background: #254961;
+  color: white;
+}
+#chat nav [data-lane='Whisper'],
+#hud #messages [data-channel='Whisper'] b,
+#hud #messages [data-channel='Whisper'],
+#recipient {
+  color: #f4abff;
+}
+#recipient {
+  flex: none;
+  background: #452a59;
+  max-width: 42%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#chat sup {
+  display: inline-block;
+  background: #ad3d8f;
+  color: white;
+  padding: 2px 5px;
+  border-radius: 10px;
+  margin-left: 4px;
+}
+#hud #messages {
+  overflow: auto;
+  max-height: 102px;
+  margin-bottom: 3px;
+  scrollbar-width: thin;
+  pointer-events: auto;
+}
+#hud #messages p {
+  max-height: none;
+  background: #081322b8;
+}
+#hud #messages [data-channel='Party'] {
+  color: #7cf6cd;
+}
+#hud #messages [data-channel='Whisper'] b {
+  pointer-events: auto;
+  cursor: pointer;
+}
+#hud #chat:has(#chatForm:not([hidden])) #messages {
+  display: block;
+  max-height: min(34dvh, 220px);
+  background: #091324eb;
+}
+@media (max-height: 520px), (pointer: coarse) {
+  #hud #chat:has(#chatForm[hidden]) nav {
+    display: none;
+  }
+  #hud #chat:has(#chatForm:not([hidden])) {
+    width: min(398px, 94vw) !important;
+    z-index: 55;
+  }
+  #hud #chat nav button {
+    min-height: 36px;
+  }
+}
+#openMerchant,
+#merchant [data-submit],
+#merchant nav [aria-pressed='true'] {
+  background: linear-gradient(#ffe4a0, #dbab57);
+  color: #301e11;
+  font-weight: 700;
+  border-radius: 6px;
+  padding: 8px;
+}
+#trade:has(form),
+#merchant {
+  width: min(680px, 95vw);
+  font: 500 14px Inter;
+}
+#merchant header {
+  font: 700 18px Cinzel;
+  color: #ffdc94;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+#merchant nav,
+#merchant footer {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin: 10px 0;
+}
+#merchant main {
+  display: grid;
+  grid-template-columns: 3fr 2fr;
+  gap: 12px;
+}
+#merchant .stock,
+#trade form .picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(54px, 1fr));
+  gap: 6px;
+  overflow-y: auto;
+  align-content: start;
+  scrollbar-width: thin;
+  padding: 5px;
+}
+#merchant .stock {
+  height: min(40vh, 256px);
+  background: #050f1b;
+  border-radius: 10px;
+}
+#merchant [data-junk],
+#merchant footer strong,
+#trade footer small {
+  margin-left: auto;
+  color: #ffda94;
+}
+#merchant footer strong {
+  margin-right: 12px;
+}
+#merchant [role='status'],
+#trade small.reset {
+  color: #ffbd79;
+}
+#merchant input {
+  width: 100%;
+  accent-color: #ffce76;
+}
+#merchant button:disabled,
+#trade .picker label:has(:disabled[type='checkbox']) {
+  filter: grayscale(0.75);
+  opacity: 0.55;
+}
+#merchant button.tile,
+#trade button.tile {
+  padding: 0;
+  position: relative;
+  aspect-ratio: 1;
+  width: 100%;
+  border: 1px solid var(--tone);
+  box-shadow: inset 0 -6px 16px color-mix(in srgb, var(--tone) 22%, transparent);
+  background: #091523;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+}
+#merchant button.tile small {
+  position: absolute;
+  bottom: 1px;
+  left: 2px;
+  color: #ffdb79;
+  background: #10131e;
+  font-size: 10px;
+}
+#merchant .tile[aria-pressed='true'],
+#trade .picker label:has(:checked) .tile {
+  outline: 2px solid #80f3dc;
+  outline-offset: 1px;
+  background: #144239;
+}
+#trade .offerGrid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+  margin: 8px auto 0;
+  max-width: 240px;
+}
+.vacant {
+  aspect-ratio: 1;
+  background: #101e30;
+  border: 1px solid #293848;
+  border-radius: 6px;
+}
+#trade article em {
+  float: right;
+  font: 600 11px Inter;
+  border-radius: 12px;
+  background: #153144;
+  padding: 3px 8px;
+}
+#trade article .sealed {
+  background: #185849;
+  color: #acf9c3;
+}
+#trade form {
+  grid-template-columns: 1fr auto;
+  align-items: center;
+}
+#trade form .picker {
+  grid-column: 1/-1;
+  max-height: 130px;
+}
+#trade .picker label {
+  position: relative;
+  display: block;
+}
+#trade .picker input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+#trade .picker .tile:disabled {
+  opacity: 1;
+}
+#trade .picker label:focus-within {
+  outline: 2px solid white;
+}
+#trade .details,
+#merchant .details {
+  background: #0a1729;
+  border: 1px solid #354964;
+  border-radius: 8px;
+  padding: 10px;
+  line-height: 1.55;
+  color: #bcd4ea;
+}
+#trade .details {
+  margin-top: 8px;
+  min-height: 45px;
+  font-size: 12px;
+}
+#trade .details section,
+#merchant .details section {
+  display: flex;
+  gap: 10px;
+  color: #86f0c7;
+  flex-wrap: wrap;
+}
+#trade footer {
+  align-items: center;
+}
+#trade footer small {
+  margin: 0 auto 0 0;
+}
+#trade .reset {
+  animation: resetFlash 0.5s alternate 3;
+}
+@keyframes resetFlash {
+  to {
+    color: white;
+    text-shadow: 0 0 10px orange;
+  }
+}
+@media (max-height: 500px) {
+  #trade:has(form),
+  #merchant {
+    padding: 9px 12px;
+    font-size: 12px;
+    max-height: 97dvh;
+  }
+  #trade:has(form) {
+    display: grid;
+    grid-template-columns: 1.55fr 1fr;
+    gap: 6px 10px;
+  }
+  #trade:not([open]) {
+    display: none !important;
+  }
+  #trade header,
+  #trade footer,
+  #trade .details {
+    grid-column: 1/-1;
+    margin: 0;
+  }
+  #trade form {
+    grid-column: 2;
+    grid-row: 2;
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    gap: 4px;
+  }
+  #trade form .picker {
+    order: -1;
+    grid-template-columns: repeat(4, 1fr);
+    width: 100%;
+    height: 120px;
+  }
+  #trade form button:not(.tile) {
+    width: 100%;
+  }
+  #trade .offerGrid {
+    gap: 4px;
+    margin-top: 12px;
+  }
+  #trade article em {
+    font-size: 10px;
+    padding: 2px 4px;
+  }
+  #trade .details {
+    padding: 5px 8px;
+    min-height: 46px;
+  }
+  #merchant .stock {
+    height: 180px;
+  }
+  #merchant nav,
+  #merchant footer {
+    margin: 6px 0;
+  }
+}
+#hud #chat nav,
+#merchant nav {
+  position: static;
+  transform: none;
+}
+#hud #chat nav {
+  width: 100%;
+  box-sizing: border-box;
+}
+#hud #messages [data-channel='Whisper'] {
+  background: #251232e6;
+}
+#hud #chat:has(#chatForm:not([hidden])) #messages p {
+  display: block;
+  max-height: none;
+  white-space: normal;
+}
+
+#trade .picker label:has(input:disabled) .tile b,
+#merchant .tile b {
+  color: #ffdd8e;
+  background: #081124;
+  z-index: 1;
+}
+#trade .picker label:has(input:disabled) .tile b {
+  font-size: 13px;
+}
+#merchant nav button,
+#merchant footer button,
+#trade footer button {
+  min-height: 36px;
+}
+#merchant footer,
+#merchant nav {
+  flex-wrap: wrap;
+}
+#merchant .tile u {
+  top: 1px;
+  bottom: auto;
+}
+#merchant .tile i {
+  left: 1px;
+  right: auto;
+}
+#merchant .stock {
+  box-sizing: border-box;
+}
+#merchant header button {
+  width: 38px;
+}
+#merchant .stock button {
+  touch-action: pan-y;
+}
+#trade .picker input {
+  touch-action: pan-y;
+}
+#trade form .picker {
+  align-content: start;
 }

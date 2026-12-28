@@ -69,10 +69,19 @@ export function backend(env: {
   const mode = env.VITE_BACKEND_MODE !== 'local' && url && key ? 'supabase' : 'local'
   return { mode, url, key, name: env.VITE_REALM_NAME?.trim() || 'Windreach Global 1' } as const
 }
+// Equipped rows already persist in character_items and LAN snapshots.
+export function visualLoadout(h: Hero) {
+  return {
+    job: h.role,
+    mount: h.riding,
+    slots: h.growth.gear.filter((g) => g.worn).map((g) => [g.slot, g.id, g.tier, g.plus] as const),
+  }
+}
 export function presence(h: Hero) {
   const item = h.growth.gear.find((i) => i.slot === 0 && i.worn)
   return {
     charId: h.id,
+    visualLoadout: visualLoadout(h),
     maxHP: derived(h).hp,
     nickname: h.name,
     classId: h.role.toLowerCase(),

@@ -1,3 +1,4 @@
+import { chatPanel } from './chat.ts'
 import { lesson } from '../mounts.ts'
 import { accountSettings } from './account.ts'
 import { expeditionUI } from './encounters.ts'
@@ -255,13 +256,9 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
       wave.stop(t + 0.4)
     }
   }
+  const chat = chatPanel(link, talk, notify)
   function message(name: string, text: string) {
-    const row = document.createElement('p')
-    const author = document.createElement('b')
-    author.textContent = name
-    row.append(author, document.createTextNode('  ' + text))
-    $('messages').append(row)
-    while ($('messages').childElementCount > 4) $('messages').firstChild?.remove()
+    chat.receive({ name, text })
   }
   function notify(text: string) {
     const item = document.createElement('div')
@@ -395,6 +392,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     $('chatForm').hidden = false
     input.hidden = false
     $('talk').hidden = true
+    chat.opened()
     input.focus()
   }
   function unstuck() {
@@ -408,7 +406,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
       unstuck()
       submit = false
     }
-    if (submit && input.value.trim()) link.say(input.value.trim())
+    if (submit && input.value.trim() && !chat.send(input.value.trim())) return
     composing = pendingSubmit = false
     input.value = ''
     $('chatForm').hidden = true
@@ -472,7 +470,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
   window.addEventListener(
     'pointerdown',
     (e) => {
-      if (!input.hidden && !$('chatForm').contains(e.target as Node)) finishChat(false)
+      if (!input.hidden && !$('chat').contains(e.target as Node)) finishChat(false)
     },
     { signal },
   )
@@ -615,14 +613,15 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     },
     { signal },
   )
-  const social = socialUI(link, view, talk, signal)
+  const social = socialUI(link, view, (name) => (name ? chat.whisper(name) : talk()), signal)
   const modal = () =>
     expeditions.visible() ||
     link.hero.downed ||
     !veil.hidden ||
     !!tab ||
     !input.hidden ||
-    social.inspecting()
+    social.inspecting() ||
+    !!document.querySelector('#merchant[open]')
   function key(code: string) {
     if (expeditions.visible()) {
       if (code === 'Escape') expeditions.close()
@@ -748,7 +747,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
       }
     }
     link.events.length = 0
-    for (const m of link.chat.splice(0)) if (!social.blocked.has(m.name)) message(m.name, m.text)
+    for (const m of link.chat.splice(0)) if (!social.blocked.has(m.name)) chat.receive(m)
     if (previousStatus !== link.status && link.status !== 'Connecting') {
       if (!previousStatus) message('Realm', 'Welcome to Windreach Vale!')
       if (link.status !== 'Online' || previousStatus) message('Realm', link.status)

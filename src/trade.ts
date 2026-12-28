@@ -1,5 +1,5 @@
 import type { Hero } from './game.ts'
-import { itemName } from './progression.ts'
+import { type Gear, itemName } from './progression.ts'
 
 export type TradeCommand = {
   type: 'trade'
@@ -10,7 +10,14 @@ export type TradeCommand = {
   gold?: number
   items?: number[]
 }
-export type Offer = { gold: number; items: number[]; labels: string[]; locked: boolean; confirmed: boolean }
+export type Offer = {
+  gold: number
+  items: number[]
+  labels: string[]
+  gear?: Gear[]
+  locked: boolean
+  confirmed: boolean
+}
 export type Deal = {
   key: string
   rev: number
@@ -88,6 +95,9 @@ export function negotiate(deals: Deal[], h: Hero, other: Hero | undefined, c: Tr
     for (const offer of d.offers) offer.locked = offer.confirmed = false
     o.gold = c.gold!
     o.items = c.items!
+    o.gear = h.growth.gear
+      .filter((g) => o.items.includes(g.id))
+      .map((g) => ({ ...g, job: g.job ?? h.role }))
     o.labels = o.items.map((id) => tradeable(h, id))
     d.rev++
   } else if (c.op === 'lock') o.locked = true

@@ -1,14 +1,20 @@
 import { distance } from '../world/land.ts'
+import type { Hero } from '../game.ts'
 import type { Link } from '../link.ts'
 import { maxHP } from '../game.ts'
 import type { Request, Kind } from '../community.ts'
 
 const esc = (s: string) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;')
+export function presenceView(self: Hero, riders: Hero[], names: string[]) {
+  const live = new Map([self, ...riders].map((h) => [h.name, h]))
+  const friends = [...names].sort((a, b) => Number(live.has(b)) - Number(live.has(a)) || a.localeCompare(b))
+  return { live, friends }
+}
 export function rosterUI(
   link: Link,
   blocked: Set<string>,
   announce: (text: string) => void,
-  talk: () => void,
+  talk: (name?: string) => void,
   context: (name: string, index: number) => void,
 ) {
   const app = document.getElementById('hud')!
@@ -25,8 +31,7 @@ export function rosterUI(
     last = ''
   const whisper = (name: string) => {
     panel.hidden = true
-    talk()
-    ;(document.getElementById('entry') as HTMLInputElement).value = '/w ' + name + ' '
+    talk(name)
   }
   const action = (op: string, title: string, name = '') =>
     '<button data-op="' + op + '" data-name="' + esc(name) + '">' + title + '</button>'
@@ -77,7 +82,19 @@ export function rosterUI(
   card.onclick = panel.onclick = handler
   function update() {
     const me = link.hero.name,
-      { pending, friends, party: members, online } = link.roster
+      { pending } = link.roster
+    const riders = link.directory
+    const { live, friends } = presenceView(link.hero, riders, link.roster.friends)
+    const status = (name: string) => {
+      const h = live.get(name)
+      return h
+        ? '<span class="liveDot">● Online</span> · Lv ' + h.level + ' · ' + esc(h.room || 'Windreach')
+        : ' · Offline'
+    }
+    const members = link.roster.party.map((p) => {
+      const h = live.get(p.name)
+      return { ...p, hp: h?.hp ?? 0, level: h?.level ?? p.level, maxHealth: h?.remoteMaxHP ?? p.maxHealth }
+    })
     for (const { request: r, reply } of link.notices.splice(0)) {
       const other = me === r.from ? r.to : r.from
       if (blocked.has(other) && !reply && me === r.to) {
@@ -103,12 +120,21 @@ export function rosterUI(
         )
     }
     const incoming = pending.filter((r) => r.to === me && !blocked.has(r.from))
-    const riders = !panel.hidden ? link.directory : []
+
     const key = JSON.stringify([
       link.roster,
+      members.map((m) => [m.name, m.level, Math.ceil(m.hp), m.maxHealth]),
       tab,
       panel.hidden,
-      riders.map((h) => [h.id, h.room, h.level, Math.round(distance(h, link.hero)), blocked.has(h.name)]),
+      riders.map((h) => [
+        h.id,
+        h.name,
+        h.role,
+        h.room,
+        h.level,
+        panel.hidden ? 0 : Math.round(distance(h, link.hero)),
+        blocked.has(h.name),
+      ]),
     ])
     if (key !== last) {
       last = key
@@ -135,6 +161,7 @@ export function rosterUI(
               (p) =>
                 '<div>' +
                 esc(p.name) +
+                (live.has(p.name) ? ' <span class="liveDot">●</span> Lv ' + p.level : ' · Offline') +
                 '<progress value="' +
                 p.hp +
                 '" max="' +
@@ -160,10 +187,8 @@ export function rosterUI(
                     esc(h.name) +
                     ' · ' +
                     h.role +
-                    ' Lv ' +
-                    h.level +
                     '</strong><small>' +
-                    esc(h.room || 'Windreach') +
+                    status(h.name) +
                     ' · ' +
                     (h.room === link.hero.room
                       ? Math.round(distance(h, link.hero)) + ' m'
@@ -186,8 +211,7 @@ export function rosterUI(
                     (p) =>
                       '<div class="row">' +
                       esc(p.name) +
-                      ' · Lv ' +
-                      p.level +
+                      status(p.name) +
                       (leader && p.name !== me ? action('kick', 'Kick', p.name) : '') +
                       '<progress value="' +
                       p.hp +
@@ -206,9 +230,10 @@ export function rosterUI(
                       (n) =>
                         '<div class="row">' +
                         esc(n) +
-                        (online.includes(n)
-                          ? ' · Online<div>' + action('chat', 'Whisper', n) + action('invite', 'Invite', n)
-                          : ' · Offline<div>') +
+                        status(n) +
+                        (live.has(n)
+                          ? '<div>' + action('chat', 'Whisper', n) + action('invite', 'Invite', n)
+                          : '<div>') +
                         action('remove', 'Remove', n) +
                         '</div></div>',
                     )

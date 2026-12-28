@@ -467,7 +467,7 @@ export type ServerMessage =
   | { type: 'roster'; data: Roster }
   | { type: 'state'; tick: number; ack: number; data: Snapshot }
   | { type: 'hello'; id: string; token: string }
-  | { type: 'chat'; name: string; text: string }
+  | { type: 'chat'; name: string; text: string; lane?: 'Party' | 'Whisper'; peer?: string }
 export type Command =
   | TradeCommand
   | SocialCommand
