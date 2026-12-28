@@ -1,3 +1,4 @@
+import { negotiate, exchange, type Deal } from '../src/trade.ts'
 import { registry } from './characters.ts'
 import { Community } from '../src/community.ts'
 import { WebSocketServer, WebSocket } from 'ws'
@@ -27,6 +28,7 @@ export function host(server: Server, directory = process.env.REALM_DIR || '.real
   const save = db.prepare('INSERT OR REPLACE INTO profiles(token,data) VALUES(?,?)')
   let count = Number(db.prepare('SELECT COUNT(*) AS n FROM profiles').get()!.n)
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 })
+  const trades: Deal[] = []
   const social = new Community()
   db.exec('CREATE TABLE IF NOT EXISTS friends(name TEXT PRIMARY KEY, data TEXT NOT NULL)')
   const saveFriends = db.prepare('INSERT OR REPLACE INTO friends(name,data) VALUES(?,?)')
@@ -74,6 +76,13 @@ export function host(server: Server, directory = process.env.REALM_DIR || '.real
       persist(peer)
       const h = realm.heroes.get(peer.id)
       if (h) social.leave(h.name)
+      const index = trades.findIndex((t) => t.ids.includes(peer.id))
+      if (index >= 0) {
+        const [deal] = trades.splice(index, 1)
+        for (const [socket, p] of peers)
+          if (p !== peer && deal.ids.includes(p.id))
+            send(socket, { type: 'tradeState', message: 'Trade cancelled · Partner left' })
+      }
       peers.delete(ws)
       realm.leave(peer.id)
     })
@@ -134,6 +143,32 @@ export function host(server: Server, directory = process.env.REALM_DIR || '.real
         m.type === 'manage'
       ) {
         social.command(realm.heroes.get(peer.id)!.name, m)
+      }
+      if (m.type === 'trade') {
+        const h = realm.heroes.get(peer.id)!,
+          other = [...realm.heroes.values()].find((p) => p.name === m.to)
+        const result = negotiate(trades, h, other, m, Date.now())
+        if (result.swap) {
+          const people = result.swap.ids.map((id) => realm.heroes.get(id)!)
+          const owners = people.map((h) => [...peers.values()].find((p) => p.id === h.id)!)
+          const backup = people.map((h) => structuredClone(profile(h)))
+          db.exec('begin immediate')
+          try {
+            exchange(people, result.swap)
+            for (const owner of owners) persist(owner)
+            db.exec('commit')
+          } catch {
+            db.exec('rollback')
+            people.forEach((v, i) => {
+              Object.assign(v, backup[i])
+              owners[i].saved = ''
+            })
+            result.message = 'Trade failed'
+          }
+        }
+        for (const [socket, p] of peers)
+          if (p === peer || (result.both && p.id === other?.id))
+            send(socket, { type: 'tradeState', deal: result.deal, message: result.message })
       }
       if (m.type === 'act') {
         const a = m.action

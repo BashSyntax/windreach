@@ -115,52 +115,99 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
       this.jwt = data.session.access_token
       await this.store.sdk.realtime.setAuth(this.jwt)
       if (this.stopped) return
+      this.presenceKey = ''
       if (!this.main) this.subscribe()
       if (!this.hero) this.urgent = true
     } catch {
       this.status('Reconnecting')
     }
   }
+  private beats = new Map<string, number>()
+  get directory() {
+    return this.remotes
+  }
+  private forget(key: string) {
+    this.remotes.delete(key)
+    this.samples.delete(key)
+    this.beats.delete(key)
+    this.damage.delete(key)
+  }
+  private register(meta: ReturnType<typeof presence>) {
+    const key = meta?.charId
+    if (
+      !key ||
+      typeof key !== 'string' ||
+      key === this.id ||
+      !validName(meta.nickname) ||
+      typeof meta.zone !== 'string'
+    )
+      return
+    const role = roles.find((r) => r.toLowerCase() === meta.classId)
+    if (!role) return
+    const h = this.remotes.get(key) ?? spawn(key, starter(meta.nickname))
+    if (Number.isFinite(meta.maxHP) && meta.maxHP > 0 && meta.maxHP <= 1000000) h.remoteMaxHP = meta.maxHP
+    h.name = meta.nickname
+    h.role = role
+    h.room = meta.zone === 'main' ? '' : meta.zone
+    h.level = Number.isInteger(meta.level) ? Math.min(100, Math.max(1, meta.level)) : 1
+    const gear = h.growth.gear[0]
+    gear.plus = Number.isInteger(meta.weaponEnhancement)
+      ? Math.max(0, Math.min(10, meta.weaponEnhancement))
+      : 0
+    gear.tier = Number(String(meta.weaponTemplateId).match(/-([0-4])$/)?.[1] ?? 0)
+    gear.worn = !!meta.weaponTemplateId
+    h.equipped =
+      Number.isInteger(meta.activeMountId) && meta.activeMountId >= 0 && meta.activeMountId < 10
+        ? meta.activeMountId
+        : -1
+
+    if (!this.remotes.has(key)) this.beats.set(key, performance.now())
+    if (
+      !this.samples.has(key) &&
+      'position' in meta &&
+      Array.isArray(meta.position) &&
+      meta.position.length === 8 &&
+      meta.position.every(Number.isFinite)
+    ) {
+      const v = meta.position
+      h.flying = v[5] === 2
+      h.riding = Number.isInteger(v[6]) && v[6] >= 0 && v[6] < 10 ? v[6] : -1
+      h.hp = ((h.remoteMaxHP ?? derived(h).hp) * Math.max(0, Math.min(100, v[7]))) / 100
+      h.x = v[1] / 100
+      h.y = v[2] / 100
+      h.z = v[3] / 100
+      h.yaw = v[4] / 1000
+    }
+    this.remotes.set(key, h)
+    return h
+  }
   private subscribe() {
     const sdk = this.store.sdk
     const main = (this.main = sdk.channel(mainTopic, {
       config: { private: true, presence: { key: this.id }, broadcast: { self: false } },
     }))
-    main
-      .on('presence', { event: 'sync' }, () => {
-        const state = main.presenceState<ReturnType<typeof presence>>()
-        this.seen = new Set(Object.keys(state))
-        this.online = this.seen.size
-        for (const key of this.remotes.keys())
-          if (!this.seen.has(key)) {
-            this.remotes.delete(key)
-            this.samples.delete(key)
-          }
-        for (const [key, entries] of Object.entries(state)) {
-          const meta = entries[0]
-          if (!meta || key === this.id || !validName(meta.nickname) || meta.charId !== key) continue
-          const role = roles.find((r) => r.toLowerCase() === meta.classId)
-          if (!role) continue
-          const h = this.remotes.get(key) ?? spawn(key, starter(meta.nickname))
-          h.name = meta.nickname
-          h.role = role
-          h.room = meta.zone
-          h.level = Number.isInteger(meta.level) ? Math.min(100, Math.max(1, meta.level)) : 1
-          const gear = h.growth.gear[0]
-          gear.plus = Number.isInteger(meta.weaponEnhancement)
-            ? Math.max(0, Math.min(10, meta.weaponEnhancement))
-            : 0
-          gear.tier = Number(String(meta.weaponTemplateId).match(/-([0-4])$/)?.[1] ?? 0)
-          gear.worn = !!meta.weaponTemplateId
-          h.equipped =
-            Number.isInteger(meta.activeMountId) && meta.activeMountId >= 0 && meta.activeMountId < 10
-              ? meta.activeMountId
-              : -1
-          this.remotes.set(key, h)
+    const sync = () => {
+      const prior = this.seen
+      this.seen = new Set()
+      for (const entries of Object.values(main.presenceState<ReturnType<typeof presence>>())) {
+        for (const meta of entries) {
+          this.seen.add(meta.charId)
+          this.register(meta)
         }
+      }
+      for (const key of prior) if (!this.seen.has(key)) this.forget(key)
+    }
+    main
+      .on('presence', { event: 'sync' }, sync)
+      .on('presence', { event: 'join' }, ({ newPresences }) => {
+        for (const m of newPresences) this.register(m as unknown as ReturnType<typeof presence>)
       })
+      .on('presence', { event: 'leave' }, () => queueMicrotask(sync))
       .on('broadcast', { event: 'move' }, ({ payload }) => {
-        const h = this.remotes.get(payload?.id),
+        const h =
+            payload?.meta && payload.meta.charId === payload.id
+              ? this.register(payload.meta)
+              : this.remotes.get(payload?.id),
           p = payload?.p
         if (
           !h ||
@@ -178,11 +225,15 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
           h.y = p[2] / 100
           h.z = p[3] / 100
         }
+        this.beats.set(h.id, performance.now())
         history.push(performance.now(), p)
         h.flying = p[5] === 2
         h.speed = p[5] ? 6 : 0
         h.riding = Number.isInteger(p[6]) && p[6] >= 0 && p[6] <= 9 ? p[6] : -1
-        h.hp = (derived(h).hp * Math.min(100, Math.max(0, p[7]))) / 100
+        h.hp =
+          h.remoteMaxHP && Number.isFinite(payload.hp)
+            ? Math.max(0, Math.min(h.remoteMaxHP, payload.hp))
+            : ((h.remoteMaxHP ?? derived(h).hp) * Math.min(100, Math.max(0, p[7]))) / 100
         if (h.room !== this.hero?.room) return
         if (h.room) {
           if (Number.isSafeInteger(payload.damage) && payload.damage >= 0 && payload.damage <= 1000000)
@@ -393,8 +444,10 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
           if (!o || o.until < now || f.aggroTargetId === this.id || !f.hp) return f
           return { ...f, ...o }
         })
+      for (const [key, at] of this.beats) if (now - at > 20000) this.forget(key)
+      this.online = this.remotes.size + 1
       for (const other of this.remotes.values())
-        if (other.room === h.room && this.samples.has(other.id)) {
+        if (other.room === h.room) {
           this.samples.get(other.id)?.sample(now, other)
           frame.heroes.push(other)
         }
@@ -427,10 +480,7 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
       if (this.available && this.main) {
         const meta = presence(h),
           key = JSON.stringify(meta)
-        if (key !== this.presenceKey) {
-          this.presenceKey = key
-          void this.main.track(meta)
-        }
+
         if (
           this.cadence.due(
             now,
@@ -446,6 +496,8 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
             event: 'move',
             payload: {
               id: h.id,
+              meta,
+              hp: h.hp,
               p: wire(h, Date.now()),
               effects: this.outgoing.splice(0),
               mobs,
@@ -466,10 +518,12 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
             },
           })
         }
-        if (now >= this.pingAt) {
+        if (key !== this.presenceKey || now >= this.pingAt) {
+          this.presenceKey = key
           this.pingAt = now + 15000
-          void this.main.track(meta).then((res) => {
+          void this.main.track({ ...meta, position: wire(h, Date.now()) }).then((res) => {
             if (res === 'ok') this.ping = Math.round(performance.now() - now)
+            else this.pingAt = Math.min(this.pingAt, performance.now() + 2000)
           })
         }
       }
@@ -565,7 +619,13 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
       this.store.version = reply.version
       const server = reply.frame.heroes.find((v) => v.id === this.id)!
       const initial = !this.hero,
-        transition = initial || this.hero!.room !== server.room || this.hero!.resetSeq !== server.resetSeq
+        transition =
+          initial ||
+          pending.commands.some(
+            (c) => c.type === 'act' && (c.action === 'unstuck' || c.action === 'return'),
+          ) ||
+          this.hero!.room !== server.room ||
+          this.hero!.resetSeq !== server.resetSeq
       if (initial) this.receive({ type: 'hello', id: this.id, token: this.id })
       if (transition) {
         this.realm = new Realm()

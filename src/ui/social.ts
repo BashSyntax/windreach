@@ -1,3 +1,4 @@
+import { tradeUI } from './trade.ts'
 import { rosterUI } from './roster.ts'
 import type { Link } from '../link.ts'
 import type { createView } from '../world/view.ts'
@@ -39,7 +40,15 @@ export function socialUI(
     }
     timer = window.setTimeout(() => (toast.hidden = true), 3700)
   }
-  const network = rosterUI(link, blocked, announce, talk)
+  const trade = tradeUI(link, announce, signal)
+  const network = rosterUI(link, blocked, announce, talk, (name, index) => {
+    const p = link.directory.find((h) => h.name === name)
+    if (p) {
+      open(0, 0, p)
+      menu.querySelector<HTMLButtonElement>('[data-social="' + index + '"]')?.click()
+      close()
+    }
+  })
   let refresh: (() => void) | undefined,
     lastRoster = ''
   function close() {
@@ -47,8 +56,7 @@ export function socialUI(
     menu.hidden = true
     menu.onclick = null
   }
-  function open(x: number, y: number) {
-    const p = view.world.target()
+  function open(x: number, y: number, p = view.world.target()) {
     if (!p || !('name' in p)) return
     const name = p.name
     const render = () => {
@@ -67,6 +75,7 @@ export function socialUI(
         'Info',
         'Chat',
         blocked.has(name) ? 'Unblock' : 'Block',
+        ...(!blocked.has(name) && !p.id.startsWith('guide') ? ['Trade'] : []),
       ]
       menu.innerHTML =
         '<header><strong></strong><small></small></header>' +
@@ -76,7 +85,7 @@ export function socialUI(
               '<button data-social="' +
               i +
               '">' +
-              icon((['sun', 'up', 'book', 'chat', 'close'] as const)[i]) +
+              icon((['sun', 'up', 'book', 'chat', 'close', 'party'] as const)[i]) +
               row +
               '</button>',
           )
@@ -121,6 +130,7 @@ export function socialUI(
         return
       }
       close()
+      if (action === '5') link.transact({ type: 'trade', op: 'request', to: name })
       if (action === '2') {
         const article = info.querySelector('article')!
         article.innerHTML =
@@ -138,7 +148,7 @@ export function socialUI(
           '　 HP ' +
           Math.ceil(p.hp) +
           ' / ' +
-          derived(p).hp +
+          (p.remoteMaxHP ?? derived(p).hp) +
           '</p><p>Defense bonus ' +
           (p.roar ? 25 : 0) +
           '%</p>'
@@ -160,6 +170,7 @@ export function socialUI(
     { signal },
   )
   function update() {
+    trade()
     network.update()
     const key = JSON.stringify(link.roster)
     if (key !== lastRoster) {
@@ -184,7 +195,7 @@ export function socialUI(
         : p.level === 6
           ? 'Elite'
           : 'Normal'
-    const max = friendly ? derived(p).hp : p.max
+    const max = friendly ? (p.remoteMaxHP ?? derived(p).hp) : p.max
     frame.querySelectorAll('i').forEach((el) => {
       el.style.transitionDuration = last === p.id ? '' : '0s'
       el.style.width = (100 * p.hp) / max + '%'
@@ -210,7 +221,7 @@ export function socialUI(
     update,
     blocked,
     network,
-    inspecting: () => info.open,
+    inspecting: () => info.open || !!document.querySelector('#trade[open]'),
     escape() {
       if (!network.panel.hidden) {
         network.toggle()

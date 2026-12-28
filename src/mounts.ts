@@ -49,9 +49,25 @@ export function rollSeal(tier: number, roll = Math.random(), choice = Math.rando
   const ids = mounts.map((_, i) => i).filter((i) => mounts[i].rank === ranks[rank])
   return ids[Math.floor(choice * ids.length)]
 }
+export const trail = [16, 27, 40].map((x) => ({ x, z: 0 }))
+export const skyRings = [-15, -32, -58].map((x) => ({ x, z: 0 }))
+export function lesson(p: Profile) {
+  if (p.growth.legacy || p.quest < 3 || p.quest > 4) return
+  if (!p.mounts.includes(0))
+    return p.boxes ? 'box' : p.bridle === 1 && (p.straps ?? 0) < 3 ? 'straps' : 'stable'
+  if ((p.trail ?? 0) < 3) return 'ride'
+  if (p.quest === 4) return p.level < 5 ? 'level' : p.sky === undefined ? 'pilot' : 'fly'
+}
 export const flyingMount = (p: Profile) =>
-  p.equipped >= 6 ? p.equipped : (p.mounts.find((i) => i >= 6) ?? (p.quest === 4 ? 6 : -1))
-export const rideChoice = (p: Profile) => (p.quest === 4 ? flyingMount(p) : p.equipped)
+  p.equipped >= 6
+    ? p.equipped
+    : (p.mounts.find((i) => i >= 6) ?? (p.quest === 4 && (p.growth.legacy || lesson(p) === 'fly') ? 6 : -1))
+export const rideChoice = (p: Profile) =>
+  lesson(p) === 'ride'
+    ? 0
+    : p.quest === 4 && (p.growth.legacy || lesson(p) === 'fly')
+      ? flyingMount(p)
+      : p.equipped
 export const shardCost = (i: number) => [12, 30, 65, 0][ranks.indexOf(mounts[i].rank)]
 export const atStable = (p: Hero) => !p.flying && distance(p, town[2]) < 5.6
 export function unlock(p: Profile, i: number) {
@@ -84,6 +100,19 @@ export function stableAction(p: Hero, action: StableAction, index: number) {
   }
   if (!atStable(p)) return 'Visit the Stable Master in Haven'
   if (action === 'stable') {
+    if (lesson(p) === 'pilot') {
+      p.sky = 0
+      return 'Only A and S mounts fly · Press F, then Space to ascend'
+    }
+    if (lesson(p) === 'stable' && (p.straps ?? 0) >= 3) {
+      p.bridle = 2
+      return unlock(p, 0)
+    }
+    if (lesson(p) === 'stable') {
+      p.bridle = 1
+      return 'First Bridle · Collect 3 straps in Verdant Meadow'
+    }
+    if (lesson(p) === 'straps') return 'Meadow Bridle Straps · ' + (p.straps ?? 0) + '/3'
     if (!p.bridle) p.bridle = 1
     return p.bridle === 1 ? 'First Bridle · Hunt one meadow beast' : 'Welcome to the stables'
   }
@@ -110,7 +139,14 @@ export function stableAction(p: Hero, action: StableAction, index: number) {
 }
 export function mountLoot(p: Hero, level: number, notify: (text: string) => void) {
   if (p.level < 3) return
-  if (p.bridle === 1 && level <= 3) {
+  if (lesson(p) === 'straps' && level <= 3) {
+    p.straps = (p.straps ?? 0) + 1
+    notify(
+      p.straps === 3
+        ? 'Return to the Stable Master for your Meadow Pony'
+        : 'Meadow Bridle Strap · ' + p.straps + '/3',
+    )
+  } else if (p.bridle === 1 && level <= 3 && p.straps !== 3) {
     p.bridle = 2
     p.boxes++
     notify('First Bridle complete · Open your Novice Mount Box in Inventory')

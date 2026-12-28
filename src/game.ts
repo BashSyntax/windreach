@@ -1,3 +1,4 @@
+import type { TradeCommand, TradeNotice } from './trade.ts'
 import { Encounters, center as arenaX, type Overview } from './encounters.ts'
 import * as RPG from './progression.ts'
 import {
@@ -7,6 +8,9 @@ import {
   signatures,
   stableActions,
   stableAction,
+  lesson,
+  trail,
+  skyRings,
   rideChoice,
   mountLoot,
   unlock,
@@ -198,11 +202,64 @@ export const quests = [
 export function questFor(p: Profile, index = p.quest) {
   const q = quests[index]
   if (!p.growth.legacy) {
+    if (index === p.quest) {
+      const mode = lesson(p)
+      const step = (
+        name: string,
+        task: string,
+        goal: { x: number; z: number },
+        reward: string,
+        xp = 0,
+      ) => ({ ...q, name, task, goal, reward, xp, count: 1 })
+      if (mode === 'stable' || mode === 'straps' || mode === 'box')
+        return step(
+          'First Bridle · Earn Your Mount',
+          mode === 'box'
+            ? 'Inventory [B] → Use Novice Mount Box'
+            : mode === 'straps'
+              ? 'Defeat meadow beasts · Straps [' + (p.straps ?? 0) + '/3]'
+              : p.straps === 3
+                ? 'Return to the Stable Master'
+                : 'Talk to the Stable Master',
+          mode === 'straps' ? meadow : town[2],
+          'Meadow Pony · C',
+        )
+      if (mode === 'ride')
+        return step(
+          'Saddle Up · Ground Mount Mastery',
+          (p.trail === undefined
+            ? 'F · Summon Meadow Pony [0/1]'
+            : 'Pony [1/1] · Shift gallop / Space jump') +
+            ' · Trail [' +
+            (p.trail ?? 0) +
+            '/3]',
+          trail[p.trail ?? 0],
+          '40 gold · Novice Seal',
+          60,
+        )
+      if (mode === 'level')
+        return step('Prepare for flight', 'Reach Lv 5 in Ironwood', ironwood, 'Aerial training')
+      if (mode === 'pilot' || mode === 'fly')
+        return step(
+          'Wings Over Windreach · Aerial Flight Trial',
+          mode === 'pilot'
+            ? 'Meet the Stable Master'
+            : 'F · Space ↑ C ↓ Shift boost · Rings [' + (p.sky ?? 0) + '/3]',
+          mode === 'pilot' ? town[2] : (skyRings[p.sky ?? 0] ?? arch),
+          q.reward,
+          q.xp,
+        )
+    }
     if (index === 0)
       return {
         ...q,
         name: 'Adventurer’s Awakening',
-        task: p.progress ? 'K · Learn skill 1 and first passive' : 'Speak with Elder Kael',
+        count: 1,
+        task: !p.progress
+          ? '1 · Talk to Elder Kael in Sanctuary Haven'
+          : !p.growth.ranks[0]
+            ? '2 · ☰ → Skills [K] → Active · Unlock Skill 1 [0/1]'
+            : '3 · Active ✓ → Skills [K] → Passive · Unlock one [0/1]',
       }
     if (index === 1)
       return { ...q, name: 'Verdant Meadow Hunt', xp: 65, reward: '5 potions · Meadow weapon · 3 stones' }
@@ -238,6 +295,9 @@ export const canFight = (p: Hero) =>
 export const maxHP = (lv: number) => 120 + 20 * (lv - 1)
 export const needed = (lv: number) => 100 * lv
 export type Profile = ReturnType<typeof initialStable> & {
+  straps?: number
+  trail?: number
+  sky?: number
   bagCapacity: number
   growth: RPG.Growth
   role: Role
@@ -287,6 +347,7 @@ export const starter = (name = 'Kael'): Profile => ({
 export type Body = Point & { y: number; yaw: number; hp: number; id: string }
 export type Hero = Body &
   Profile & {
+    remoteMaxHP?: number
     room: string
     stage: number
     downed: boolean
@@ -401,12 +462,14 @@ export type Snapshot = {
   events: Effect[]
 }
 export type ServerMessage =
+  | TradeNotice
   | Notice
   | { type: 'roster'; data: Roster }
   | { type: 'state'; tick: number; ack: number; data: Snapshot }
   | { type: 'hello'; id: string; token: string }
   | { type: 'chat'; name: string; text: string }
 export type Command =
+  | TradeCommand
   | SocialCommand
   | { type: 'join'; token: string }
   | { type: 'move'; seq: number; motion: Motion }
@@ -483,7 +546,15 @@ export function migrate(data: Partial<Profile>): Profile {
   return p
 }
 const savedKeys = Object.keys(starter()) as (keyof Profile)[]
-export const profile = (p: Hero): Profile => Object.fromEntries(savedKeys.map((k) => [k, p[k]])) as Profile
+export const profile = (p: Hero): Profile =>
+  ({
+    ...Object.fromEntries(savedKeys.map((k) => [k, p[k]])),
+    ...Object.fromEntries(
+      ['straps', 'trail', 'sky']
+        .filter((k) => p[k as keyof Profile] !== undefined)
+        .map((k) => [k, p[k as keyof Profile]]),
+    ),
+  }) as Profile
 
 const kinds = [
   '',
@@ -717,6 +788,7 @@ export class Realm {
   }
   advance(p: Hero, index: number) {
     if (p.quest !== index) return
+    if (lesson(p) && !(index === 4 && lesson(p) === 'fly' && p.sky === 3)) return
     const q = questFor(p)
     if (++p.progress < q.count) return
     p.progress = 0
@@ -739,7 +811,7 @@ export class Realm {
       p.seals[1]++
       this.message(p, unlock(p, 5))
     }
-    if (index === 3 && !p.mounts.some((i) => i >= 6))
+    if (p.growth.legacy && index === 3 && !p.mounts.some((i) => i >= 6))
       this.message(p, 'Trial Storm Gryphon lent for scouting · F')
     if (index === 4 && p.riding === 6 && !p.mounts.includes(6)) {
       p.flying = false
@@ -749,6 +821,7 @@ export class Realm {
       this.message(p, 'Scouting complete · Trial gryphon returned')
     }
     this.award(p, q.xp, index === 0 ? (p.growth.legacy ? 35 : 0) : 15)
+    if (!index && !p.growth.legacy) this.message(p, '✦ Awakening complete · Active and Passive unlocked!')
     this.message(p, q.reward)
     this.message(p, q.name + ' complete')
   }
@@ -982,7 +1055,7 @@ export class Realm {
       if (result) this.message(p, result)
       if (!p.growth.legacy && p.progress === 1) {
         const ranks = p.growth.ranks
-        if (!p.quest && ranks[0] && (ranks[5] || ranks.some((v) => v > 1))) this.advance(p, 0)
+        if (!p.quest && ranks[0] && ranks.slice(5).some(Boolean)) this.advance(p, 0)
         if (p.quest === 2 && result.startsWith('ENHANCEMENT') && Number(lock.split(',')[1]) === 1)
           this.advance(p, 2)
       }
@@ -1034,8 +1107,7 @@ export class Realm {
             p.gold += 35
             p.potions += 10
           }
-          if (p.growth.ranks[0] && (p.growth.ranks[5] || p.growth.ranks.some((v) => v > 1)))
-            this.advance(p, 0)
+          if (p.growth.ranks[0] && p.growth.ranks.slice(5).some(Boolean)) this.advance(p, 0)
           return this.message(p, 'Open Skills [K] · Learn skill 1 and first passive')
         }
         if (p.growth.legacy && p.quest === 0 && p.progress === npc) this.advance(p, 0)
@@ -1515,7 +1587,27 @@ export class Realm {
       p.mp = Math.min(limits.mana, p.mp + 4 * dt)
       p.recovery = Math.max(0, p.recovery - dt)
       if (!p.recovery) p.hp = Math.min(limits.hp, p.hp + (3 + p.growth.stats[3] * 0.15) * dt)
-      if (p.flying && p.y >= 35.75 && distance(p, arch) < 18) this.advance(p, 4)
+      if (!p.room && lesson(p) === 'ride' && p.riding === 0) {
+        p.trail ??= 0
+        if (distance(p, trail[p.trail]) < 2.8) {
+          p.trail++
+          if (p.trail === 3) {
+            p.seals[0]++
+            this.award(p, 60, 40)
+            this.message(p, 'Saddle Up complete · Novice Seal earned')
+          }
+        }
+      }
+      if (
+        !p.room &&
+        lesson(p) === 'fly' &&
+        p.flying &&
+        p.sky !== undefined &&
+        Math.abs(p.y - 40) < 5 &&
+        distance(p, skyRings[p.sky]) < 5
+      ) {
+        if (++p.sky === 3) this.advance(p, 4)
+      } else if (p.growth.legacy && p.flying && p.y >= 35.75 && distance(p, arch) < 18) this.advance(p, 4)
     }
     this.resolve(dt, actor)
     if (advanceRoom) this.encounters.step(dt)

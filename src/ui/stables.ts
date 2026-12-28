@@ -1,6 +1,7 @@
 import type { Hero } from '../game.ts'
 import {
   atStable,
+  lesson,
   mounts,
   seals,
   odds,
@@ -16,10 +17,11 @@ const action = (what: StableAction, label: string, i = 0) =>
   `<button data-stable="${what}" data-index="${i}">${label}</button>`
 export function collection(h: Hero, filter: string, full: boolean, index = 8, confirm = 0) {
   const near = atStable(h) && h.level >= 3
-  const loan = h.quest === 4 && !h.mounts.some((i) => i >= 6)
-  const intro = `<h3>First Bridle · ${h.level < 3 ? 'Level 3' : !h.bridle ? 'Talk to the Stable Master' : h.bridle === 1 ? 'Hunt one beast in Verdant Meadow' : 'Complete ✓'}</h3>
+  const loan = lesson(h) === 'fly' && !h.mounts.some((i) => i >= 6)
+  const intro = `<h3>First Bridle · ${h.level < 3 ? 'Level 3' : !h.bridle ? 'Talk to the Stable Master' : h.bridle === 1 ? (h.straps === 3 ? 'Return for your pony' : 'Meadow straps ' + (h.straps ?? 0) + '/3') : 'Complete ✓'}</h3>
+ ${lesson(h) === 'pilot' || loan ? '<p>Your Meadow Pony is a swift ground mount. Only A-rank flyers and S-rank dragons can take to the skies. ' + (h.mounts.some((i) => i >= 6) ? 'Use your own flyer.' : 'Take this temporary Trial Storm Gryphon to master aerial flight!') + '</p>' : ''}
  ${loan ? '<p>Trial Storm Gryphon · F to fly until scouting ends</p>' : ''}
- ${h.bridle === 1 ? '<button data-route="bridle">Hunt a meadow beast</button>' : ''}
+ ${lesson(h) === 'straps' ? '<button data-route="bridle">Gather bridle straps</button>' : ''}
  ${!near ? '<button data-route="stable">Navigate to Stable Master</button>' : !h.bridle ? action('stable', 'Accept First Bridle') : ''}
  ${h.boxes ? action('openBox', 'Open Novice Mount Box · Meadow Pony') : ''}
  <div class="sealRow">${seals.map((name, i) => (h.seals[i] ? action('seal', 'Open ' + name + ' Seal ×' + h.seals[i], i) : '')).join('')}</div>`

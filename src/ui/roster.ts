@@ -1,3 +1,4 @@
+import { distance } from '../world/land.ts'
 import type { Link } from '../link.ts'
 import { maxHP } from '../game.ts'
 import type { Request, Kind } from '../community.ts'
@@ -8,6 +9,7 @@ export function rosterUI(
   blocked: Set<string>,
   announce: (text: string) => void,
   talk: () => void,
+  context: (name: string, index: number) => void,
 ) {
   const app = document.getElementById('hud')!
   app.insertAdjacentHTML(
@@ -56,6 +58,15 @@ export function rosterUI(
       update()
     }
     if (op === 'close') toggle()
+    if (op === 'friend') send('friend_request', name)
+    if (op === 'trade') {
+      panel.hidden = true
+      link.transact({ type: 'trade', op: 'request', to: name })
+    }
+    if (op === 'info' || op === 'block') {
+      panel.hidden = true
+      context(name, op === 'info' ? 2 : 4)
+    }
     if (op === 'chat') whisper(name)
     if (op === 'invite') send('party_invite', name)
     if (op === 'remove' || op === 'kick' || op === 'leave' || op === 'disband' || op === 'simulate')
@@ -92,7 +103,13 @@ export function rosterUI(
         )
     }
     const incoming = pending.filter((r) => r.to === me && !blocked.has(r.from))
-    const key = JSON.stringify([link.roster, tab, panel.hidden])
+    const riders = !panel.hidden ? link.directory : []
+    const key = JSON.stringify([
+      link.roster,
+      tab,
+      panel.hidden,
+      riders.map((h) => [h.id, h.room, h.level, Math.round(distance(h, link.hero)), blocked.has(h.name)]),
+    ])
     if (key !== last) {
       last = key
       button.querySelector('b')!.textContent = incoming.length ? String(incoming.length) : ''
@@ -127,7 +144,7 @@ export function rosterUI(
             .join('')
         : ''
       if (!panel.hidden) {
-        panel.querySelector('.switches')!.innerHTML = ['Party', 'Friends', 'Requests']
+        panel.querySelector('.switches')!.innerHTML = ['Party', 'Friends', 'Requests', 'Online']
           .map((t) =>
             action('tab', t, t).replace('<button', '<button class="' + (tab === t ? 'chosen' : '') + '"'),
           )
@@ -135,41 +152,69 @@ export function rosterUI(
         const leader = members[0]?.name === me
         const invites = pending.filter((r) => r.from === me && r.kind === 'party_invite')
         panel.querySelector('article')!.innerHTML =
-          tab === 'Party'
-            ? members
+          tab === 'Online'
+            ? riders
                 .map(
-                  (p) =>
-                    '<div class="row">' +
-                    esc(p.name) +
-                    ' · Lv ' +
-                    p.level +
-                    (leader && p.name !== me ? action('kick', 'Kick', p.name) : '') +
-                    '<progress value="' +
-                    p.hp +
-                    '" max="' +
-                    (p.maxHealth ?? maxHP(p.level)) +
-                    '"></progress></div>',
+                  (h) =>
+                    '<div class="onlineRow"><strong>' +
+                    esc(h.name) +
+                    ' · ' +
+                    h.role +
+                    ' Lv ' +
+                    h.level +
+                    '</strong><small>' +
+                    esc(h.room || 'Windreach') +
+                    ' · ' +
+                    (h.room === link.hero.room
+                      ? Math.round(distance(h, link.hero)) + ' m'
+                      : 'Other instance') +
+                    '</small><div>' +
+                    (blocked.has(h.name)
+                      ? ''
+                      : (friends.includes(h.name) ? '' : action('friend', 'Add Friend', h.name)) +
+                        action('invite', 'Invite', h.name) +
+                        action('trade', 'Trade', h.name) +
+                        action('chat', 'Whisper', h.name)) +
+                    action('info', 'Info', h.name) +
+                    action('block', blocked.has(h.name) ? 'Unblock' : 'Block', h.name) +
+                    '</div></div>',
                 )
-                .join('') +
-              (members.length
-                ? action('leave', 'Leave party') + (leader ? action('disband', 'Disband') : '')
-                : '<p>Select a rider to invite them.</p>') +
-              invites.map(requestRow).join('')
-            : tab === 'Friends'
-              ? friends
+                .join('') || '<p>No other riders connected.</p>'
+            : tab === 'Party'
+              ? members
                   .map(
-                    (n) =>
+                    (p) =>
                       '<div class="row">' +
-                      esc(n) +
-                      (online.includes(n)
-                        ? ' · Online<div>' + action('chat', 'Whisper', n) + action('invite', 'Invite', n)
-                        : ' · Offline<div>') +
-                      action('remove', 'Remove', n) +
-                      '</div></div>',
+                      esc(p.name) +
+                      ' · Lv ' +
+                      p.level +
+                      (leader && p.name !== me ? action('kick', 'Kick', p.name) : '') +
+                      '<progress value="' +
+                      p.hp +
+                      '" max="' +
+                      (p.maxHealth ?? maxHP(p.level)) +
+                      '"></progress></div>',
                   )
-                  .join('') || '<p>No confirmed friends yet.</p>'
-              : (pending.map(requestRow).join('') || '<p>No pending requests.</p>') +
-                action('simulate', 'Simulate incoming request')
+                  .join('') +
+                (members.length
+                  ? action('leave', 'Leave party') + (leader ? action('disband', 'Disband') : '')
+                  : '<p>Select a rider to invite them.</p>') +
+                invites.map(requestRow).join('')
+              : tab === 'Friends'
+                ? friends
+                    .map(
+                      (n) =>
+                        '<div class="row">' +
+                        esc(n) +
+                        (online.includes(n)
+                          ? ' · Online<div>' + action('chat', 'Whisper', n) + action('invite', 'Invite', n)
+                          : ' · Offline<div>') +
+                        action('remove', 'Remove', n) +
+                        '</div></div>',
+                    )
+                    .join('') || '<p>No confirmed friends yet.</p>'
+                : (pending.map(requestRow).join('') || '<p>No pending requests.</p>') +
+                  action('simulate', 'Simulate incoming request')
       }
     }
     for (const el of document.querySelectorAll<HTMLProgressElement>('[data-exp]'))

@@ -1,0 +1,192 @@
+#hud #chat:has(#chatForm:not([hidden])) {
+  width: min(360px, 90vw);
+  max-width: none;
+  transform: none;
+  left: 4vw;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  z-index: 38;
+}
+#chatForm {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  background: #0a192cf5;
+  border: 1px solid #968363;
+  border-radius: 9px;
+  pointer-events: auto;
+}
+#hud #chat #chatForm #entry {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  font-size: 16px;
+}
+#chatSend,
+#trade button,
+.onlineRow button {
+  background: #243952;
+  color: #ffe4b4;
+  border: 1px solid #8c7858;
+  padding: 7px 10px;
+  border-radius: 6px;
+  font-weight: bold;
+}
+#chatSend,
+#trade [data-step] {
+  min-width: 64px;
+  min-height: 42px;
+  background: linear-gradient(#ffe8aa, #d49a44);
+  color: #291b0f;
+}
+#hud #network {
+  width: min(540px, 94vw);
+  max-height: 86dvh;
+  overflow: auto;
+}
+#network .switches {
+  display: flex;
+}
+#network .switches button {
+  flex: 1;
+  min-width: 0;
+  padding-inline: 3px;
+}
+.onlineRow {
+  display: grid;
+  gap: 7px;
+  padding: 12px;
+  background: #101e30;
+  border-radius: 10px;
+  margin: 8px 0;
+}
+.onlineRow div,
+#trade footer,
+#trade form div {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.onlineRow small,
+#trade em {
+  color: #84e4d3;
+}
+#trade {
+  position: fixed;
+  margin: auto;
+  inset: 0;
+  padding: 20px;
+  width: min(540px, 94vw);
+  max-height: 92dvh;
+  overflow: auto;
+  color: #ebf1fd;
+  background: linear-gradient(145deg, #192d47, #081322);
+  border: 1px solid #d2a457;
+  border-radius: 15px;
+  box-shadow: 0 16px 56px #0009;
+  font: 500 14px Inter;
+  pointer-events: auto;
+}
+#trade::backdrop {
+  background: #020716a8;
+}
+#trade header,
+#trade h3 {
+  font: 700 17px Cinzel;
+  color: #ffda97;
+  margin: 0 0 7px;
+}
+#trade time {
+  float: right;
+  font: 500 13px Inter;
+}
+#trade section {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+#trade article {
+  padding: 10px;
+  background: #071322;
+  border: 1px solid #36516d;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+#trade p {
+  margin: 8px 0;
+  line-height: 1.4;
+}
+#trade b {
+  color: #ffd584;
+}
+#trade form {
+  display: grid;
+  gap: 7px;
+  margin: 10px 0;
+}
+#trade input[type='number'] {
+  width: 98px;
+  padding: 5px;
+  background: #071322;
+  color: white;
+  border: 1px solid #5b7697;
+}
+#trade label {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+}
+#trade footer {
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+#trade button:disabled {
+  opacity: 0.5;
+}
+@keyframes lessonPulse {
+  50% {
+    box-shadow:
+      0 0 12px #ffc65e,
+      inset 0 0 6px #ffed98;
+  }
+}
+#hud .guiding,
+#hud:has(.stepTwo) [data-tree='1'],
+#hud:has(.stepOne) [data-train='0'],
+#hud:has(.stepTwo) [data-train='5'] {
+  outline: 2px solid #ffcd64;
+  animation: lessonPulse 1.7s infinite;
+}
+@media (max-height: 500px) {
+  #trade {
+    padding: 10px;
+    font-size: 12px;
+  }
+  #trade article {
+    padding: 6px;
+  }
+  #trade form {
+    margin: 6px 0;
+  }
+  #trade header,
+  #trade h3 {
+    font-size: 14px;
+  }
+}
+
+#loanBadge {
+  position: absolute;
+  bottom: 21%;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 5px 12px;
+  background: #081628df;
+  border: 1px solid #72cefc;
+  border-radius: 15px;
+  color: #acf1ff;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+#hud #network {
+  z-index: 45;
+}

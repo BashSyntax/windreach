@@ -13,6 +13,7 @@ const outDir = mkdtempSync(join(tmpdir(), 'wind-online-'))
 mkdirSync('playtest', { recursive: true })
 const base = 'http://127.0.0.1:4373'
 Object.assign(process.env, {
+  VITE_PLAYTEST: 'true',
   VITE_BACKEND_MODE: 'supabase',
   VITE_SUPABASE_URL: base,
   VITE_SUPABASE_ANON_KEY: 'public-test-only',
@@ -265,6 +266,20 @@ try {
       await page.waitForTimeout(900)
       await page.keyboard.up('w')
       await snap('realm')
+      await click('#quest')
+      await page.waitForSelector('#elder:not([hidden])')
+      await click('#elder [data-route]')
+      await page.waitForSelector('.stepOne')
+      await snap('active')
+      await click('[data-train="0"]:enabled')
+      await page.waitForSelector('.stepTwo')
+      await click('#close')
+      await click('#quest')
+      await page.waitForSelector('[data-train="5"]:enabled')
+      await snap('passive')
+      await click('[data-train="5"]')
+      await page.waitForFunction(() => document.querySelector('#qname')?.textContent.includes('Verdant'))
+      await click('#close')
       await page.keyboard.press('Escape')
       await page.waitForFunction(() =>
         document.querySelector('#networkPill')?.textContent.includes('Online'),
@@ -296,48 +311,91 @@ try {
       assert.ok((await page.locator('.heroList').textContent()).includes(second))
       await snap('roster')
       await click('#leaveAccount')
+      await db.query('update characters set gold=230,save_version=save_version+1 where nickname=$1', [name])
+      await db.query(
+        "insert into character_items(character_id,serial_no,template_id,slot,item_level,rarity) select id,20,'helm',2,2,'Common' from characters where nickname=$1",
+        [name],
+      )
       await page.fill('#accountGate [name=email]', 'rider@example.test')
       await page.fill('#accountGate [name=password]', 'fixture-password')
       await click('#signIn')
       await click('.heroList button')
       await page.waitForFunction((n) => document.getElementById('name')?.textContent.includes(n), name)
-      await page.waitForTimeout(1600)
-      await page.evaluate(() => (window.framesSeen.length = 0))
-      const before = visits.filter((p) => p.endsWith('/realm')).length,
-        sent = packets
-      await page.keyboard.down('w')
-      await page.keyboard.press('r')
-      await page.waitForTimeout(4000)
-      await page.keyboard.up('w')
-      await page.keyboard.press('z')
-      await page.waitForSelector('#assist.running')
-      await page.waitForTimeout(6000)
-      const calls = visits.filter((p) => p.endsWith('/realm')).length - before
-      const activeFPS = await page.evaluate(() =>
-        Math.round((1000 * window.framesSeen.length) / window.framesSeen.reduce((a, b) => a + b, 0)),
-      )
-      console.log('10s active movement/combat', { width, calls, broadcasts: packets - sent, activeFPS })
-      assert.ok(calls <= 2 && packets - sent >= 36)
-      await page.waitForTimeout(900)
-      await page.evaluate(() => (window.framesSeen.length = 0))
-      const counters = []
-      for (let i = 0; i < 3; i++) {
-        await page.waitForTimeout(1200)
-        counters.push(await page.evaluate(() => ({ ...window.gpu })))
+      if (!process.argv.includes('--quick')) {
+        await page.waitForTimeout(1600)
+        await page.evaluate(() => (window.framesSeen.length = 0))
+        const before = visits.filter((p) => p.endsWith('/realm')).length,
+          sent = packets
+        await page.keyboard.down('w')
+        await page.keyboard.press('r')
+        await page.waitForTimeout(4000)
+        await page.keyboard.up('w')
+        await page.keyboard.press('z')
+        await page.waitForSelector('#assist.running')
+        await page.waitForTimeout(6000)
+        const calls = visits.filter((p) => p.endsWith('/realm')).length - before
+        const activeFPS = await page.evaluate(() =>
+          Math.round((1000 * window.framesSeen.length) / window.framesSeen.reduce((a, b) => a + b, 0)),
+        )
+        console.log('10s active movement/combat', { width, calls, broadcasts: packets - sent, activeFPS })
+        assert.ok(calls <= 2 && packets - sent >= 36)
+        await page.waitForTimeout(900)
+        await page.evaluate(() => (window.framesSeen.length = 0))
+        const counters = []
+        for (let i = 0; i < 3; i++) {
+          await page.waitForTimeout(1200)
+          counters.push(await page.evaluate(() => ({ ...window.gpu })))
+        }
+        const perf = await page.evaluate(() => ({
+          fps: Math.round((1000 * window.framesSeen.length) / window.framesSeen.reduce((a, b) => a + b, 0)),
+          samples: window.framesSeen.length,
+        }))
+        console.log({ width, perf, total, frames, packets, channels: [...channels], counters, errors })
+        assert.ok(channels.has('realtime:windreach:realm:main') && frames >= 2 && packets > 2)
+        assert.ok(visits.includes('/auth/v1/token'))
+        assert.deepEqual(counters[1], counters[2])
+        if (await page.isVisible('#assist.running')) await page.keyboard.press('z')
+        await page.waitForTimeout(11000)
+        const sustained = visits.filter((p) => p.endsWith('/realm')).length - before
+        console.log('25s checkpoint window', { width, sustained })
+        assert.ok(sustained >= 1 && sustained <= 2)
       }
-      const perf = await page.evaluate(() => ({
-        fps: Math.round((1000 * window.framesSeen.length) / window.framesSeen.reduce((a, b) => a + b, 0)),
-        samples: window.framesSeen.length,
-      }))
-      console.log({ width, perf, total, frames, packets, channels: [...channels], counters, errors })
-      assert.ok(channels.has('realtime:windreach:realm:main') && frames >= 2 && packets > 2)
-      assert.ok(visits.includes('/auth/v1/token'))
-      assert.deepEqual(counters[1], counters[2])
-      if (await page.isVisible('#assist.running')) await page.keyboard.press('z')
-      await page.waitForTimeout(11000)
-      const sustained = visits.filter((p) => p.endsWith('/realm')).length - before
-      console.log('25s checkpoint window', { width, sustained })
-      assert.ok(sustained >= 1 && sustained <= 2)
+      if (mobile) {
+        // Resume at the return-to-stables checkpoint, just before getting the first pony.
+        await db.query(
+          `update characters set save_version=save_version+1,level=5,progress=progress||'{"bridle":1,"straps":3}' where nickname=$1`,
+          [name],
+        )
+        await db.query(
+          "update character_quests set quest_id=4 where character_id=(select id from characters where nickname=$1) and status='active'",
+          [name],
+        )
+        await page.keyboard.press('Enter')
+        await page.fill('#entry', '/unstuck')
+        await page.keyboard.press('Enter')
+        const quest = async (text) =>
+          page.waitForFunction((t) => document.querySelector('#qname')?.textContent.includes(t), text)
+        await quest('First Bridle')
+        await click('#quest')
+        await quest('Saddle Up')
+        await click('#close')
+        await click('#quest')
+        await snap('pony')
+        await quest('Wings Over')
+        await page.waitForTimeout(300)
+        await click('#quest')
+        await page.waitForSelector('#loanBadge:not([hidden])')
+        await click('#close')
+        await click('#quest')
+        await page.waitForTimeout(1150)
+        await snap('fly')
+        await quest('War Preparations')
+        assert.ok(await page.isHidden('#loanBadge'))
+        await page.keyboard.press('Enter')
+        await page.fill('#entry', '/unstuck')
+        await page.keyboard.press('Enter')
+        console.log('Pony, trail and flight verified')
+      }
       assert.deepEqual(errors, [])
     } catch (e) {
       console.log(
@@ -357,6 +415,141 @@ try {
         await tab.locator('#menuKey').click()
         await tab.locator('#expeditionKey').click()
       }
+      for (const tab of [desktop, page]) {
+        await tab.bringToFront()
+        await tab.keyboard.press('Enter')
+        await tab.fill('#entry', '/unstuck')
+        await tab.keyboard.press('Enter')
+      }
+      await page.waitForTimeout(1900)
+      for (const tab of [desktop, page]) {
+        await tab.bringToFront()
+        await tab.waitForFunction(
+          () =>
+            JSON.parse(document.querySelector('canvas[data-peers]')?.dataset.peers || '[]').length === 1,
+        )
+        await tab.waitForTimeout(550)
+        const [[x, y]] = await tab.evaluate(() =>
+          JSON.parse(document.querySelector('canvas[data-peers]').dataset.peers),
+        )
+        console.log('Remote avatar', x, y)
+        await tab.screenshot({ path: 'playtest/peer-' + tab.viewportSize().width + '.png' })
+        if (tab === page) await tab.touchscreen.tap(x, y)
+        else await tab.mouse.click(x, y)
+        await tab.waitForSelector('[data-social="0"]')
+        if (tab === page) await click('[data-social="0"]')
+        else await tab.keyboard.press('Escape')
+      }
+      await desktop.bringToFront()
+      await desktop.locator('#incoming [data-op=accept]').click()
+      await page.bringToFront()
+      for (const method of ['tap', 'form', 'android', 'keycode', 'composition']) {
+        await click('#talk')
+        await page.fill('#entry', 'Hello ' + method)
+        if (method === 'tap') await page.locator('#chatSend').tap()
+        else
+          await page.locator('#entry').evaluate((el, m) => {
+            if (m === 'composition') {
+              el.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))
+              el.form.requestSubmit()
+              if (!el.value) throw Error('IME draft lost')
+              el.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }))
+            } else if (m === 'form') el.form.requestSubmit()
+            else if (m === 'android')
+              el.dispatchEvent(
+                new InputEvent('beforeinput', {
+                  bubbles: true,
+                  cancelable: true,
+                  inputType: 'insertLineBreak',
+                }),
+              )
+            else
+              el.dispatchEvent(
+                new KeyboardEvent('keydown', { key: 'Unidentified', keyCode: 13, bubbles: true }),
+              )
+          }, method)
+        await desktop
+          .locator('#messages')
+          .getByText('Hello ' + method, { exact: false })
+          .waitFor()
+        await page.waitForTimeout(650)
+      }
+      assert.equal((await db.query("select * from social_relations where status='friends'")).rows.length, 1)
+      const track = () =>
+        desktop.evaluate(() =>
+          JSON.parse(document.querySelector('canvas[data-peers]').dataset.peers)[0]?.slice(2),
+        )
+      const origin = await track()
+      await page.keyboard.down('w')
+      await page.waitForTimeout(750)
+      await page.keyboard.up('w')
+      await page.waitForTimeout(450)
+      const moved = await track()
+      assert.ok(
+        Math.hypot(moved[0] - origin[0], moved[1] - origin[1]) > 1,
+        'mobile movement visible on desktop',
+      )
+      await page.keyboard.press('o')
+      await click('#network [data-name=Online]')
+      await snap('directory')
+      await click('#network [data-op=invite]')
+      await desktop.bringToFront()
+      await desktop.locator('#incoming [data-op=accept]').click()
+      await page.bringToFront()
+      await page.locator('#party').getByText('Kaelen', { exact: false }).waitFor()
+      await desktop.locator('#party').getByText('Lunaris', { exact: false }).waitFor()
+      const wallets = async () =>
+        (
+          await db.query(
+            "select gold::int from characters where nickname in ('Lunaris','Kaelen') order by nickname",
+          )
+        ).rows.map((r) => r.gold)
+      const [kaelen, lunaris] = await wallets()
+      await click('#network [data-op=trade]')
+      const step = async (tab, name) => {
+        await tab.bringToFront()
+        await tab.locator('#trade [data-step]').filter({ hasText: name }).click()
+      }
+      await step(desktop, 'Accept')
+      await page.bringToFront()
+      await page.fill('#trade input[type=number]', '7')
+      await page.check('#trade input[value="20"]')
+      await click('#trade form button')
+      await desktop.locator('#trade article').getByText('7 gold', { exact: false }).waitFor()
+      await step(page, 'Lock Offer')
+      await step(desktop, 'Lock Offer')
+      await step(desktop, 'Confirm Trade')
+      await page.bringToFront()
+      await page.fill('#trade input[type=number]', '9')
+      for (const tab of [page, desktop])
+        await tab.waitForFunction(
+          () =>
+            document.querySelectorAll('#trade em').length === 2 &&
+            [...document.querySelectorAll('#trade em')].every((e) => e.textContent === 'Editing'),
+        )
+      await click('#trade form button')
+      await desktop.locator('#trade article').getByText('9 gold', { exact: false }).waitFor()
+      await snap('trade')
+      await step(page, 'Lock Offer')
+      await step(desktop, 'Lock Offer')
+      await step(page, 'Confirm Trade')
+      await step(desktop, 'Confirm Trade')
+      for (const tab of [desktop, page]) await tab.locator('#trade').waitFor({ state: 'hidden' })
+      assert.equal(
+        (await db.query("select * from economy_audit_log where event='player_trade'")).rows.length,
+        2,
+      )
+      assert.equal(
+        (
+          await db.query(
+            "select count(*)::int n from character_items i join characters c on c.id=i.character_id where c.nickname='Kaelen' and i.slot=2",
+          )
+        ).rows[0].n,
+        2,
+      )
+      assert.deepEqual(await wallets(), [kaelen + 9, lunaris - 9])
+      console.log('Friend and party accepted, chat delivered, trade verified')
+      await page.bringToFront()
       await page.keyboard.press('Enter')
       await page.fill('#entry', '/w Kaelen Rift ready')
       await page.keyboard.press('Enter')

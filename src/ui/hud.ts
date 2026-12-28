@@ -1,3 +1,4 @@
+import { lesson } from '../mounts.ts'
 import { accountSettings } from './account.ts'
 import { expeditionUI } from './encounters.ts'
 import { progressionUI } from './progression.ts'
@@ -86,10 +87,10 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     <p id="task"></p><small id="goal"></small><small id="routeStatus"></small></div><b id="stopRoute" hidden>×</b></button><aside id="arrival" role="status" hidden></aside>
   <div id="notifications" aria-live="polite"></div>
   <div id="target" hidden><span></span><div><i></i></div></div>
-  <div id="mountBar"></div><button id="interact" hidden data-act="gather"><kbd>G</kbd> Gather crystal</button>
+  <small id="loanBadge" hidden>Trial Flying Mount Active</small><div id="mountBar"></div><button id="interact" hidden data-act="gather"><kbd>G</kbd> Gather crystal</button>
   <div id="chat"><div id="messages"></div>
    <button id="talk">${icon('chat')} <kbd>Enter</kbd> Chat</button>
-   <input hidden id="entry" maxlength="160" placeholder="Message the realm…" autocomplete="off" aria-label="Realm chat">
+   <form id="chatForm" hidden action="javascript:void(0)" autocomplete="off"><input hidden id="entry" enterkeyhint="send" autocorrect="off" maxlength="160" placeholder="Message the realm…" aria-label="Realm chat"><button type="submit" id="chatSend">Send ➤</button></form>
   </div>
   <div id="dock">
     <div id="ride" hidden><kbd>Space</kbd> Ascend <kbd>C</kbd> Descend <kbd>Shift</kbd> Boost <kbd>F</kbd> Dismount</div>
@@ -290,6 +291,9 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
       h.quest,
       h.gold,
       h.bridle,
+      h.sky,
+      h.trail,
+      h.straps,
       h.boxes,
       ...h.seals,
       h.shards,
@@ -349,7 +353,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     panels.open(tab)
     if (tab === 'book')
       content.innerHTML = `<h3>${q.name}</h3><p>${mission}</p>
-    <p>${!h.growth.legacy && (!h.quest || h.quest === 2) ? q.task : ['Use E near the two marked townsfolk. Follow the east road to the meadow.', 'Hunt boars and moss slimes east of town. Z toggles Auto.', 'Use R or skills 1–5 against slimes and young wolves.', 'Continue east past the meadow. Hunt stalkers and direwolves.', 'Mount with F and climb with Space. Fly west above the gold arch.', 'Return to Sanctuary Haven for supplies or hunt golems in Ironwood.', 'Dismount inside the west arena. Leave the red circle before it erupts.', 'Patrol either hunting ground.'][h.quest]}</p>
+    <p>${!h.growth.legacy && (!h.quest || h.quest === 2 || lesson(h)) ? q.task : ['Use E near the two marked townsfolk. Follow the east road to the meadow.', 'Hunt boars and moss slimes east of town. Z toggles Auto.', 'Use R or skills 1–5 against slimes and young wolves.', 'Continue east past the meadow. Hunt stalkers and direwolves.', 'Mount with F and climb with Space. Fly west above the gold arch.', 'Return to Sanctuary Haven for supplies or hunt golems in Ironwood.', 'Dismount inside the west arena. Leave the red circle before it erupts.', 'Patrol either hunting ground.'][h.quest]}</p>
     <div class="reward">+${q.xp} XP · ${q.reward}</div><button data-route="objective">Navigate</button> ${h.quest === 5 ? '<button data-route="shop">Visit Quartermaster</button>' : ''} ${navigator.report === h.quest ? '<button data-route="default">Return to Elder Kael</button>' : ''} <button data-tab="map">View world map</button>
     <h3>Journey</h3>${quests
       .map((_, i) => questFor(h, i))
@@ -388,6 +392,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
   }
   function talk() {
     if (tab) return
+    $('chatForm').hidden = false
     input.hidden = false
     $('talk').hidden = true
     input.focus()
@@ -404,12 +409,73 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
       submit = false
     }
     if (submit && input.value.trim()) link.say(input.value.trim())
+    composing = pendingSubmit = false
     input.value = ''
+    $('chatForm').hidden = true
     input.hidden = true
     $('talk').hidden = false
     input.blur()
   }
-  input.addEventListener('blur', () => finishChat(false), { signal })
+  let composing = false,
+    pendingSubmit = false
+  const sendChat = () => {
+    if (composing) {
+      pendingSubmit = true
+      return
+    }
+    if (!input.hidden && input.value.trim()) finishChat(true)
+  }
+  $('chatForm').addEventListener(
+    'submit',
+    (e) => {
+      e.preventDefault()
+      sendChat()
+    },
+    { signal },
+  )
+  $('chatSend').addEventListener('pointerdown', (e) => e.preventDefault(), { signal })
+  input.addEventListener('compositionstart', () => (composing = true), { signal })
+  input.addEventListener(
+    'compositionend',
+    () => {
+      composing = false
+      if (pendingSubmit) {
+        pendingSubmit = false
+        queueMicrotask(sendChat)
+      }
+    },
+    { signal },
+  )
+  input.addEventListener(
+    'keydown',
+    (e) => {
+      if (e.key === 'Enter' || e.code === 'Enter' || e.keyCode === 13) {
+        e.stopPropagation()
+        if (!e.isComposing && !composing) {
+          e.preventDefault()
+          sendChat()
+        }
+      }
+    },
+    { signal },
+  )
+  input.addEventListener(
+    'beforeinput',
+    (e) => {
+      if (!e.isComposing && ['insertLineBreak', 'insertParagraph'].includes(e.inputType)) {
+        e.preventDefault()
+        sendChat()
+      }
+    },
+    { signal },
+  )
+  window.addEventListener(
+    'pointerdown',
+    (e) => {
+      if (!input.hidden && !$('chatForm').contains(e.target as Node)) finishChat(false)
+    },
+    { signal },
+  )
   app.addEventListener(
     'click',
     (e) => {
@@ -470,6 +536,10 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
       if (b.id === 'quest' || b.dataset.route) {
         if (link.hero.room) return
         const p = link.hero
+        if (lesson(p) === 'box') {
+          toggle('bag')
+          return
+        }
         if (
           !p.growth.legacy &&
           (!p.quest || p.quest === 2) &&
@@ -672,7 +742,8 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
               ],
               2400,
             ).onfinish = () => (card.hidden = true)
-          } else if (!panels.feedback(e.message)) notify(e.message)
+          } else if (e.message.startsWith('Skill learned') && !h.quest && !h.growth.legacy) sound(5)
+          else if (!panels.feedback(e.message)) notify(e.message)
         } else if (!e.damageOnly && !e.landing && e.actor === h.id) sound(e.skill)
       }
     }
@@ -699,7 +770,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     if (tab === 'settings') set('networkPill', link.telemetry)
     stream()
     const q = questFor(h)
-    const reporting = navigator.report === h.quest
+    const reporting = !lesson(h) && navigator.report === h.quest
     const dest = navigator.destination ?? (reporting ? town[0] : goalFor(h))
     const route = navigator.destination ? [...navigator.nodes, navigator.destination] : undefined
     const at = zone(h.x, h.z)
@@ -767,6 +838,8 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     $('interact').hidden = !link.state.nodes.some(
       (n) => !n.wait && distance(n, h) < 4 && Math.abs(h.y - crystalsAt(n)) < 5,
     )
+    trigger.classList.toggle('guiding', !h.quest && !!h.progress && !h.growth.legacy)
+    $('loanBadge').hidden = lesson(h) !== 'fly' || h.mounts.some((i) => i >= 6)
     set('qname', q.name)
     set(
       'task',

@@ -190,3 +190,60 @@ test(
     }
   },
 )
+
+test(
+  'LAN direct trade saves both wallets together and dismisses a disconnected partner',
+  { timeout: 5000 },
+  async () => {
+    const { dir, connect, close } = await fixture()
+    const db = new DatabaseSync(join(dir, 'characters.sqlite'))
+    try {
+      for (const name of ['Arian', 'Boris'])
+        db.prepare('insert into profiles(token,data) values(?,?)').run(
+          name,
+          JSON.stringify({ story: 2, name, gold: 50, level: 5 }),
+        )
+      const a = await connect('Arian'),
+        b = await connect('Boris')
+      let key: string | undefined, rev: number | undefined
+      async function send(sender: typeof a, op: import('../src/trade.ts').TradeCommand['op']) {
+        const received = Promise.all([a.next('tradeState'), b.next('tradeState')])
+        sender.send({
+          type: 'trade',
+          op,
+          key,
+          rev,
+          to: sender === a ? 'Boris' : 'Arian',
+          gold: 12,
+          items: [],
+        })
+        const [left, right] = await received
+        assert.deepEqual(left, right)
+        key = left.deal?.key
+        rev = left.deal?.rev
+        return left.message
+      }
+      await send(a, 'request')
+      await send(b, 'accept')
+      await send(a, 'edit')
+      await send(a, 'lock')
+      await send(b, 'lock')
+      await send(a, 'confirm')
+      assert.equal(await send(b, 'confirm'), 'Trade Complete!')
+      assert.deepEqual(
+        db
+          .prepare('select data from profiles order by token')
+          .all()
+          .map((row) => JSON.parse(String(row.data)).profile.gold),
+        [38, 62],
+      )
+      await send(b, 'request')
+      const cancelled = a.next('tradeState')
+      b.socket.close()
+      assert.match((await cancelled).message!, /cancelled/)
+    } finally {
+      db.close()
+      await close()
+    }
+  },
+)

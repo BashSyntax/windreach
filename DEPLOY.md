@@ -1,6 +1,6 @@
 # Windreach • Panduan rilis Supabase + Vercel
 
-Gunakan proyek **staging** terpisah untuk pengujian pertama. Vercel menyajikan situs statis dari `dist/`. Supabase menangani Auth, PostgreSQL, Realtime dan satu Edge Function bernama `realm`. Tidak perlu VPS WebSocket. **Jalankan tiga migrasi dan deploy fungsi sebelum membuka situs untuk pemain.**
+Gunakan proyek **staging** terpisah untuk pengujian pertama. Vercel menyajikan situs statis dari `dist/`. Supabase menangani Auth, PostgreSQL, Realtime dan satu Edge Function bernama `realm`. Tidak perlu VPS WebSocket. **Jalankan empat migrasi dan deploy fungsi sebelum membuka situs untuk pemain.**
 
 ## 1. Persiapan
 
@@ -20,13 +20,14 @@ Gunakan proyek **staging** terpisah untuk pengujian pertama. Vercel menyajikan s
 
 ## 2. Database dan izin
 
-Buka SQL Editor → New query di proyek staging. Tempel isi lengkap masing-masing file dan klik **Run** dalam urutan berikut. Ketiga file boleh dijalankan ulang pada skema Windreach yang sama. Buat backup sebelum mengubah database berisi data pemain.
+Buka SQL Editor → New query di proyek staging. Tempel isi lengkap masing-masing file dan klik **Run** dalam urutan berikut. Keempat file boleh dijalankan ulang pada skema Windreach yang sama. Buat backup sebelum mengubah database berisi data pemain.
 
 1. [001_windreach_core_schema.sql](supabase/migrations/001_windreach_core_schema.sql) membuat tabel, indeks unik nickname, view profil publik dan penyimpanan internal.
 2. [002_rls_and_atomic_rpcs.sql](supabase/migrations/002_rls_and_atomic_rpcs.sql) memasang kebijakan akses, fungsi transaksi dan izin channel.
 3. [003_realtime_whispers.sql](supabase/migrations/003_realtime_whispers.sql) mengizinkan kiriman privat ke channel whisper. Hanya pemilik karakter penerima yang dapat membaca channel tersebut.
+4. [004_online_presence_and_trade.sql](supabase/migrations/004_online_presence_and_trade.sql) memberi pengguna terautentikasi, termasuk tamu, akses Presence dan Broadcast di `windreach:realm:main`. Hanya backend yang boleh memanggil `rpc_execute_trade`. Fungsi mengunci kedua karakter menurut UUID, memeriksa ulang penawaran, lalu memindahkan emas dan barang serta menulis satu catatan `player_trade` per karakter dalam transaksi yang sama.
 
-Biarkan hanya skema API yang diperlukan terekspos. Jangan masukkan `wind_private` ke Exposed schemas. Cek hasil dengan query ini. Query pertama harus kosong. Query kedua harus menghasilkan empat nilai `false`.
+Biarkan hanya skema API yang diperlukan terekspos. Jangan masukkan `wind_private` ke Exposed schemas. Cek hasil dengan query ini. Query pertama harus kosong. Query kedua harus menghasilkan lima nilai `false`.
 
 ```sql
 select n.nspname, c.relname
@@ -37,6 +38,7 @@ where n.nspname in ('public','wind_private')
 select has_table_privilege('authenticated','public.characters','UPDATE'),
        has_table_privilege('authenticated','public.economy_audit_log','INSERT'),
        has_table_privilege('anon','public.character_items','SELECT'),
+       has_function_privilege('authenticated','public.rpc_execute_trade(jsonb)','EXECUTE'),
        has_function_privilege('authenticated',
          'public.rpc_record_raid_victory(uuid,uuid,int,jsonb,int,jsonb,int)','EXECUTE');
 ```
@@ -61,7 +63,7 @@ Dari root repo, ganti nilai `PROJECT_REF` dengan reference proyek yang benar. Gu
 ```sh
 npx supabase login
 npx supabase link --project-ref PROJECT_REF
-npx supabase functions deploy realm --project-ref PROJECT_REF
+npx supabase functions deploy realm --remote=PROJECT_REF
 ```
 
 Deploy dari repo lengkap agar import modul TypeScript bersama tersedia. File [config.toml](supabase/config.toml) mengatur `verify_jwt = false` untuk kompatibilitas gateway. **Handler tetap memverifikasi token** dengan `auth.getClaims(jwt)`, memeriksa role dan kepemilikan karakter sebelum transaksi. Pastikan permintaan POST tanpa Authorization menghasilkan HTTP 401. Jangan menghapus pemeriksaan ini.
@@ -91,7 +93,10 @@ Gunakan dua akun berbeda. Hubungkan PC melalui Wi-Fi dan ponsel melalui seluler.
 
 - [ ] Tamu baru bisa masuk, membuat hero tiap kelas dan menolak nickname duplikat berbeda kapitalisasi. Pastikan karakter kelima ditolak.
 - [ ] Bind email, verifikasi, tetapkan password, lalu masuk di perangkat kedua. Cek nama, kelas, CP, posisi dan inventaris. Tab lama yang kehilangan sesi harus kembali ke roster.
-- [ ] Temui Elder Kael, pelajari skill, periksa hadiah quest. Di Blacksmith lakukan +1. Periksa satu pengurangan material dan satu entri audit. Uji konfirmasi risiko dengan akun staging.
+- [ ] Uji dua akun di Haven. Ketuk avatar, lalu periksa Social → Online. Kirim pesan dari ponsel dengan Enter dan Send. Terima permintaan pertemanan dan undangan grup.
+- [ ] Tawarkan emas dan satu barang. Setelah kedua pihak mengunci dan satu pihak mengonfirmasi, ubah nilai emas. Pastikan kedua kunci hilang. Kunci dan konfirmasi ulang, lalu periksa kedua inventaris dan dua entri audit dengan kunci transaksi yang sama.
+- [ ] Temui Elder Kael, buka Active 1 lalu Passive melalui kartu quest. Kumpulkan tiga tali kekang, ambil Meadow Pony dan lintasi tiga gerbang. Setelah Ironwood dan level 5, temui Stable Master dan lintasi tiga cincin. Pastikan tunggangan pinjaman dikembalikan.
+- [ ] Periksa hadiah quest. Di Blacksmith lakukan +1. Periksa satu pengurangan material dan satu entri audit. Uji konfirmasi risiko dengan akun staging.
 - [ ] Periksa Settings untuk status, jumlah online dan waktu respons. Bergerak, naik mount, kirim chat dan `/w Nama pesan`. Akun ketiga tidak boleh menerima whisper.
 - [ ] Coba permintaan teman dan undangan party. Tolak sekali, kemudian terima. Pada Lv 5+, lakukan ready check, pindah host dengan menutup tab pemimpin dan tuntaskan Vault. Periksa satu pemenang loot.
 - [ ] Summon Ignis, join dari perangkat lain, bandingkan HP, fase, runestone dan DPS. Revive setelah 5 detik. Pastikan hadiah dan Hall of Heroes tidak berulang saat refresh.
@@ -108,19 +113,19 @@ Pada roster tujuan klik **Import Local Character**, isi nickname dan kode transf
 
 Checkpoint rutin dikirim setiap 25 detik (sekitar 2,4 POST/menit per pemain), ditambah login, aksi ekonomi, progres penting, perubahan grup dan penyimpanan saat keluar. Posisi, animasi dan chat menggunakan Realtime. Ping mengukur respons Presence setiap 15 detik. Server memvalidasi rangkaian input dengan batas waktu dan menyimpan perubahan monster per karakter. Vault dan Ignis punya checkpoint per instance. Undangan dan ready check menggunakan koordinasi sosial.
 
-### Upgrade server yang sudah memakai 001 dan 002
+### Upgrade server yang sudah memakai 001 sampai 003
 
-1. Cadangkan database, hentikan sesi lama setelah pemain menyimpan progres, lalu jalankan hanya **003** di SQL Editor. Jadwalkan jeda singkat. Encounter yang sedang berjalan tidak dipindahkan dari checkpoint lama.
-2. Dari root repo, jalankan perintah di bawah setelah mengganti PROJECT_REF. Pastikan proyek Vercel terhubung ke cabang main dan menyimpan variabel pada bagian 5.
+Cadangkan database dan pastikan sesi lama sudah menyimpan progres. Jika baru memakai 001 dan 002, jalankan 003 terlebih dahulu. Dari root repo, periksa `supabase/.temp/project-ref`, akun GitHub BashSyntax dan `git status`. Perintah berikut memakai proyek Supabase yang sudah ditautkan dan cabang main yang terhubung ke Vercel. Jalankan satu per satu dan lanjutkan hanya jika berhasil.
 
 ```sh
-npx supabase functions deploy realm --project-ref PROJECT_REF
-git add DEPLOY.md README.md server/online.ts src/backend/protocol.ts src/backend/realtime.ts src/game.ts src/link.ts supabase/functions/realm/index.ts supabase/functions/realm/cors.ts supabase/migrations/003_realtime_whispers.sql tests/cloud.test.ts tests/network.test.ts tests/online.mjs tests/postgres.ts
-git commit -m "Batch Windreach checkpoints and stream gameplay over Realtime"
-git push origin main
+npx supabase db query --remote --file supabase/migrations/004_online_presence_and_trade.sql
+npx supabase functions deploy realm
+git add DEPLOY.md server src tests supabase/migrations/004_online_presence_and_trade.sql && git commit -m "Fix online avatars, chat, training and direct trades" && git push origin main
 ```
 
-3. Tunggu deployment Vercel selesai atau gunakan `npx vercel --prod` untuk deployment manual. Wajib muat ulang tab lama karena format input Edge berubah. Ulangi pemeriksaan bagian 6. Di Chrome Network filter `/functions/v1/realm`, pastikan tidak ada polling saat bergerak dan ada satu checkpoint setelah sekitar 25 detik. Periksa header OPTIONS `Access-Control-Max-Age: 86400`. Pantau CPU Edge, waktu tunggu lock, laju Realtime dan latensi p95 dengan beberapa kelompok di staging sebelum rilis publik.
+Sebagai alternatif perintah pertama, jalankan seluruh isi 004 di SQL Editor. Verifikasi hak akses pada bagian 2. Penawaran dikirim lewat aksi pemain dan pemberitahuan Realtime pribadi. Tidak ada polling berkala untuk transaksi.
+
+Tunggu deployment Vercel selesai atau gunakan `npx vercel --prod` untuk deployment manual. Wajib muat ulang tab lama karena format input Edge berubah. Ulangi pemeriksaan bagian 6. Di Chrome Network filter `/functions/v1/realm`, pastikan tidak ada polling saat bergerak dan ada satu checkpoint setelah sekitar 25 detik. Periksa header OPTIONS `Access-Control-Max-Age: 86400`. Pantau CPU Edge, waktu tunggu lock, laju Realtime dan latensi p95 dengan beberapa kelompok di staging sebelum rilis publik.
 
 Jika rilis bermasalah, hentikan akses baru, pulihkan deployment Vercel sebelumnya dan deploy ulang versi fungsi yang cocok dengan skema. Pertahankan backup dan audit. Jangan menjatuhkan tabel atau mengarahkan situs produksi ke SQLite. Untuk bekerja offline di komputer pengembang, salin `.env.example` ke `.env.local`, gunakan `VITE_BACKEND_MODE=local`, lalu jalankan `npm run dev`.
 

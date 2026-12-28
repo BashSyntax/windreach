@@ -1,3 +1,4 @@
+import { lesson, trail, skyRings } from '../mounts.ts'
 import { arenas } from './arenas.ts'
 import { portals } from '../encounters.ts'
 import { auraBand, tones } from './weapon.ts'
@@ -216,9 +217,9 @@ function label(text: string, color: string) {
   ctx.textAlign = 'center'
   ctx.lineWidth = 7
   ctx.strokeStyle = '#1e1724'
-  ctx.strokeText(text, 192, 43)
+  ctx.strokeText(text, 192, 43, 370)
   ctx.fillStyle = color
-  ctx.fillText(text, 192, 43)
+  ctx.fillText(text, 192, 43, 370)
   const map = new T.CanvasTexture(canvas)
   map.colorSpace = T.SRGBColorSpace
   const sprite = new T.Sprite(new T.SpriteMaterial({ map, depthWrite: false }))
@@ -263,6 +264,12 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
   local.root.position.copy(pos(link.hero))
   const enemies = new Map<string, T.Object3D>(),
     gems = new Map<string, T.Mesh>()
+  const marker = new T.Mesh(
+    new T.TorusGeometry(1, 0.045, 6, 48),
+    new T.MeshBasicMaterial({ color: 0xffcf60 }),
+  )
+  marker.rotation.y = Math.PI / 2
+  scene.add(marker)
   const others = new Map<string, ReturnType<typeof rider>>()
   // Static town warriors share the picking path but need only one draw per body.
   const pickable = new Map<string, { root: T.Group }>()
@@ -420,24 +427,63 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
     if (id === 3 && !e.landing && !e.damageOnly) return
     vfx.cast(e, p, e.target ? body(e.target) : undefined, actor?.jaw)
   }
+  function despawn(id: string, v: ReturnType<typeof rider>) {
+    v.root.removeFromParent()
+    v.magic.dispose()
+    v.root.userData.pickMaterial.dispose()
+    v.trail.material.dispose()
+    v.secondary?.material.dispose()
+    v.model.auraMaterial.dispose()
+    v.model.glitter.dispose()
+    disposeTree(v.root)
+    others.delete(id)
+    pickable.delete(id)
+  }
   function actors(dt: number) {
     const { foes, nodes, heroes } = link.state
     const live = new Set<string>()
     for (const bot of adventurers) pickable.get(bot.id)!.root.visible = distance(bot, link.hero) < 38
     for (const p of heroes) {
-      if (p.id === link.hero.id || distance(p, link.hero) > 38) continue
+      if (p.id === link.hero.id || distance(p, link.hero) > 52) continue
       let other = others.get(p.id)
+      if (other && other.root.userData.role !== p.role) {
+        despawn(p.id, other)
+        other = undefined
+      }
       if (!other) {
         other = rider(p.role)
         others.set(p.id, other)
         pickable.set(p.id, other)
         scene.add(other.root)
+        const volume = new T.Mesh(
+          new T.BoxGeometry(1.5, 2.9, 1.5),
+          new T.MeshBasicMaterial({ visible: false }),
+        )
+        volume.position.y = 1.45
+        other.root.add(volume)
+        other.root.userData.pickMaterial = volume.material
         const tag = label(p.name, '#90ffe2')
         tag.position.y = 2.84
         other.root.add(tag)
+        other.root.userData.tag = tag
+        other.root.userData.role = p.role
         other.root.position.set(p.x, p.y, p.z)
       }
-      other.root.position.lerp(aim.set(p.x, p.y, p.z), ease(dt, 13))
+      const data = other.root.userData
+      if (data.level !== p.level) {
+        if (data.subtitle) {
+          other.root.remove(data.subtitle)
+          disposeTree(data.subtitle)
+        }
+        data.level = p.level
+        data.subtitle = label(p.role + ' · Lv ' + p.level, '#ffe7ab')
+        data.subtitle.scale.multiplyScalar(0.78)
+        other.root.add(data.subtitle)
+      }
+      data.tag.position.y = p.riding < 0 ? 3.04 : 4.3
+      data.subtitle.position.y = data.tag.position.y - 0.41
+      const overlap = Math.max(0, 1 - distance(p, link.hero) / 2)
+      other.root.position.lerp(aim.set(p.x + overlap * 2, p.y, p.z - overlap * 1.3), ease(dt, 13))
       other.update(p, t, dt)
       live.add(p.id)
     }
@@ -521,15 +567,7 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
     }
     for (const [id, v] of others)
       if (!live.has(id)) {
-        v.root.removeFromParent()
-        v.magic.dispose()
-        v.trail.material.dispose()
-        v.secondary?.material.dispose()
-        v.model.auraMaterial.dispose()
-        v.model.glitter.dispose()
-        disposeTree(v.root)
-        others.delete(id)
-        pickable.delete(id)
+        despawn(id, v)
       }
     for (const [id, v] of gems)
       if (!live.has(id)) {
@@ -541,6 +579,13 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
 
   function draw(dt: number) {
     const p = link.presentation()
+    const mode = lesson(p)
+    const gate = mode === 'ride' ? trail[p.trail ?? 0] : mode === 'fly' ? skyRings[p.sky ?? 0] : undefined
+    marker.visible = !!gate && !p.room
+    if (gate) {
+      marker.position.set(gate.x, mode === 'ride' ? floorAt(gate.x, gate.z) + 1.9 : 40, gate.z)
+      marker.scale.setScalar(mode === 'ride' ? 2 : 5)
+    }
     const reduced = vfx.options.reduced
     const pose = local.state.pose
     rush = Math.max(pose.boost, pose.dive * 0.77)
@@ -663,9 +708,25 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
     camera.updateProjectionMatrix()
     light.update(camera, point, t)
     vfx.composer.render(dt)
+    if (import.meta.env.VITE_PLAYTEST === 'true')
+      renderer.domElement.dataset.peers = JSON.stringify(
+        [...others.values()].map(({ root }) => {
+          const point = root.position.clone()
+          point.y += 1.4
+          point.project(camera)
+          return [
+            ((point.x + 1) * innerWidth) / 2,
+            ((1 - point.y) * innerHeight) / 2,
+            root.position.x,
+            root.position.z,
+          ]
+        }),
+      )
   }
   function dispose() {
     window.removeEventListener('resize', resize)
+    for (const [id, v] of others) despawn(id, v)
+    marker.material.dispose()
     magic.dispose()
     vfx.dispose()
     for (const rig of rigs.values()) {

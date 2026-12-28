@@ -16,6 +16,7 @@ export interface RealtimeTransport {
   close(): void
   readonly ping?: number
   readonly online?: number
+  readonly directory?: Map<string, Hero>
   readonly remainder?: number
   sample?(dt: number): void
 }
@@ -72,12 +73,13 @@ export function presence(h: Hero) {
   const item = h.growth.gear.find((i) => i.slot === 0 && i.worn)
   return {
     charId: h.id,
+    maxHP: derived(h).hp,
     nickname: h.name,
     classId: h.role.toLowerCase(),
     level: h.level,
     weaponTemplateId: item ? h.role.toLowerCase() + '-0-' + item.tier : null,
     weaponEnhancement: item?.plus ?? 0,
-    activeMountId: h.equipped,
+    activeMountId: h.riding >= 0 ? h.riding : h.equipped,
     zone: h.room || 'main',
   }
 }

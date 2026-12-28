@@ -1,5 +1,5 @@
 import { getDesiredCombatRange, isRanged } from './classes.ts'
-import { rideChoice } from './mounts.ts'
+import { rideChoice, lesson, trail, skyRings } from './mounts.ts'
 import { matchesQuest, quests, type Hero, type Motion, type Foe } from './game.ts'
 import {
   arch,
@@ -29,7 +29,7 @@ const road = [
 ]
 const heading = (a: Point, b: Point) => Math.atan2(b.x - a.x, a.z - b.z)
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
-type Mode = 'npc' | 'boss' | 'hunt' | 'scout'
+type Mode = 'trail' | 'npc' | 'boss' | 'hunt' | 'scout'
 type Hooks = {
   mount: () => void
   select: (id: string) => void
@@ -92,6 +92,9 @@ export class QuestNavigator {
     this.cancel(p)
     if (this.auto.enabled) this.auto.toggle(p)
     this.hooks.select('')
+    const training = lesson(p)
+    if (training === 'stable' || training === 'pilot') choice = 'stable'
+    if (training === 'straps') choice = 'bridle'
     const returnTrip = choice === 'default' && this.report === p.quest
     this.report = -1
     this.quest = p.quest
@@ -135,6 +138,17 @@ export class QuestNavigator {
             : this.bridle || p.quest < 3
               ? 'Verdant Meadow'
               : 'Ironwood Plains'
+    if (training === 'level') {
+      this.mode = 'hunt'
+      this.label = 'Ironwood Plains'
+      this.destination = ironwood
+    }
+    if (training === 'ride' && choice !== 'stable') {
+      this.mode = 'trail'
+      this.label = 'Ground Trail'
+      this.destination = trail[p.trail ?? 0]
+    }
+    if (training === 'fly' && this.mode === 'scout') this.destination = skyRings[p.sky ?? 0]
     this.nodes = this.mode === 'scout' ? [] : route(p, this.destination)
     // From behind the Sanctum, travel around the perimeter on Skywing.
     this.detour = this.mode === 'boss' && p.x < staging.x
@@ -167,8 +181,9 @@ export class QuestNavigator {
     if (!mode) return
     if (m.x || m.z || m.lift) return this.cancel(p)
     if (
-      (this.bridle && p.bridle !== 1) ||
+      (this.bridle && (p.bridle !== 1 || p.straps === 3)) ||
       p.quest !== this.quest ||
+      (mode === 'hunt' && !this.bridle && p.quest === 4 && lesson(p) !== 'level') ||
       (mode === 'hunt' && p.progress < this.progress) ||
       (!p.quest && this.progress !== p.progress)
     ) {
@@ -185,10 +200,28 @@ export class QuestNavigator {
         this.hooks.mount()
       }
     }
+    if (mode === 'trail') {
+      if (lesson(p) !== 'ride') return this.cancel(p)
+      if (p.riding !== 0) {
+        mount()
+        return
+      }
+      const target = trail[p.trail ?? 0]
+      if (this.destination !== target) {
+        this.destination = target
+        this.nodes = route(p, target)
+      }
+    }
+    if (mode === 'scout' && lesson(p) === 'fly') this.destination = skyRings[p.sky ?? 0]
     if (mode === 'hunt') {
       let nearest: Foe | undefined
       for (const f of foes) {
-        if (!f.hp || f.evading || f.boss || (this.bridle ? f.level > 3 : !matchesQuest(p.quest, f)))
+        if (
+          !f.hp ||
+          f.evading ||
+          f.boss ||
+          (this.bridle ? f.level > 3 : !matchesQuest(p.quest === 4 ? 3 : p.quest, f))
+        )
           continue
         if (f.id === this.target) {
           nearest = f
@@ -222,7 +255,7 @@ export class QuestNavigator {
     }
     const d = distance(p, goal)
     m.pitch = 0
-    if (p.riding >= 0 && !p.flying && (mode === 'scout' || d < 10)) {
+    if (mode !== 'trail' && p.riding >= 0 && !p.flying && (mode === 'scout' || d < 10)) {
       mount()
       return
     }
@@ -265,7 +298,7 @@ export class QuestNavigator {
     while (this.nodes.length && distance(p, this.nodes[0]) < 2.2) this.nodes.shift()
     if (!this.detour && mode !== 'scout' && d < 0.24) {
       this.nodes = []
-      if (mode === 'hunt') return
+      if (mode === 'hunt' || mode === 'trail') return
       const face = heading(p, mode === 'boss' ? nest : town[this.npc])
       m.face = face
       if (p.speed > 0.2 || Math.abs(wrap(face - p.yaw)) > 0.06) return

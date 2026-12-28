@@ -167,7 +167,7 @@ export function assistUI(
         : 'Welcome to Haven, adventurer. Speak with the Quartermaster beside me to collect your starter pack.'
     if (!link.hero.growth.legacy && !link.hero.quest) {
       elder.querySelector('p')!.textContent =
-        'Take 35 gold and 10 potions. Learn your first active skill, then unlock your weapon mastery.'
+        'Take 35 gold and 10 potions. Skills [K] → Active → Unlock Skill 1. Then Passive → Unlock the first talent.'
     }
     elder.querySelector('[data-route]')!.textContent =
       !link.hero.growth.legacy && !link.hero.quest ? 'Open Skills · K' : 'Navigate to next objective'

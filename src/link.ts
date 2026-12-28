@@ -1,3 +1,4 @@
+import type { TradeCommand, TradeNotice } from './trade.ts'
 import { LocalWebSocketTransport } from './backend/local.ts'
 import { SupabaseRealtimeTransport } from './backend/realtime.ts'
 import type { SupabaseStorageProvider } from './backend/storage.ts'
@@ -7,6 +8,10 @@ import { Realm, move, spawn, starter, still, profile } from './game.ts'
 import type { Action, Command, ServerMessage, Snapshot, Hero, Effect } from './game.ts'
 
 export class Link {
+  trade?: TradeNotice
+  transact(command: TradeCommand) {
+    this.send(command)
+  }
   selected = ''
   roster = emptyRoster()
   notices: Notice[] = []
@@ -24,6 +29,11 @@ export class Link {
   private id = ''
   readonly cloud?: SupabaseStorageProvider
   private socket?: RealtimeTransport
+  get directory() {
+    return this.socket?.directory
+      ? [...this.socket.directory.values()]
+      : this.state.heroes.filter((p) => p.id !== this.hero.id)
+  }
   get telemetry() {
     if (!this.cloud) return this.status === 'Online' ? 'Local LAN' : this.status
     return (
@@ -57,7 +67,8 @@ export class Link {
       : new LocalWebSocketTransport())
     ws.start(
       (m: ServerMessage) => {
-        if (m.type === 'roster') this.roster = m.data
+        if (m.type === 'tradeState') this.trade = m
+        else if (m.type === 'roster') this.roster = m.data
         else if ('request' in m) this.notices.push(m)
         else if (m.type === 'hello') {
           this.id = m.id

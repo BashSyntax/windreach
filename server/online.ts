@@ -1,3 +1,4 @@
+import { negotiate, type Deal } from '../src/trade.ts'
 // Runs exclusively inside an authenticated Postgres transaction in the Edge Function.
 import {
   Realm,
@@ -32,6 +33,7 @@ type Client = {
   events: Effect[]
 }
 type Checkpoint = {
+  trades?: Deal[]
   simulation: ReturnType<Realm['checkpoint']>
   social: ReturnType<Community['checkpoint']>
   clients: Record<string, Client>
@@ -183,6 +185,7 @@ export async function advance(q: Query, uid: string, input: Input, clock?: numbe
       names.add(req.to)
       names.add(req.from)
     }
+  const trades = shared.trades ?? []
   const group = shared.simulation
   const members = new Set([id])
   if (group) {
@@ -396,7 +399,24 @@ export async function advance(q: Query, uid: string, input: Input, clock?: numbe
     realm.inputs.set(id, still())
     for (const cmd of input.commands) {
       if (!cmd || typeof cmd !== 'object') continue
-      if (cmd.type === 'act') {
+      if (cmd.type === 'trade') {
+        const other = person(cmd.to)
+        const result = negotiate(trades, me, blocked.has(cmd.to) ? undefined : other, cmd, now)
+        if (result.swap && other) {
+          await save(me)
+          await save(other)
+          const [row] = await q('select public.rpc_execute_trade($1::jsonb) result', [result.swap])
+          for (const saved of row.result as Saved[]) {
+            const h = realm.heroes.get(saved.id)!
+            apply(h, saved)
+            clients[saved.id].version = saved.version
+            before.set(h.id, json(profile(h)))
+          }
+        }
+        const event = { type: 'tradeState' as const, deal: result.deal, message: result.message }
+        deliver(me, event)
+        if (result.both && other) deliver(other, event)
+      } else if (cmd.type === 'act') {
         const k = cmd.action,
           lock = typeof cmd.lock === 'string' ? cmd.lock.slice(0, 512) : ''
         if (typeof k === 'number' ? !Number.isInteger(k) || k < 0 || k > 7 : !extras.some((a) => a === k))
@@ -641,7 +661,14 @@ export async function advance(q: Query, uid: string, input: Input, clock?: numbe
       nodes: [],
     }
     await q('update wind_private.realms set state=$1::jsonb,updated_at=now() where id=$2', [
-      { time: now, simulation, social: hub.checkpoint(), sent, raid: enc.raid ? raidId : undefined },
+      {
+        time: now,
+        simulation,
+        social: hub.checkpoint(),
+        trades,
+        sent,
+        raid: enc.raid ? raidId : undefined,
+      },
       scope,
     ])
   }
