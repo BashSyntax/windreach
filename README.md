@@ -195,6 +195,7 @@ Assassin fights around 3 blocks from an enemy. Shadow Step closes gaps of up to 
 | `npm run preview` | Run the built assets with the local realm |
 | `npm test` | Simulation checks and two WebSocket connections using a temporary database |
 | `npm run playtest` | Build, launch an isolated local preview, and drive an installed Chrome with Playwright |
+| `node tests/online.mjs --continuity` | Delay Supabase hydration and compare the first ten seconds of rendered rider positions with the saved Frostveil checkpoint |
 | `node tests/online.mjs --dock` | Check the mounted stack, camera zoom, and quest journal at three screen sizes |
 | `node tests/online.mjs --ridge --profile` | Profile 20 seconds of combat per eastern region. Samples list draw calls, triangles, JS heap bytes and live WebGL buffers, followed by P95 and maximum frame times in ms |
 | `node tests/navigation.mjs` | After building, check NPCs, manual override, hunting and safe boss staging in Chrome |

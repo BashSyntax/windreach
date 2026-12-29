@@ -30,7 +30,18 @@ await splash.step(3)
 const storage = storageProvider()
 const role = storage.mode === 'supabase' ? await accountGate(storage) : await chooseCharacter(storage)
 const link = new Link(storage.mode === 'supabase' ? storage : undefined)
-link.hero.role = role
+if (link.cloud) {
+  try {
+    await link.hydrate()
+  } catch {
+    link.dispose()
+    const box = document.querySelector('#accountGate article')!
+    box.innerHTML =
+      '<h2>Could not restore your character</h2><p>Your saved position is still on the server.</p><button>Reconnect</button>'
+    box.querySelector('button')!.onclick = () => location.reload()
+    await new Promise<never>(() => {})
+  }
+} else link.hero.role = role
 const view = createView(link, prepared)
 const timer = new Timer()
 timer.connect(document)
@@ -96,6 +107,7 @@ function queueJump() {
 }
 const auto = ui.assist.auto
 const quest = ui.navigator
+let entered = false
 let lastReset = 0
 function frame() {
   if (lastReset !== link.hero.resetSeq) {
@@ -181,6 +193,10 @@ function frame() {
   link.advance(dt)
   ui.update(dt)
   view.draw(dt)
+  if (link.cloud && !entered) {
+    entered = true
+    document.getElementById('accountGate')?.remove()
+  }
   if (link.hero.id !== 'guest' && document.getElementById('boot')) void splash.ready()
 }
 window.addEventListener(

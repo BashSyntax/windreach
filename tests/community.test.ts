@@ -24,7 +24,7 @@ test('Elder funds skill one and the first passive, both required', () => {
   realm.act(p.id, 'train', '5,0')
   assert.equal(p.quest, 1)
 })
-test('First Bridle, auto-ride the road, then pilot and auto-fly without keeping loan', () => {
+test('First Bridle, auto-ride the road, then pilot and auto-fly without keeping loan', (t) => {
   const r = new Realm(),
     p = r.join('a', { ...starter(), quest: 3, level: 3 })
   const nav = new QuestNavigator(new Assist(), {
@@ -46,7 +46,10 @@ test('First Bridle, auto-ride the road, then pilot and auto-fly without keeping 
   assert.match(questFor(p).name, /First Bridle/)
   run()
   assert.equal(lesson(p), 'straps')
+  // A rare mount drop would skip the rest of the strap lesson.
+  const roll = t.mock.method(Math, 'random', () => 0.5)
   for (let i = 0; i < 3; i++) mountLoot(p, 1, () => {})
+  roll.mock.restore()
   assert.equal(profile(p).straps, 3)
   run()
   assert.equal(rideChoice(p), 0)

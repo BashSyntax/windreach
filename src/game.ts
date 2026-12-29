@@ -576,15 +576,17 @@ export function migrate(data: Partial<Profile>): Profile {
   return p
 }
 const savedKeys = Object.keys(starter()) as (keyof Profile)[]
-export const profile = (p: Hero): Profile =>
-  ({
+export const profile = (p: Hero): Profile => {
+  RPG.sanitizeEquipment(p)
+  return {
     ...Object.fromEntries(savedKeys.map((k) => [k, p[k]])),
     ...Object.fromEntries(
       ['straps', 'trail', 'sky', 'patrols', 'patrolActive', 'journal']
         .filter((k) => p[k as keyof Profile] !== undefined)
         .map((k) => [k, p[k as keyof Profile]]),
     ),
-  }) as Profile
+  } as Profile
+}
 
 const kinds = [
   '',
@@ -966,6 +968,7 @@ export class Realm {
     this.inputs = new Map(s.inputs)
     this.time = s.time
     for (const h of this.heroes.values()) {
+      RPG.sanitizeEquipment(h)
       h.entityKind = 'player'
       reconcileJournal(h)
     }

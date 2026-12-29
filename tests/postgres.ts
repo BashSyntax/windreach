@@ -24,6 +24,7 @@ export async function database() {
       '005_whisper_receipts',
       '006_patrol',
       '007_party_mail',
+      '008_checkpoint_equipment',
     ]) {
       await db.exec(readFileSync('supabase/migrations/' + file + '.sql', 'utf8'))
     }

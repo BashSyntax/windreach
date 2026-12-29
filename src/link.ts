@@ -21,7 +21,7 @@ export class Link {
     else this.send(command)
   }
   state: Snapshot = { heroes: [], nodes: [], foes: [], events: [] }
-  hero: Hero = spawn('guest', starter())
+  hero!: Hero
   motion = still()
   events: Effect[] = []
   chat: Omit<Extract<ServerMessage, { type: 'chat' }>, 'type'>[] = []
@@ -54,7 +54,7 @@ export class Link {
   private elapsed = 0
   private stale = 0
   private sinceFrame = 0
-  private predicted = spawn('', starter())
+  private predicted = {} as Hero
   private stopped = false
   private connected = false
   get online() {
@@ -68,7 +68,11 @@ export class Link {
   }
   constructor(cloud?: SupabaseStorageProvider) {
     this.cloud = cloud
+    if (!cloud) this.hero = spawn('guest', starter())
     this.connect()
+  }
+  async hydrate() {
+    if (this.socket instanceof SupabaseRealtimeTransport) await this.socket.hydrate()
   }
   private connect() {
     const ws = (this.socket = this.cloud
@@ -76,6 +80,7 @@ export class Link {
       : new LocalWebSocketTransport())
     ws.start(
       (m: ServerMessage) => {
+        if (this.stopped || this.socket !== ws) return
         if (m.type === 'tradeState') this.trade = m
         else if (m.type === 'roster') this.roster = m.data
         else if ('request' in m) this.notices.push(m)

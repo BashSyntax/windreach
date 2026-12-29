@@ -42,6 +42,11 @@ Deno.serve(async (request) => {
     return Response.json(reply, { headers })
   } catch (e) {
     const msg = e instanceof Error ? e.message : ''
+    if (e instanceof postgres.PostgresError && e.code === '23505')
+      return Response.json(
+        { code: e.code, message: 'Equipment checkpoint conflict' },
+        { headers, status: 422 },
+      )
     if (msg === 'Lease expired') return error(msg, 410)
     if (msg === 'Slow down') return error(msg, 429)
     if (msg === 'Stale save version' || msg === 'Character unavailable') return error(msg, 409)

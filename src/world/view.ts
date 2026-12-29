@@ -243,6 +243,7 @@ export async function prepareView(canvas: HTMLCanvasElement, terrain: () => Prom
 }
 export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepareView>>) {
   const { renderer, scene, camera, magic, light, terrainUpdate } = prepared
+  terrainUpdate.prepare(link.hero.x, link.hero.z)
   const grace = new T.Mesh(
     new T.CylinderGeometry(1.12, 0.84, 2.85, 16, 1, true),
     new T.MeshBasicMaterial({
@@ -792,6 +793,10 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
       renderer.info.reset()
     }
     vfx.composer.render(dt)
+    if (import.meta.env.VITE_PLAYTEST === 'true') {
+      const log = (window as Window & { spawnFrames?: number[][] }).spawnFrames
+      if (log && log.length < 900) log.push([point.x, point.y, point.z])
+    }
     if (import.meta.env.VITE_PLAYTEST === 'true')
       Object.assign(window, { renderStats: renderer.info.render, orbit: arm })
     if (import.meta.env.VITE_PLAYTEST === 'true')

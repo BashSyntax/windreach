@@ -133,7 +133,7 @@ export function exchange(people: Hero[], d: Deal) {
     const g = p.growth
     p.gold += d.offers[1 - i].gold - d.offers[i].gold
     g.gear = g.gear.filter((v) => !sent[i].includes(v))
-    for (const v of sent[1 - i]) g.gear.push({ ...v, id: ++g.serial })
+    for (const v of sent[1 - i]) g.gear.push({ ...v, worn: false, id: ++g.serial })
     materials.forEach(
       (k, j) =>
         (g[k] +=

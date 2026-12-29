@@ -64,9 +64,10 @@ try {
   }
   assert.equal(manifest.totalBytes, total)
   console.log('Verified production assets', { count: paths.length, total, compressed })
+  const continuity = process.argv.includes('--continuity')
   const dock = process.argv.includes('--dock'),
-    ridge = dock || process.argv.includes('--ridge')
-  const widths = ridge ? [1280, 844, 390] : [1280, 844]
+    ridge = continuity || dock || process.argv.includes('--ridge')
+  const widths = continuity ? [1280] : ridge ? [1280, 844, 390] : [1280, 844]
   for (const width of widths) {
     const mobile = width !== 1280,
       area = ridge ? regions[widths.indexOf(width)] : undefined,
@@ -84,7 +85,8 @@ try {
       updates = [],
       visits = [],
       channels = new Set()
-    let guest = true,
+    let seeded = false,
+      guest = true,
       frames = 0,
       packets = 0
     const user = () => ({
@@ -180,7 +182,13 @@ try {
           return await send(session())
         }
         if (path.startsWith('/functions')) {
-          if (area && body.seq === 1) {
+          if (continuity && seeded && body.seq === 1) {
+            await page.waitForTimeout(1400)
+            assert.equal(await page.evaluate(() => window.spawnFrames.length), 0)
+            assert.ok(await page.isVisible('#accountGate'))
+          }
+          if (area && body.seq === 1 && !seeded) {
+            seeded = true
             await db.query(
               "update characters set level=30,world_pos=$2,progress=progress||jsonb_build_object('patrols',1) where id=$1",
               [body.id, { x: area.x + 16, z: area.z + 28 }],
@@ -225,6 +233,7 @@ try {
       if (r.status() >= 400) errors.push(r.url())
     })
     await page.addInitScript(() => {
+      window.spawnFrames = []
       window.gpu = {}
       const gl = WebGL2RenderingContext.prototype
       for (const name of ['Buffer', 'Program', 'Texture']) {
@@ -282,6 +291,56 @@ try {
         await page.waitForFunction((n) => document.querySelector('#zone').textContent === n, area.name)
         await page.waitForTimeout(1600)
         assert.ok((await page.isHidden('#quest')) && (await page.isHidden('#foldQuest')))
+        if (continuity) {
+          await page.keyboard.down('a')
+          await page.waitForTimeout(950)
+          await page.keyboard.up('a')
+          await page.waitForTimeout(450)
+          const commit = page.waitForResponse((r) => r.url().endsWith('/realm') && r.status() === 200)
+          const coords = await page.evaluate(() => {
+            const { x, y, z } = window.fixtureHero()
+            localStorage.windreachSolo = JSON.stringify({ x: 0, z: 11 })
+            dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }))
+            return [x, y, z]
+          })
+          await commit
+          const saved = (await db.query('select world_pos from characters where nickname=$1', [name]))
+            .rows[0].world_pos
+          assert.ok(Math.abs(saved.x - area.x - 16) > 1)
+          assert.deepEqual([saved.x, saved.y, saved.z], coords)
+          await page.reload()
+          await page.waitForFunction(() => window.spawnFrames.length > 0)
+          await snap('restored')
+          await page.waitForTimeout(10000)
+          const frames = await page.evaluate(() => window.spawnFrames)
+          assert.ok(frames.length > 100)
+          for (const point of frames)
+            for (const [i, x] of point.entries())
+              assert.ok(Math.abs(x - coords[i]) < 0.001, JSON.stringify({ coords, point }))
+          assert.equal(await page.innerText('#zone'), area.name)
+          assert.deepEqual(errors, [])
+          console.log('Reload continuity', saved, frames.length, 'frames', errors)
+          // Reload directly without waiting for the tab's final request to complete.
+          await page.keyboard.down('d')
+          await page.waitForTimeout(680)
+          await page.keyboard.up('d')
+          await page.waitForTimeout(450)
+          const exit = await page.evaluate(() => window.fixtureHero().x)
+          await page.reload()
+          await page.waitForFunction(() => window.spawnFrames.length > 0)
+          const first = await page.evaluate(() => window.spawnFrames[0])
+          const latest = (await db.query('select world_pos from characters where nickname=$1', [name]))
+            .rows[0].world_pos
+          assert.ok(
+            Math.abs(exit - saved.x) > 1 && Math.abs(first[0] - exit) < 0.01,
+            JSON.stringify({ exit, first, latest }),
+          )
+          assert.deepEqual(first, [latest.x, latest.y, latest.z])
+          assert.deepEqual(errors, [])
+          console.log('Immediate reload', first)
+          await page.close()
+          continue
+        }
         if (dock) {
           await page.waitForFunction(() => Number(document.querySelector('#online').textContent) > 0)
           await page.keyboard.press('j')

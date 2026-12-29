@@ -31,6 +31,8 @@ Buka SQL Editor → New query di proyek staging. Tempel isi lengkap masing-masin
 6. [006_patrol.sql](supabase/migrations/006_patrol.sql) menutup Frontier Patrol yang sudah dibayar dan memperbaiki status karakter lama.
 7. [007_party_mail.sql](supabase/migrations/007_party_mail.sql) menyimpan tanda terima per anggota grup. Segera deploy fungsi realm setelah migrasi ini karena kunci utama tabel pesan berubah.
 
+8. [008_checkpoint_equipment.sql](supabase/migrations/008_checkpoint_equipment.sql) memperbaiki konflik perlengkapan saat menyimpan. Jalankan sebelum deploy fungsi realm dan klien baru. Jika 001–007 sudah terpasang, cukup jalankan 008.
+
 Biarkan hanya skema API yang diperlukan terekspos. Jangan masukkan `wind_private` ke Exposed schemas. Cek hasil dengan query ini. Query pertama harus kosong. Query kedua harus menghasilkan lima nilai `false`.
 
 ```sql
@@ -125,9 +127,10 @@ Cadangkan database dan pastikan sesi lama sudah menyimpan progres. Jika baru mem
 npx supabase db query --remote --file supabase/migrations/005_whisper_receipts.sql
 npx supabase db query --remote --file supabase/migrations/006_patrol.sql
 npx supabase db query --remote --file supabase/migrations/007_party_mail.sql
+npx supabase db query --remote --file supabase/migrations/008_checkpoint_equipment.sql
 npx supabase functions deploy realm
-git add DEPLOY.md README.md CAMPAIGN-AUDIT.md server src tests supabase/migrations/006_patrol.sql supabase/migrations/007_party_mail.sql
-git commit -m "Retire completed patrols, improve mobile controls and sales, and deliver party chat"
+git add DEPLOY.md README.md CAMPAIGN-AUDIT.md server src tests supabase/migrations/006_patrol.sql supabase/migrations/007_party_mail.sql supabase/migrations/008_checkpoint_equipment.sql
+git commit -m "Fix equipment checkpoints and restore saved characters before rendering"
 git push origin main
 ```
 

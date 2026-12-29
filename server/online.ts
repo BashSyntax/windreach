@@ -13,9 +13,9 @@ import {
   type Effect,
 } from '../src/game.ts'
 import { Community, type SocialCommand } from '../src/community.ts'
-import { derived, recipe, expansionPrice, worn } from '../src/progression.ts'
+import { derived, recipe, expansionPrice, worn, sanitizeEquipment } from '../src/progression.ts'
 import { atStable, mountRecipe } from '../src/mounts.ts'
-import { arrival, clamp, floorAt, distance } from '../src/world/land.ts'
+import { arrival, BOUND, zone, clamp, floorAt, distance } from '../src/world/land.ts'
 import { elect, roomTopic, type Saved, type Input, type Reply } from '../src/backend/protocol.ts'
 import { validName } from '../src/classes.ts'
 
@@ -101,9 +101,46 @@ function motion(m: Motion) {
     face: Number.isFinite(m.face) ? m.face! % (2 * Math.PI) : undefined,
   }
 }
-const position = (h: Hero) => (h.room ? arrival : { x: h.x, z: h.z })
+// Only simulation output is persisted. Active instances have their own DB snapshot.
+const position = (h: Hero) =>
+  h.room
+    ? arrival
+    : {
+        x: h.x,
+        y: h.y,
+        z: h.z,
+        zone: zone(h.x, h.z),
+        hp: h.hp,
+        mp: h.mp,
+        yaw: h.yaw,
+        riding: h.riding,
+        flying: h.flying,
+      }
+export function restorePosition(h: Hero, pos: Saved['position'] | null) {
+  const stats = derived(h)
+  const valid =
+    pos &&
+    Number.isFinite(pos.x) &&
+    Number.isFinite(pos.z) &&
+    Math.max(Math.abs(pos.x), Math.abs(pos.z)) <= BOUND &&
+    (pos.hp === undefined || (Number.isFinite(pos.hp) && pos.hp > 0)) &&
+    (pos.y === undefined ||
+      (Number.isFinite(pos.y) && pos.y >= floorAt(pos.x, pos.z) - 0.01 && pos.y <= 130))
+  const p: Saved['position'] = valid ? pos : arrival
+  h.x = p.x
+  h.z = p.z
+  h.y = p.y ?? floorAt(p.x, p.z)
+  h.hp = Math.min(p.hp ?? stats.hp, stats.hp)
+  h.mp = Number.isFinite(p.mp) ? clamp(p.mp!, 0, stats.mana) : stats.mana
+  h.yaw = Number.isFinite(p.yaw) ? p.yaw! : 0
+  h.riding = p.riding !== undefined && h.mounts.includes(p.riding) ? p.riding : -1
+  h.flying = !!p.flying && h.riding >= 6
+  h.vy = h.speed = 0
+  h.downed = false
+}
 function apply(h: Hero, save: Saved) {
   Object.assign(h, starter(), save.profile)
+  sanitizeEquipment(h)
   h.armor = !!worn(h, 1)
   h.cloak = !!worn(h, 3)
   h.charm = !!worn(h, 4)
@@ -323,11 +360,9 @@ export async function advance(q: Query, uid: string, input: Input, clock?: numbe
     const save = await load(id)
     if (!me) {
       me = realm.join(id, save.profile, false)
-      const { x, z } = save.position
-      if (Math.max(Math.abs(x), Math.abs(z)) <= 300 && distance(save.position, arrival) > 0.1)
-        Object.assign(me, { x, z, y: floorAt(x, z) })
       hub.people.set(me.name, me)
-    }
+    } else apply(me, save)
+    if (!me.room) restorePosition(me, save.position)
     client = clients[id] = {
       budget: client ? Math.min(33000, (client.budget ?? 0) + Math.max(0, now - client.seen)) : 1000,
       session,

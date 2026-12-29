@@ -543,8 +543,10 @@ export function landscape(scene: T.Scene) {
     scene.add(obj)
     chunks.set(key, { obj, lod })
   }
-  schedule(0, 0)
-  while (jobs.length) work()
+  function prepare(x: number, z: number) {
+    schedule(x, z)
+    while (jobs.length) work()
+  }
   return Object.assign(
     (x: number, y: number, z: number, t: number) => {
       updateRidge(x, z, t)
@@ -555,7 +557,7 @@ export function landscape(scene: T.Scene) {
       const start = performance.now()
       while (jobs.length && performance.now() - start < 1.8) work()
     },
-    { clip },
+    { clip, prepare },
   )
 }
 

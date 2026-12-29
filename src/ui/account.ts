@@ -38,7 +38,8 @@ export async function accountGate(store: SupabaseStorageProvider): Promise<Role>
   await window.windreachBoot.ready()
   return new Promise<Role>((resolve) => {
     const enter = (role: Role) => {
-      gate.remove()
+      gate.hidden = false
+      box.innerHTML = '<p role="status">Restoring your character…</p>'
       history.replaceState(null, '', location.pathname)
       resolve(role)
     }

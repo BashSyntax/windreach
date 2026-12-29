@@ -25,7 +25,17 @@ export type Saved = {
   id: string
   version: number
   cp: number
-  position: { x: number; z: number }
+  position: {
+    x: number
+    z: number
+    y?: number
+    hp?: number
+    mp?: number
+    yaw?: number
+    riding?: number
+    flying?: boolean
+    zone?: string
+  }
   auto: Record<string, unknown>
   message?: string
 }

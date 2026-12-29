@@ -51,6 +51,19 @@ export const initialGrowth = (legacy = false) => ({
 })
 export type Growth = ReturnType<typeof initialGrowth>
 export const points = (p: Profile) => (p.level - 1) * 5 - p.growth.stats.reduce((a, b) => a + b, 0)
+// The last worn entry in inventory order wins, matching migration 008.
+export function sanitizeEquipment(p: Profile) {
+  const g = p.growth
+  let seen = 0
+  for (let i = g.gear.length - 1; i >= 0; i--) {
+    const item = g.gear[i]
+    if (!item.worn) continue
+    const bit = 1 << item.slot
+    if (seen & bit) item.worn = false
+    seen |= bit
+  }
+  for (const item of g.pending) if (item.worn) item.worn = false
+}
 export function addGear(p: Profile, slot: number, level: number, tier: number, wear = false) {
   const g = p.growth
   const item = {
@@ -59,7 +72,7 @@ export function addGear(p: Profile, slot: number, level: number, tier: number, w
     level,
     tier,
     plus: 0,
-    worn: wear && !g.gear.some((v) => v.slot === slot && v.worn),
+    worn: wear && g.gear.length < p.bagCapacity && !g.gear.some((v) => v.slot === slot && v.worn),
   }
   if (g.gear.length < p.bagCapacity) g.gear.push(item)
   else g.pending.push(item)
@@ -68,6 +81,7 @@ export function addGear(p: Profile, slot: number, level: number, tier: number, w
 export function restoreGrowth(p: Profile, old?: Growth) {
   if (old) {
     p.growth = structuredClone(old)
+    sanitizeEquipment(p)
     return
   }
   p.growth = initialGrowth(true)
@@ -312,6 +326,7 @@ export function pickup(p: Hero) {
   g.iron += g.supplies[1]
   g.stars += g.supplies[2]
   g.supplies.fill(0)
+  sanitizeEquipment(p)
   g.gear.push(...g.pending.splice(0, p.bagCapacity - g.gear.length))
 }
 export const compatible = (p: Profile, i: Gear) => !i.job || i.job === p.role
@@ -369,6 +384,7 @@ export const actions = [
 ] as const
 export type ProgressAction = (typeof actions)[number]
 export function progress(p: Hero, action: ProgressAction, args: string) {
+  sanitizeEquipment(p)
   if (action === 'sellBatch') return sellBatch(p, args)
   if (action === 'autoEquip' || action === 'strip') return dress(p, action === 'autoEquip')
   if (!/^\d+(,\d+)*$/.test(args) && action !== 'smith' && action !== 'respec') return 'Invalid selection'

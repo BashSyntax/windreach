@@ -1,7 +1,7 @@
 import { presentPlayers, characterId, playerTarget } from '../entities.ts'
 import type { RealtimeChannel } from '@supabase/supabase-js'
 import { roles, validName } from '../classes.ts'
-import { derived } from '../progression.ts'
+import { derived, sanitizeEquipment } from '../progression.ts'
 import {
   Realm,
   starter,
@@ -76,6 +76,87 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
   private next = 0
   private last = 0
   private failures = 0
+  private paused = false
+  private stateRevision = 0
+  private scheduled = false
+  private renewed = false
+  // During unload a second request cannot overtake an outstanding checkpoint.
+  // Keep only the unacknowledged input journal in this tab, never a spawn snapshot.
+  private get recoveryKey() {
+    return 'windreach:exit:' + this.id
+  }
+  private rememberExit() {
+    if (this.paused || !this.pending || this.pending.seq < 2 || this.failures) return
+    try {
+      const requests = [this.pending]
+      if (this.runs.length)
+        requests.push({ ...this.pending, seq: this.pending.seq + 1, commands: [], runs: this.runs })
+      sessionStorage.setItem(this.recoveryKey, JSON.stringify({ at: Date.now(), requests }))
+    } catch {
+      /* Storage can be disabled. The keepalive request still runs. */
+    }
+  }
+  private async recoverExit() {
+    let exit: { at: number; requests: Input[] }
+    try {
+      const raw = sessionStorage.getItem(this.recoveryKey)
+      if (!raw) return
+      sessionStorage.removeItem(this.recoveryKey)
+      exit = JSON.parse(raw)
+      if (
+        !Number.isFinite(exit.at) ||
+        Math.abs(Date.now() - exit.at) > 60000 ||
+        !Array.isArray(exit.requests) ||
+        exit.requests.length > 2
+      )
+        return
+    } catch {
+      return
+    }
+    await this.wake()
+    if (!this.jwt || this.stopped) return
+    // Realm rejects a journal from any superseded lease. Duplicate sequences only
+    // acknowledge the prior transaction. No replay response can set the avatar.
+    for (const intent of exit.requests) {
+      if (
+        intent?.id !== this.id ||
+        !Number.isSafeInteger(intent.seq) ||
+        intent.seq < 2 ||
+        intent.session !== exit.requests[0].session
+      )
+        return
+      const response = await this.post(intent, false)
+      if (!response.ok || this.stopped) return
+      const reply: Reply = await response.json()
+      if (this.stopped || !Number.isSafeInteger(reply.version)) return
+      this.store.version = Math.max(this.store.version, reply.version)
+    }
+  }
+  async hydrate() {
+    await this.recoverExit()
+    while (!this.hero && !this.stopped && !this.paused) {
+      const delay = this.next - performance.now()
+      if (delay > 0) await new Promise<void>((resolve) => setTimeout(resolve, Math.ceil(delay)))
+      await this.poll()
+    }
+    if (!this.hero || this.stopped || this.paused) throw Error('Hydration failed')
+    this.receive({
+      type: 'state',
+      tick: ++this.tick,
+      ack: this.seq,
+      data: this.realm.forPlayer(this.realm.snapshot(), this.hero),
+    })
+  }
+  private pause() {
+    this.paused = true
+    this.force = false
+    this.status('Save paused')
+    this.receive({
+      type: 'chat',
+      name: 'Realm',
+      text: 'Checkpoint failed. Saving paused. Reconnect before continuing.',
+    })
+  }
   private busy = false
   private stopped = false
   private force = false
@@ -102,7 +183,14 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
     )
     window.addEventListener('online', () => void this.wake(), { signal })
     window.addEventListener('offline', () => this.status('Reconnecting'), { signal })
-    window.addEventListener('pagehide', () => this.flush(), { signal })
+    window.addEventListener(
+      'pagehide',
+      (event) => {
+        this.flush()
+        if (!event.persisted) this.rememberExit()
+      },
+      { signal },
+    )
     const { data } = this.store.sdk.auth.onAuthStateChange((_event, session) => {
       this.jwt = session?.access_token ?? ''
     })
@@ -126,7 +214,7 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
       if (this.stopped) return
       this.presenceKey = ''
       if (!this.main) this.subscribe()
-      else if (this.available && this.hero) this.status('Online')
+      else if (this.available && !this.paused && this.hero) this.status('Online')
       if (!this.hero) this.urgent = true
     } catch {
       this.status('Reconnecting')
@@ -354,7 +442,8 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
       .subscribe((state) => {
         this.available = state === 'SUBSCRIBED'
         if (this.available) this.presenceKey = ''
-        if (!this.stopped && this.hero) this.status(this.available ? 'Online' : 'Reconnecting')
+        if (!this.stopped && !this.paused && this.hero)
+          this.status(this.available ? 'Online' : 'Reconnecting')
       })
     this.tell = sdk
       .channel('windreach:tell:' + this.id, { config: { private: true } })
@@ -513,6 +602,7 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
       .subscribe()
   }
   send(m: Command) {
+    if (this.paused || this.stopped) return
     if (m.type === 'move') {
       this.motion = m.motion
       this.moving = !!(m.motion.x || m.motion.z || m.motion.lift)
@@ -538,7 +628,7 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
     return Math.min(0.025, this.time)
   }
   sample(dt: number) {
-    if (this.stopped || document.hidden) return
+    if (this.stopped || this.paused || document.hidden) return
     const now = performance.now(),
       h = this.hero
     if (h) {
@@ -681,11 +771,21 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
       }
     }
     if (
+      !this.scheduled &&
       !this.busy &&
       now >= this.next &&
-      (this.pending || this.urgent || now - this.last >= 25000 || this.steps >= 1100)
-    )
-      void this.poll()
+      (this.pending ||
+        this.urgent ||
+        now - this.last >= 25000 ||
+        this.steps >= 1100 ||
+        this.runs.length >= 320)
+    ) {
+      this.scheduled = true
+      setTimeout(() => {
+        this.scheduled = false
+        if (!document.hidden) void this.poll()
+      }, 0)
+    }
   }
   private refreshPresence = 0
   private outgoing: Effect[] = []
@@ -723,11 +823,15 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
       flush: true,
     }
     this.sync = false
-    if (this.hero) input.auto = JSON.parse(localStorage['assist:' + this.id] || '{}')
+    if (this.hero)
+      try {
+        input.auto = JSON.parse(localStorage['assist:' + this.id] || '{}')
+      } catch {
+        /* Ignore invalid preferences. */
+      }
     return input
   }
   private async post(body: object, keepalive: boolean) {
-    if (!keepalive) await new Promise<void>((resolve) => setTimeout(resolve, 0))
     const data = JSON.stringify(body)
     // Browsers reject keepalive request bodies over 64 KiB, even for
     // visibility changes where the tab remains alive.
@@ -744,50 +848,57 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
     })
   }
   private async poll() {
-    if (this.stopped || this.busy) return
+    if (
+      this.stopped ||
+      this.busy ||
+      this.paused ||
+      (performance.now() < this.next && (!this.force || this.failures))
+    )
+      return
+    const revision = ++this.stateRevision
     this.busy = true
     const now = performance.now()
     this.urgent = false
     try {
       if (!this.jwt) await this.wake()
+      if (this.stopped) return
       if (!this.jwt) throw Error('No session')
+      // Only intent runs go over the wire. Keep the prediction and server profile canonical.
+      if (this.hero) sanitizeEquipment(this.hero)
       const pending = (this.pending ??= this.input())
       const closing = this.force || document.hidden
       this.force = false
 
       const response = await this.post(pending, closing)
       if (this.stopped) return
-      if (response.status === 410) {
-        await this.store.current(this.id)
-        this.session = crypto.randomUUID()
-        this.seq = 0
-        this.pending = undefined
-        this.hero = undefined
-        this.runs = []
-        this.steps = 0
-        this.urgent = true
-        throw Error('Resume')
+      if (!response.ok) {
+        const detail = await response.text()
+        if (this.stopped) return
+        if (/23505|idx_equipped_one/.test(detail)) return this.pause()
+        if (response.status === 401 && !this.renewed) {
+          this.renewed = true
+          await this.store.sdk.auth.refreshSession()
+          throw Error('Refresh session')
+        }
+        // A pagehide save can commit between roster fetch and first lease acquisition.
+        if (response.status === 409 && !this.hero && !this.renewed) {
+          this.renewed = true
+          const entry = await this.store.current(this.id)
+          pending.version = entry.version
+          throw Error('Refresh lease')
+        }
+        if (response.status < 500 && response.status !== 429 && response.status !== 408) return this.pause()
+        throw Error('Temporary realm failure')
       }
-      if (response.status === 409) {
-        // Never replay an old tab's action list over a newer character lease.
-        this.close()
-        location.hash = 'characters'
-        location.reload()
-        return
-      }
-      if (response.status === 401) {
-        await this.store.sdk.auth.refreshSession()
-        throw Error('Session expired')
-      }
-      if (response.status === 400) {
-        this.pending = undefined
-        this.seq--
-        this.receive({ type: 'chat', name: 'Realm', text: 'Command rejected. Check your selection.' })
-        return
-      }
-      if (!response.ok) throw Error('Retry')
       const reply: Reply = await response.json()
-      if (this.stopped) return
+      if (this.stopped || revision !== this.stateRevision || this.session !== pending.session) return
+      if (
+        !Number.isSafeInteger(reply.version) ||
+        reply.version < this.store.version ||
+        !reply.frame.heroes.some((v) => v.id === this.id)
+      )
+        return this.pause()
+      this.renewed = false
       this.pending = undefined
       this.failures = 0
       this.next = performance.now() + 100
@@ -808,8 +919,10 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
       const ahead = !transition && this.steps > 0 && this.progress(this.hero!) !== this.checkpointProgress
       if (transition) {
         this.realm = new Realm()
-        this.hero = this.realm.join(this.id, profile(server), false)
-        Object.assign(this.hero, server)
+        sanitizeEquipment(server)
+        this.hero = server
+        this.realm.heroes.set(this.id, server)
+        this.realm.inputs.set(this.id, still())
         this.join(server.room)
       } else {
         if (!ahead) {
@@ -856,21 +969,28 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
     } catch {
       if (this.stopped) return
       if (!this.available || this.failures > 0) this.status('Reconnecting')
-      this.next = performance.now() + Math.min(16000, 300 * 2 ** Math.min(6, this.failures++))
+      if (++this.failures > 5) return this.pause()
+      this.next =
+        performance.now() + Math.min(30000, 1000 * 2 ** (this.failures - 1) * (1 + Math.random() * 0.3))
     } finally {
       this.busy = false
-      if (this.force && !this.pending && !this.stopped) void this.poll()
+      if (this.force && !this.pending && !this.stopped && !this.paused) {
+        if (this.steps || this.commands.length || this.acts.length) void this.poll()
+        else this.force = false
+      }
     }
   }
   flush() {
-    if (this.stopped || !this.hero || !this.jwt) return
+    if (this.stopped || this.paused || !this.hero || !this.jwt) return
+    if (!this.pending && !this.steps && !this.commands.length && !this.acts.length) return
     this.force = true
     this.urgent = true
-    if (!this.busy && !this.pending) void this.poll()
+    if (!this.busy) void this.poll()
   }
   close() {
     if (this.stopped) return
     this.stopped = true
+    this.stateRevision++
     this.controller.abort()
     for (const channel of [this.main, this.inbox, this.tell, this.zone])
       if (channel) void this.store.sdk.removeChannel(channel)
