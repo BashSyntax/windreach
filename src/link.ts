@@ -174,7 +174,22 @@ export class Link {
         )
       return
     }
-    if (this.solo) this.chat.push({ name: this.hero.name, text })
+    if (!this.id && /^\/p /i.test(text)) {
+      this.chat.push({
+        name: this.hero.name,
+        lane: 'Party',
+        key: key ?? crypto.randomUUID(),
+        text: text.slice(3),
+        delivery: 'Disconnected',
+      })
+      return
+    }
+    if (this.solo)
+      this.chat.push(
+        /^\/p /i.test(text)
+          ? { name: 'Realm', lane: 'Party', text: 'Join a party first' }
+          : { name: this.hero.name, text },
+      )
     else this.send({ type: 'chat', text, key })
   }
   dispose() {

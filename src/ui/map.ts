@@ -17,8 +17,10 @@ import {
   TILE,
   zone,
 } from '../world/land.ts'
+import { regions, regionAt, species } from '../world/frontier.ts'
 import { goalFor, type Hero, type Snapshot } from '../game.ts'
 const markerLocations: [string, { x: number; z: number }][] = [
+  ...regions.map((r): [string, Point] => [r.name, r]),
   ['Sunspire Keep', keep],
   ['Amberwood', grove],
   ['Titan’s Sanctum', nest],
@@ -44,7 +46,8 @@ export function cartography() {
       const h = elevationAt(i, j)
       const gr = noise(x * 0.054, z * 0.054)
       const c =
-        h < 0
+        regionAt(x, z)?.map ??
+        (h < 0
           ? [46, 135, 172]
           : h < 1
             ? [216, 189, 117]
@@ -56,7 +59,7 @@ export function cartography() {
                   ? [44, 104, 70]
                   : gr > -0.24
                     ? [89, 141, 72]
-                    : [145, 170, 69]
+                    : [145, 170, 69])
       const slope = h < 0 ? 0 : clamp(h - elevationAt(i - 1, j - 1), -3, 3) * 12
       const lum = slope + r() * 17 + gr * 11 + noise(x * 0.022, z * 0.022) * 15
       const p = ((z + extent) * diameter + x + extent) * 4
@@ -69,7 +72,7 @@ export function cartography() {
     const x = Math.round((r() - 0.5) * diameter),
       z = Math.round((r() - 0.5) * diameter)
     const h = elevationAt(Math.floor(x / TILE), Math.floor(z / TILE))
-    if (h < 1 || h > 30 || noise(x * 0.054, z * 0.054) < -0.05) continue
+    if (regionAt(x, z) || h < 1 || h > 30 || noise(x * 0.054, z * 0.054) < -0.05) continue
     g.fillStyle = '#183e39a8'
     g.beginPath()
     g.moveTo(x - 2.6, z + 2)
@@ -82,6 +85,9 @@ export function cartography() {
   g.strokeStyle = '#f9dc92'
   g.lineWidth = 2
   g.beginPath()
+  g.moveTo(-98, 0)
+  g.lineTo(238, 0)
+  g.lineTo(238, 238)
   g.moveTo(0, 0)
   g.bezierCurveTo(-30, -24, -42, -74, -16, -68)
   g.lineTo(20, -68)
@@ -131,19 +137,29 @@ export function cartography() {
         c.shadowColor = '#ff4f00'
         c.shadowBlur = 8
       }
-      if (full) {
+      const area = regions.find((r) => r === at)
+      if (area && full) {
+        c.font = 'bold 14px Inter'
+        c.textAlign = 'center'
+        for (const [i, line] of [area.name, 'Lv ' + area.range].entries()) {
+          c.strokeText(line, 0, 42 + i * 16)
+          c.fillText(line, 0, 42 + i * 16)
+        }
+      } else if (full) {
         c.textAlign = 'center'
         c.font = 'bold 16px Inter, sans-serif'
-        c.strokeText(name, 0, 28)
-        c.fillText(name, 0, 28)
+        const y = at === meadow ? 68 : at === ironwood ? -62 : at.x === 0 ? -31 : at === gate ? 51 : 28
+        c.strokeText(name, 0, y)
+        c.fillText(name, 0, y)
       }
       c.restore()
     }
     for (const a of [...state.heroes, ...state.foes, ...state.nodes]) {
       if (('boss' in a && a.boss) || ('wait' in a && a.wait) || a.id === p.id) continue
       c.beginPath()
-      c.arc(X(a.x), Z(a.z), 'boss' in a ? 4 : 5, 0, Math.PI * 2)
-      c.fillStyle = 'boss' in a ? '#ff5c35' : 'hp' in a ? 'white' : '#36faff'
+      const elite = 'boss' in a && 'level' in a && species[a.level]?.elite
+      c.arc(X(a.x), Z(a.z), elite ? 7 : 'boss' in a ? (full ? 3 : 4) : 5, 0, Math.PI * 2)
+      c.fillStyle = elite ? '#ffc244' : 'boss' in a ? '#ff5c35' : 'hp' in a ? 'white' : '#36faff'
       c.lineWidth = 1.7
       c.stroke()
       c.fill()

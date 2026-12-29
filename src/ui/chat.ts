@@ -17,6 +17,8 @@ export function chatPanel(link: Link, open: () => void, notify: (text: string) =
   const badges = [document.getElementById('talk')!, tabs.lastElementChild!].map((el) =>
     el.appendChild(document.createElement('sup')),
   )
+  const partyBadge = tabs.querySelector('[data-lane=Party]')!.appendChild(document.createElement('sup'))
+  let partyUnread = 0
   let lane = 'All',
     peer = '',
     last = '',
@@ -24,9 +26,13 @@ export function chatPanel(link: Link, open: () => void, notify: (text: string) =
   function refresh() {
     for (const b of tabs.querySelectorAll('button'))
       b.setAttribute('aria-pressed', String(b.dataset.lane === lane))
-    for (const badge of badges) {
-      badge.hidden = !unread
-      badge.textContent = String(unread)
+    for (const [badge, count] of [
+      [badges[0], unread + partyUnread],
+      [badges[1], unread],
+      [partyBadge, partyUnread],
+    ] as const) {
+      badge.hidden = !count
+      badge.textContent = String(count)
     }
     for (const row of feed.querySelectorAll('p'))
       row.hidden = lane !== 'All' && row.dataset.channel !== lane
@@ -44,6 +50,7 @@ export function chatPanel(link: Link, open: () => void, notify: (text: string) =
   }
   function select(channel: string, name = '') {
     lane = channel
+    if (lane === 'Party') partyUnread = 0
     if (lane === 'Whisper') {
       peer = name || last || peer
       unread = 0
@@ -60,7 +67,7 @@ export function chatPanel(link: Link, open: () => void, notify: (text: string) =
   target.onclick = () => {
     peer = ''
     select('All')
-    input.focus()
+    open()
   }
   function whisper(name: string) {
     select('Whisper', name)
@@ -93,13 +100,21 @@ export function chatPanel(link: Link, open: () => void, notify: (text: string) =
           notify('Whisper from ' + name + ' · ' + text.slice(0, 56))
         } else if (!peer) peer = name
       }
-    } else author.textContent = (channel === 'Party' ? '[Party] ' : '') + m.name + ':'
+    } else {
+      author.textContent =
+        (channel === 'Party' ? '[Party] ' : '') + m.name + ':' + (m.delivery ? ' ' + m.delivery : '')
+      if (channel === 'Party' && !out && !previous) {
+        chime()
+        if (input.hidden || lane !== 'Party') partyUnread++
+      }
+    }
     row.append(author, document.createTextNode(' ' + text))
     if (m.delivery && m.delivery !== 'Sending…') {
       const retry = document.createElement('button')
       retry.type = 'button'
       retry.textContent = 'Failed · Tap to retry'
-      retry.onclick = () => link.say('/w ' + m.peer + ' ' + text, m.key)
+      retry.onclick = () =>
+        link.say(channel === 'Party' ? '/p ' + text : '/w ' + m.peer + ' ' + text, m.key)
       row.append(retry)
     }
     if (!previous) feed.append(row)
@@ -120,6 +135,9 @@ export function chatPanel(link: Link, open: () => void, notify: (text: string) =
     } else if (/^\/(w|r|p)\b/i.test(text) && !/^\/p .+/i.test(text)) {
       notify('Use /w Name message, /r message or /p message')
       return false
+    } else if (/^\/p /i.test(text)) {
+      select('Party')
+      link.say(text)
     } else if (lane === 'Whisper' && !text.startsWith('/')) {
       if (!peer) {
         notify('Choose a rider or use /w Name message')
@@ -136,6 +154,7 @@ export function chatPanel(link: Link, open: () => void, notify: (text: string) =
     whisper,
     opened() {
       if (lane === 'Whisper') unread = 0
+      if (lane === 'Party') partyUnread = 0
       refresh()
     },
   }

@@ -1,3 +1,4 @@
+import { roleIcon } from './icons.ts'
 import { distance } from '../world/land.ts'
 import type { Hero } from '../game.ts'
 import type { Link } from '../link.ts'
@@ -15,6 +16,7 @@ export function rosterUI(
   blocked: Set<string>,
   announce: (text: string) => void,
   talk: (name?: string) => void,
+  signal: AbortSignal,
   context: (name: string, index: number) => void,
 ) {
   const app = document.getElementById('hud')!
@@ -79,7 +81,69 @@ export function rosterUI(
     const r = link.roster.pending.find((r) => r.id === name)
     if (r && (op === 'accept' || op === 'decline' || op === 'cancel')) respond(r, op)
   }
-  card.onclick = panel.onclick = handler
+  card.onclick = panel.onclick = party.onclick = handler
+  const key = 'windreach.partyHud'
+  let x = 10,
+    y = innerHeight < 500 ? 159 : 266,
+    collapsed = false
+  try {
+    const pos = JSON.parse(localStorage.getItem(key) ?? 'null')
+    if (Number.isFinite(pos?.x) && Number.isFinite(pos?.y)) {
+      x = pos.x
+      y = pos.y
+      collapsed = !!pos.collapsed
+    }
+  } catch {
+    /* storage is optional */
+  }
+  party.innerHTML = '<header><span></span><button type="button"></button></header><section></section>'
+  const handle = party.querySelector('header')!,
+    toggleParty = handle.querySelector('button')!,
+    rows = party.querySelector('section')!
+  function place(save = false) {
+    if (party.hidden) return
+    x = Math.max(4, Math.min(innerWidth - party.offsetWidth - 4, x))
+    y = Math.max(4, Math.min(innerHeight - party.offsetHeight - 4, y))
+    party.style.transform = 'translate3d(' + x + 'px,' + y + 'px,0)'
+    if (save)
+      try {
+        localStorage.setItem(key, JSON.stringify({ x, y, collapsed }))
+      } catch {
+        /* private browsing */
+      }
+  }
+  function fold() {
+    rows.hidden = collapsed
+    party.classList.toggle('compact', collapsed)
+    toggleParty.textContent = collapsed ? '▾' : '−'
+    toggleParty.setAttribute('aria-label', collapsed ? 'Expand party' : 'Collapse party')
+    toggleParty.setAttribute('aria-expanded', String(!collapsed))
+  }
+  fold()
+  toggleParty.onclick = () => {
+    collapsed = !collapsed
+    fold()
+    place(true)
+  }
+  let drag: { id: number; dx: number; dy: number } | undefined
+  handle.onpointerdown = (e) => {
+    if (e.button || drag || toggleParty.contains(e.target as Node)) return
+    handle.setPointerCapture(e.pointerId)
+    drag = { id: e.pointerId, dx: e.clientX - x, dy: e.clientY - y }
+  }
+  handle.onpointermove = (e) => {
+    if (drag?.id !== e.pointerId) return
+    x = e.clientX - drag.dx
+    y = e.clientY - drag.dy
+    place()
+  }
+  handle.onlostpointercapture = (e) => {
+    if (drag?.id === e.pointerId) {
+      drag = undefined
+      place(true)
+    }
+  }
+  window.addEventListener('resize', () => place(), { signal })
   function update() {
     const me = link.hero.name,
       { pending } = link.roster
@@ -154,22 +218,33 @@ export function rosterUI(
         '"></progress></div>'
       card.innerHTML = incoming.slice(0, 1).map(requestRow).join('')
       party.hidden = !members.length
-      party.innerHTML = members.length
-        ? 'Party' +
-          members
-            .map(
-              (p) =>
-                '<div>' +
-                esc(p.name) +
-                (live.has(p.name) ? ' <span class="liveDot">●</span> Lv ' + p.level : ' · Offline') +
-                '<progress value="' +
-                p.hp +
-                '" max="' +
-                (p.maxHealth ?? maxHP(p.level)) +
-                '"></progress></div>',
-            )
-            .join('')
-        : ''
+      handle.querySelector('span')!.textContent = 'Party (' + members.length + ')'
+      rows.innerHTML = members
+        .map((p) => {
+          const role = live.get(p.name)?.role ?? p.role
+          const control =
+            p.name === me
+              ? action('leave', 'Leave')
+              : members[0]?.name === me
+                ? action('kick', 'Kick', p.name)
+                : ''
+          return (
+            '<div>' +
+            (role ? roleIcon(0, role) : '') +
+            '<span>' +
+            esc(p.name) +
+            (live.has(p.name) ? '' : ' · Offline') +
+            '</span>' +
+            control +
+            '<progress value="' +
+            p.hp +
+            '" max="' +
+            (p.maxHealth ?? maxHP(p.level)) +
+            '"></progress></div>'
+          )
+        })
+        .join('')
+      place()
       if (!panel.hidden) {
         panel.querySelector('.switches')!.innerHTML = ['Party', 'Friends', 'Requests', 'Online']
           .map((t) =>

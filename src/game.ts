@@ -1,3 +1,4 @@
+import { element, frontierPacks, species } from './world/frontier.ts'
 import type { TradeCommand, TradeNotice } from './trade.ts'
 import { Encounters, center as arenaX, type Overview } from './encounters.ts'
 import * as RPG from './progression.ts'
@@ -286,7 +287,9 @@ export function questFor(p: Profile, index = p.quest) {
   }
   return q
 }
-export const goalFor = (p: Profile) => (!p.quest && p.growth.legacy ? town[p.progress] : questFor(p).goal)
+export const patrolComplete = (p: Profile) => p.quest === 7 && !!p.patrols && !p.patrolActive
+export const goalFor = (p: Profile) =>
+  patrolComplete(p) ? undefined : !p.quest && p.growth.legacy ? town[p.progress] : questFor(p).goal
 export const matchesQuest = (q: number, m: Foe) =>
   q === 1
     ? m.level <= 2
@@ -305,6 +308,7 @@ export const maxHP = (lv: number) => 120 + 20 * (lv - 1)
 export const needed = (lv: number) => 100 * lv
 export type Profile = ReturnType<typeof initialStable> & {
   patrols?: number
+  patrolActive?: boolean
   straps?: number
   trail?: number
   sky?: number
@@ -437,6 +441,7 @@ export const extras = [
   'encounter',
   'unstuck',
   'elder',
+  'acceptPatrol',
   'merchant',
   'buy',
   'gear',
@@ -569,7 +574,7 @@ export const profile = (p: Hero): Profile =>
   ({
     ...Object.fromEntries(savedKeys.map((k) => [k, p[k]])),
     ...Object.fromEntries(
-      ['straps', 'trail', 'sky', 'patrols']
+      ['straps', 'trail', 'sky', 'patrols', 'patrolActive']
         .filter((k) => p[k as keyof Profile] !== undefined)
         .map((k) => [k, p[k as keyof Profile]]),
     ),
@@ -690,7 +695,15 @@ function constrainFoe(m: Foe) {
   if (m.boss) return
   if (excluded(m)) Object.assign(m, m.home)
   // Authored packs stay inside the plateau even during knockback or overlapping pushes.
-  if (huntingGround(m.home) && (m.aggroTargetId || m.evading)) {
+  if (species[m.level]) {
+    const area = element(m.level)
+    const hunting = m.aggroTargetId || m.evading
+    const center = hunting ? m.home : area
+    const dx = hunting ? 40 : 28,
+      dz = hunting ? 40 : 24
+    m.x = clamp(m.x, center.x - dx, Math.min(300, center.x + dx))
+    m.z = clamp(m.z, center.z - dz, center.z + dz)
+  } else if (huntingGround(m.home) && (m.aggroTargetId || m.evading)) {
     m.x = clamp(m.x, 29, 188)
     m.z = clamp(m.z, -36, 36)
   } else if (huntingGround(m.home)) {
@@ -714,13 +727,14 @@ export class Realm {
   constructor() {
     const monster = (x: number, z: number, level: number) => {
       if (level !== 7 && !huntingGround({ x, z })) return
-      const max = health[level]
+      const wild = species[level],
+        max = wild?.hp ?? health[level]
       this.foes.push({
-        id: 'm' + this.foes.length,
+        id: wild ? 'ridge' + this.foes.length : level === 7 ? 'm40' : 'm' + this.foes.length,
         x,
         z,
         level,
-        kind: kinds[level],
+        kind: wild ? (wild.elite ? 'Elite · ' : '') + wild.name : kinds[level],
         max,
         hp: max,
         y: floorAt(x, z),
@@ -744,6 +758,7 @@ export class Realm {
         }
       for (const z of [-37, 37]) this.nodes.push({ x: field.x, z, wait: 0, id: 'c' + this.nodes.length })
     }
+    for (const { x, z, level } of frontierPacks()) monster(x, z, level)
     monster(nest.x, 0, 7)
   }
   private freeSpot(p: Hero) {
@@ -807,8 +822,13 @@ export class Realm {
     }
   }
   reconcile(p: Hero) {
+    if (p.quest === 7) {
+      if (patrolComplete(p)) p.progress = 0
+      else if (p.progress >= quests[7].count) this.advance(p, 7)
+      return
+    }
     if (p.growth.legacy) return
-    if ([1, 3, 5, 6, 7].includes(p.quest) && p.progress >= quests[p.quest].count && !lesson(p))
+    if ([1, 3, 5, 6].includes(p.quest) && p.progress >= quests[p.quest].count && !lesson(p))
       this.advance(p, p.quest)
     const ranks = p.growth.ranks
     if (!p.quest && p.progress && ranks.slice(0, 5).some(Boolean) && ranks.slice(5).some(Boolean))
@@ -825,12 +845,15 @@ export class Realm {
     }
   }
   advance(p: Hero, index: number) {
-    if (p.quest !== index) return
+    if (p.quest !== index || patrolComplete(p)) return
     if (lesson(p) && !(index === 4 && lesson(p) === 'fly' && p.sky === skyRings.length)) return
     const q = questFor(p)
     if (++p.progress < q.count) return
     p.progress = 0
-    if (index === 7) p.patrols = (p.patrols ?? 0) + 1
+    if (index === 7) {
+      p.patrols = (p.patrols ?? 0) + 1
+      p.patrolActive = false
+    }
     p.quest = Math.min(p.quest + 1, quests.length - 1)
     if (index || p.growth.legacy) p.potions += [10, 5, 5, 0, 0, 0, 0, 0][index]
     p.greater += [0, 0, 0, 6, 5, 8, 0, 0][index]
@@ -1061,12 +1084,13 @@ export class Realm {
       for (const id of team) {
         const ally = this.heroes.get(id)
         if (!ally || distance(ally, m) > 48) continue
-        this.award(ally, m.boss ? 170 : 24, 0)
+        const wild = species[m.level]
+        this.award(ally, wild ? m.level * (wild.elite ? 16 : 5) : m.boss ? 170 : 24, 0)
         RPG.spoils(ally, m.boss ? 7 : m.level)
         mountLoot(ally, m.level, (text) => this.message(ally, text))
-        ally.lootGold += m.boss ? 80 : 7
+        ally.lootGold += wild ? m.level * (wild.elite ? 4 : 1) : m.boss ? 80 : 7
         if (Math.random() < 0.28) ally.lootPotions++
-        if (!ally.armor && m.level >= 4 && Math.random() < 0.1) ally.lootArmor = true
+        if (!wild && !ally.armor && m.level >= 4 && Math.random() < 0.1) ally.lootArmor = true
         if (m.boss) ally.lootGear += 3
         if (ally.collect) this.collect(ally)
         if (
@@ -1149,6 +1173,12 @@ export class Realm {
       p.collect = k === 'autoLoot'
       if (p.collect) this.collect(p)
       return
+    }
+    if (k === 'acceptPatrol') {
+      if (!patrolComplete(p) || p.flying || distance(p, town[0]) > 5.6) return
+      p.progress = 0
+      p.patrolActive = true
+      return this.message(p, 'Frontier Patrol accepted')
     }
     if (k === 'elder' || k === 'merchant' || k === 'buy' || k === 'gear') {
       const npc = k === 'elder' ? 0 : 1
@@ -1689,6 +1719,24 @@ export class Realm {
           })
         continue
       }
+      // Sleeping ridge packs do not participate in distant separation scans.
+      if (
+        species[m.level] &&
+        !m.aggroTargetId &&
+        !m.evading &&
+        m.hp === m.max &&
+        !m.warning &&
+        !m.strike &&
+        distance(m, m.home) < 0.15
+      ) {
+        let nearby = false
+        for (const h of this.heroes.values())
+          if (distance(m, h) < 52) {
+            nearby = true
+            break
+          }
+        if (!nearby) continue
+      }
       if (!m.boss && excluded(m)) Object.assign(m, m.home, { y: floorAt(m.home.x, m.home.z) })
       if (m.boss && !Array.from(this.heroes.values()).some(canFight)) {
         Object.assign(m, m.home, {
@@ -1713,7 +1761,9 @@ export class Realm {
           (provoked.flying && Math.abs(provoked.y - m.y) > 14 && !m.stun) ||
           provoked.grace ||
           distance(provoked, m.home) > 40 ||
-          (huntingGround(m.home) && (provoked.x < 29 || provoked.x > 188 || Math.abs(provoked.z) > 36)))
+          (!species[m.level] &&
+            huntingGround(m.home) &&
+            (provoked.x < 29 || provoked.x > 188 || Math.abs(provoked.z) > 36)))
       ) {
         m.evading = true
         m.aggroTargetId = undefined
@@ -1778,9 +1828,9 @@ export class Realm {
               !h.flying &&
               !excluded(h) &&
               Math.abs(h.y - m.y) < 4 &&
-              distance(h, m.blast) < (m.level === 6 ? 3 : 2.1)
+              distance(h, m.blast) < (m.level >= 6 ? 3 : 2.1)
             )
-              this.hurt(h, m, 7 + m.level * 1.6)
+              this.hurt(h, m, (7 + m.level * 1.6) * (species[m.level]?.elite ? 1.55 : 1))
           }
         }
         continue
@@ -1824,7 +1874,7 @@ export class Realm {
           continue
         }
         m.cd = m.boss ? 3.6 : 2.05
-        m.warning = m.boss ? 1.25 : m.level === 6 ? 0.45 : 0.38
+        m.warning = m.boss ? 1.25 : m.level >= 6 ? 0.45 : 0.38
         m.victim = target.id
         m.blast = { x: target.x, z: target.z }
       }

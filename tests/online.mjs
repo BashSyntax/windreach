@@ -3,6 +3,7 @@
 import { build, preview } from 'vite'
 import { chromium } from 'playwright'
 import { database, alice, bob } from './postgres.ts'
+import { regions } from '../src/world/frontier.ts'
 import { mail } from '../server/whispers.ts'
 import { advance } from '../server/online.ts'
 import { mkdtempSync, rmSync, mkdirSync, readFileSync, readdirSync } from 'node:fs'
@@ -63,13 +64,17 @@ try {
   }
   assert.equal(manifest.totalBytes, total)
   console.log('Verified production assets', { count: paths.length, total, compressed })
-  for (const width of [1280, 844]) {
-    const mobile = width === 844,
-      uid = mobile ? bob : alice,
-      name = mobile ? 'guest7' : 'Kaelen'
+  const ridge = process.argv.includes('--ridge')
+  const widths = ridge ? [1280, 844, 390] : [1280, 844]
+  for (const width of widths) {
+    const mobile = width !== 1280,
+      area = ridge ? regions[widths.indexOf(width)] : undefined,
+      uid = width === 390 ? crypto.randomUUID() : mobile ? bob : alice,
+      name = width === 390 ? 'Selene' : mobile ? 'guest7' : 'Kaelen'
+    if (width === 390) await db.query('insert into auth.users values($1,true)', [uid])
     await db.query('update auth.users set is_anonymous=true where id=$1', [uid])
     const page = await browser.newPage({
-      viewport: { width, height: mobile ? 390 : 720 },
+      viewport: { width, height: width === 390 ? 844 : mobile ? 390 : 720 },
       isMobile: mobile,
       hasTouch: mobile,
     })
@@ -174,6 +179,13 @@ try {
           return await send(session())
         }
         if (path.startsWith('/functions')) {
+          if (area && body.seq === 1) {
+            await db.query(
+              "update characters set level=30,world_pos=$2,progress=progress||jsonb_build_object('patrols',1) where id=$1",
+              [body.id, { x: area.x + 16, z: area.z + 28 }],
+            )
+            await db.query('update character_quests set quest_id=7 where character_id=$1', [body.id])
+          }
           const result = await db.transaction((tx) =>
             (body.mail ? mail : advance)(async (s, p) => (await tx.query(s, p)).rows, uid, body),
           )
@@ -265,6 +277,52 @@ try {
       await click('#begin')
       await page.waitForFunction((n) => document.getElementById('name')?.textContent.includes(n), name)
       if (await page.isVisible('#enterFull')) await click('#enterFull button:last-child')
+      if (area) {
+        await page.waitForFunction((n) => document.querySelector('#zone').textContent === n, area.name)
+        await page.waitForTimeout(1600)
+        assert.ok((await page.isHidden('#quest')) && (await page.isHidden('#foldQuest')))
+        await snap('ridge')
+        for (const [w, h] of [
+          [1280, 720],
+          [844, 390],
+          [390, 844],
+        ]) {
+          await page.setViewportSize({ width: w, height: h })
+          await page.waitForTimeout(250)
+          await page.screenshot({ path: 'playtest/' + area.name.split(' ')[0] + '-' + w + '.png' })
+        }
+        await page.setViewportSize({ width, height: width === 390 ? 844 : mobile ? 390 : 720 })
+        await page.keyboard.press('j')
+        await page.getByText('Frontier Patrol · Completed').waitFor()
+        await page.keyboard.press('Escape')
+        await page.keyboard.press('m')
+        await snap('ridge-map')
+        assert.ok(
+          await page
+            .locator('#panel')
+            .evaluate(
+              (el) => el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1,
+            ),
+        )
+        assert.match(await page.innerText('.atlasKey .here'), new RegExp(area.name))
+        await page.keyboard.press('Escape')
+        await page.evaluate(() => (window.framesSeen.length = 0))
+        const before = visits.filter((p) => p.endsWith('/realm')).length
+        await page.keyboard.press('z')
+        await page.waitForSelector('#assist.running')
+        await page.waitForTimeout(6000)
+        const fps = await page.evaluate(() =>
+          Math.round((1000 * window.framesSeen.length) / window.framesSeen.reduce((a, b) => a + b, 0)),
+        )
+        const calls = visits.filter((p) => p.endsWith('/realm')).length - before
+        console.log(area.name, { width, fps, calls, errors })
+        await snap('ridge-combat')
+        assert.ok(fps >= 59, 'Expected 60 Hz combat rendering')
+        assert.equal(calls, 0)
+        assert.deepEqual(errors, [])
+        await page.close()
+        continue
+      }
       await page.keyboard.down('w')
       await page.waitForTimeout(900)
       await page.keyboard.up('w')
@@ -314,6 +372,16 @@ try {
       assert.ok((await page.locator('.heroList').textContent()).includes(second))
       await snap('roster')
       await click('#leaveAccount')
+      if (mobile && process.argv.includes('--ui')) {
+        await db.query(
+          "update character_quests set quest_id=5 where status='active' and character_id=(select id from characters where nickname=$1)",
+          [name],
+        )
+        await db.query(
+          'update characters set level=6,currencies=currencies||\'{"potions":4}\' where nickname=$1',
+          [name],
+        )
+      }
       await db.query('update characters set gold=230,save_version=save_version+1 where nickname=$1', [name])
       await db.query(
         "insert into character_items(character_id,serial_no,template_id,slot,item_level,rarity) select id,20,'helm',2,2,'Common' from characters where nickname=$1",
@@ -368,7 +436,7 @@ try {
         console.log('25s checkpoint window', { width, sustained })
         assert.ok(sustained >= 1 && sustained <= 2)
       }
-      if (mobile) {
+      if (mobile && !process.argv.includes('--ui')) {
         await page.keyboard.press('Enter')
         await page.fill('#entry', '/unstuck')
         await page.keyboard.press('Enter')
@@ -471,6 +539,48 @@ try {
       await desktop.bringToFront()
       await desktop.locator('#incoming [data-op=accept]').click()
       await page.bringToFront()
+      for (const [w, h, vh] of [
+        [390, 844, 424],
+        [844, 390, 175],
+      ]) {
+        await page.setViewportSize({ width: w, height: h })
+        await click('#talk')
+        for (const lane of ['Global', 'Party', 'Whisper', 'All']) {
+          await click('#chat [data-lane=' + lane + ']')
+          assert.ok(await page.evaluate(() => document.activeElement.id !== 'entry'))
+        }
+        await snap('read-' + w)
+        await page.tap('#entry')
+        await page.evaluate((height) => {
+          Object.defineProperty(visualViewport, 'height', { configurable: true, value: height })
+          Object.defineProperty(visualViewport, 'offsetTop', { configurable: true, value: 8 })
+          visualViewport.dispatchEvent(new Event('resize'))
+          visualViewport.dispatchEvent(new Event('scroll'))
+        }, vh)
+        await page.keyboard.type('Ready for the trail')
+        assert.ok(
+          await page.evaluate(() => {
+            return (
+              document.activeElement.id === 'entry' &&
+              ['#entry', '#chatSend', '#chatClose', '#messages'].every((s) => {
+                const r = document.querySelector(s).getBoundingClientRect()
+                return (
+                  r.top >= visualViewport.offsetTop &&
+                  r.bottom <= visualViewport.height + visualViewport.offsetTop + 1 &&
+                  r.height >= 24
+                )
+              })
+            )
+          }),
+        )
+        await snap('lift-' + w)
+        await click('#chatClose')
+        await page.evaluate(() => {
+          delete visualViewport.height
+          delete visualViewport.offsetTop
+          visualViewport.dispatchEvent(new Event('resize'))
+        })
+      }
       for (const method of ['tap', 'form', 'android', 'keycode', 'composition']) {
         await click('#talk')
         await page.fill('#entry', 'Hello ' + method)
@@ -564,6 +674,32 @@ try {
       await page.locator('#messages').getByText('Case check', { exact: false }).waitFor()
       await page.keyboard.press('Escape')
       await page.keyboard.press('b')
+      const touchSession = await page.context().newCDPSession(page)
+      for (const [w, h] of [
+        [390, 844],
+        [844, 390],
+      ]) {
+        await page.setViewportSize({ width: w, height: h })
+        const grid = page.locator('.gridBag')
+        await grid.evaluate((el) => (el.scrollTop = 0))
+        const b = await grid.boundingBox()
+        const swipe = (type, ratio) =>
+          touchSession.send('Input.dispatchTouchEvent', {
+            type,
+            touchPoints: type === 'touchEnd' ? [] : [{ x: b.x + 25, y: b.y + ratio * b.height }],
+          })
+        await swipe('touchStart', 0.86)
+        for (let i = 1; i <= 8; i++) {
+          await swipe('touchMove', 0.86 - i * 0.09)
+          await page.waitForTimeout(30)
+        }
+        await swipe('touchEnd', 0)
+        await page.waitForTimeout(450)
+        await snap('bag-' + w)
+        assert.ok(await grid.evaluate((el) => el.scrollTop > 8), 'Inventory scroll at ' + w)
+        await grid.evaluate((el) => (el.scrollTop = 0))
+      }
+      await touchSession.detach()
       await click('[data-piece="21"]')
       await click('[data-wear]')
       const remoteWeapon = async (plus) =>
@@ -590,13 +726,82 @@ try {
       await page.fill('#entry', 'Only our party')
       await page.locator('#chatSend').tap()
       await desktop.bringToFront()
+      await desktop.screenshot({ path: 'playtest/party-expanded.png' })
+      await desktop.locator('#chat [data-lane=Party] sup').filter({ hasText: '1' }).waitFor()
       await desktop.locator('#chat [data-lane=Party]').click()
       await desktop
         .locator('#messages [data-channel=Party]')
         .filter({ hasText: 'Only our party' })
         .waitFor()
       await desktop.locator('#chat [data-lane=All]').click()
-      await desktop.keyboard.press('Escape')
+      await desktop
+        .locator('#messages [data-channel=Party]')
+        .filter({ hasText: 'Only our party' })
+        .waitFor()
+      await desktop.fill('#entry', '/p Take the east road')
+      await desktop.keyboard.press('Enter')
+      await page.bringToFront()
+      await click('#talk')
+      await page
+        .locator('#messages [data-channel=Party]')
+        .filter({ hasText: 'Take the east road' })
+        .waitFor()
+      await click('#chat [data-lane=All]')
+      await page
+        .locator('#messages [data-channel=Party]')
+        .filter({ hasText: 'Take the east road' })
+        .waitFor()
+      await click('#chatClose')
+      for (const tab of [desktop, page]) {
+        await tab.bringToFront()
+        await tab.locator('#party header button').click()
+        const pill = tab.locator('#party')
+        const start = await pill.boundingBox()
+        assert.ok(start.width < 150 && start.height < 46)
+        const { width, height } = tab.viewportSize()
+        if (tab === page) {
+          const session = await tab.context().newCDPSession(tab)
+          for (const [type, x, y] of [
+            ['touchStart', start.x + 20, start.y + 14],
+            ['touchMove', width / 2, height / 2],
+            ['touchMove', width - 1, height - 1],
+            ['touchEnd', 0, 0],
+          ]) {
+            await session.send('Input.dispatchTouchEvent', {
+              type,
+              touchPoints: type === 'touchEnd' ? [] : [{ x, y }],
+            })
+          }
+          await session.detach()
+        } else {
+          await tab.mouse.move(start.x + 20, start.y + 14)
+          await tab.mouse.down()
+          await tab.mouse.move(width - 1, height - 1, { steps: 6 })
+          await tab.mouse.up()
+        }
+        const end = await pill.boundingBox()
+        assert.ok(end.x > start.x && end.x + end.width <= width && end.y + end.height <= height)
+        const saved = await tab.evaluate(() => JSON.parse(localStorage['windreach.partyHud']))
+        assert.ok(saved.collapsed && Math.abs(saved.x - end.x) < 1 && Math.abs(saved.y - end.y) < 1)
+        await tab.mouse.move(end.x + 20, end.y + 14)
+        await tab.mouse.down()
+        await tab.mouse.move(width * 0.56, 100, { steps: 5 })
+        await tab.mouse.up()
+        await tab.locator('#talk').click()
+        await tab.locator('#chat [data-lane=Party]').click()
+        await tab.screenshot({ path: 'playtest/cloud-party-' + width + '.png' })
+        if (tab === page) {
+          await tab.setViewportSize({ width: height, height: width })
+          await tab.waitForFunction(() => {
+            const rect = document.querySelector('#party').getBoundingClientRect()
+            return rect.left >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight
+          })
+          await tab.screenshot({ path: 'playtest/cloud-party-' + height + '.png' })
+          await tab.setViewportSize({ width, height })
+        }
+        await tab.locator('#chat [data-lane=All]').click()
+        await tab.keyboard.press('Escape')
+      }
       await page.bringToFront()
       await page.keyboard.press('o')
       const wallets = async () =>
@@ -666,20 +871,83 @@ try {
       await page.keyboard.press('j')
       await click('[data-route=shop]')
       await click('#openMerchant')
-      assert.ok(await page.isDisabled('#merchant [data-product="22"]'))
+      const market = page.locator('#merchant')
+      const inspect = market.locator('.inspector')
+      await click('#merchant [data-product="22"]')
+      assert.match(await inspect.innerText(), /Locked/)
+      await market.locator('[data-key=category]').selectOption('2')
+      await market.locator('[data-key=rarity]').selectOption('1')
+      assert.equal(await market.locator('[data-product="-1"]').count(), 0)
+      await market.locator('[data-key=rarity]').selectOption('0')
+      await market.locator('[data-key=sort]').selectOption('2')
+      await click('#merchant [data-select]')
+      assert.equal(await market.locator('[data-protected][aria-pressed=true]').count(), 0)
+      await click('#merchant [data-add]')
+      assert.ok(await market.locator('[data-staged="21"]').count())
+      assert.equal(await market.locator('[data-staged="22"]').count(), 0)
+      await click('#merchant [data-all]')
+      await click('#merchant [data-return]')
+      assert.equal(await market.locator('[data-staged]').count(), 0)
+      await market.locator('[data-key=category]').selectOption('0')
       await click('#merchant [data-product="-1"]')
-      await page.locator('#merchant input').press('ArrowRight')
+      await market.locator('input').press('ArrowRight')
       await click('#merchant [data-product="21"]')
+      const details = await inspect.innerText()
+      assert.match(details, /Unit Sell Price/)
+      await click('#merchant [data-add]')
+      await click('#merchant [data-staged="21"]')
+      assert.equal(await inspect.innerText(), details)
+      for (const [w, h] of [
+        [1280, 720],
+        [390, 844],
+        [844, 390],
+      ]) {
+        await page.setViewportSize({ width: w, height: h })
+        await page.screenshot({ path: 'playtest/cloud-merchant-' + w + '.png' })
+        assert.ok(
+          await market.evaluate((el) => {
+            if (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1) return false
+            return [...el.querySelectorAll('.sellGrid')].every((grid) => {
+              const slots = [...grid.children].map((b) => b.getBoundingClientRect())
+              return (
+                slots.length &&
+                slots.every(
+                  (r, i) =>
+                    Math.abs(r.width - r.height) < 1 &&
+                    slots
+                      .slice(i + 1)
+                      .every((t) => t.top >= r.bottom || t.left >= r.right || t.right <= r.left),
+                )
+              )
+            })
+          }),
+        )
+      }
+      for (const word of [
+        'Player Inventory',
+        'NPC Sell Box',
+        'Select All',
+        'Add to Sell Box',
+        'Return to Bag',
+        'Total Payout: 38 Gold',
+      ])
+        assert.ok((await market.innerText()).includes(word))
       await click('#merchant [data-submit]')
-      await page.locator('#merchant').getByText('Sell valuable items').waitFor()
-      await snap('merchant')
-      assert.ok(await page.locator('#merchant').evaluate((el) => el.scrollHeight <= el.clientHeight + 1))
-      await page.setViewportSize({ width: 1280, height: 720 })
-      await page.screenshot({ path: 'playtest/cloud-merchant-1280.png' })
-      await page.setViewportSize({ width: 844, height: 390 })
+      assert.match(await page.innerText('#confirmSale'), /3 items for 38 Gold/)
+      await page.locator('#confirmSale').getByText('Cancel').click()
+      assert.equal((await wallets())[1], lunaris - 9)
       await click('#merchant [data-submit]')
+      await click('#confirmSale [data-confirm]')
       await page.waitForTimeout(700)
       assert.equal((await wallets())[1], lunaris - 9 + 38)
+      assert.deepEqual(
+        (
+          await db.query(
+            "select serial_no from character_items i join characters c on c.id=i.character_id where c.nickname='guest7' and serial_no in (21,22)",
+          )
+        ).rows,
+        [{ serial_no: 22 }],
+      )
       await desktop.bringToFront()
       await open(desktop)
       await desktop.locator('#finder [data-expedition=summon]').click()

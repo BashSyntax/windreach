@@ -41,7 +41,7 @@ export function socialUI(
     timer = window.setTimeout(() => (toast.hidden = true), 3700)
   }
   const trade = tradeUI(link, announce, signal)
-  const network = rosterUI(link, blocked, announce, talk, (name, index) => {
+  const network = rosterUI(link, blocked, announce, talk, signal, (name, index) => {
     const p = link.directory.find((h) => h.name === name)
     if (p) {
       open(0, 0, p)

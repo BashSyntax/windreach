@@ -17,7 +17,7 @@ function setup(role: (typeof roles)[number] = 'Mage') {
 }
 test('Every pack spawns on the clear plateau and returns when pulled toward Haven', () => {
   const { p, realm } = setup()
-  const packs = realm.foes.filter((m) => !m.boss)
+  const packs = realm.foes.filter((m) => !m.boss && m.level <= 6)
   assert.equal(packs.length, 40)
   for (const f of packs) {
     assert.ok(huntingGround(f) && fieldEdge(f.x, f.z) <= 20)

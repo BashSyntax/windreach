@@ -37,6 +37,38 @@ timer.connect(document)
 const controller = new AbortController()
 const { signal } = controller
 const ui = hud(link, view, signal)
+// Some mobile browsers synthesize a click after a short drag below
+// their native pan threshold. Leave scrolling entirely to the browser.
+let swipe: { id: number; y: number; dragged: boolean } | undefined
+const capture = { signal, capture: true, passive: true }
+document.addEventListener(
+  'pointerdown',
+  (e) => {
+    swipe =
+      e.pointerType === 'touch' && (e.target as Element).closest('[data-scrollable=true],#messages')
+        ? { id: e.pointerId, y: e.clientY, dragged: false }
+        : undefined
+  },
+  capture,
+)
+document.addEventListener(
+  'pointermove',
+  (e) => {
+    if (swipe?.id === e.pointerId && Math.abs(e.clientY - swipe.y) > 8) swipe.dragged = true
+  },
+  capture,
+)
+document.addEventListener(
+  'click',
+  (e) => {
+    if (swipe?.dragged && e.detail && (e.target as Element).closest('[data-scrollable=true],#messages')) {
+      e.stopImmediatePropagation()
+      e.preventDefault()
+    }
+    swipe = undefined
+  },
+  { signal, capture: true },
+)
 const held = new Set<string>()
 const actions = ['KeyR', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'KeyH', 'KeyF', 'Digit5']
 const camera = view.input
@@ -340,7 +372,7 @@ function joystick(e: PointerEvent) {
 pad.addEventListener(
   'pointerdown',
   (e) => {
-    if (thumb !== -1) return
+    if (ui.modal() || thumb !== -1) return
     thumb = e.pointerId
     quest.cancel(link.hero)
     view.world.nav.cancel()

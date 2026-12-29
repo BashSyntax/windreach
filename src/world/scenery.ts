@@ -1,3 +1,4 @@
+import { regions, regionAt, ridgeRoad } from './frontier.ts'
 import * as T from 'three'
 import { Batch, shade, leaves, stone } from './mesh.ts'
 import {
@@ -197,23 +198,40 @@ function buildChunk(cx: number, cz: number, lod: number) {
       const cliff = h > 30 + noise(mid * 0.088, mz * 0.088) * 6
       const snowy = h > 44 + noise(mid * 0.09, mz * 0.09) * 6
       const beach = h <= 0.625
-      const tint = arena
-        ? Math.abs(radius - 38) < 0.65 || Math.abs(radius - 13) < 0.55
-          ? 0xdba958
-          : (i + j) % 2
-            ? 0x778399
-            : 0x838da3
-        : paved
-          ? paving(mid, mz)
-          : snowy
-            ? 0xf0faff
-            : cliff
-              ? 0x8996a3
-              : beach
-                ? 0xe8c077
-                : dirt
-                  ? 0xc1975d
-                  : pick(grass, r)
+      const area = regionAt(mid, mz)
+      const tint = area
+        ? ridgeRoad(mid, mz)
+          ? area === regions[0]
+            ? 0x8396bb
+            : 0x8a7381
+          : area === regions[0]
+            ? l > 0.91
+              ? 0xe2efff
+              : 0xabcdea
+            : area === regions[1]
+              ? l > 0.97
+                ? 0x52333c
+                : 0x302935
+              : l > 0.95
+                ? 0x4a4587
+                : 0x292a58
+        : arena
+          ? Math.abs(radius - 38) < 0.65 || Math.abs(radius - 13) < 0.55
+            ? 0xdba958
+            : (i + j) % 2
+              ? 0x778399
+              : 0x838da3
+          : paved
+            ? paving(mid, mz)
+            : snowy
+              ? 0xf0faff
+              : cliff
+                ? 0x8996a3
+                : beach
+                  ? 0xe8c077
+                  : dirt
+                    ? 0xc1975d
+                    : pick(grass, r)
       const c = shade(tint, (beach || snowy ? 1 : l) * (0.89 + r() * 0.21))
       const north = elevationAt(i, j - lod),
         south = elevationAt(i, j + lod),
@@ -248,6 +266,17 @@ function buildChunk(cx: number, cz: number, lod: number) {
         if (i + lod === (cx + 1) * 24) wall(h - 16, x + w - 0.003, z + w, x + w - 0.003, z)
         if (j === cz * 24) wall(h - 16, x + w, z + 0.003, x, z + 0.003)
         if (j + lod === (cz + 1) * 24) wall(h - 16, x, z + w - 0.003, x + w, z + w - 0.003)
+      }
+      if (area) {
+        if (near) {
+          const vein = Math.sin(mid * 0.22 + Math.sin(mz * 0.29) * 0.6) + Math.sin(mz * 0.16)
+          if (!dirt && Math.abs(vein) < 0.085 && area !== regions[0])
+            herbs.top(x, h + 0.024, z, w, w, area.glow)
+          if (!dirt && r() < 0.075) herbs.top(mid, h + 0.031, mz, 0.2 + r() * 0.34, 0.22, area.glow)
+          if (dirt && Math.abs(mid - area.x) > 1.4 && Math.abs(mz) > 1.4)
+            land.top(x, h + 0.025, z, w, w, area.rock)
+        }
+        continue
       }
       if (arena || paved || h < 0.7 || cliff) continue
       const dist = Math.hypot(mid, mz)
@@ -389,6 +418,7 @@ function paving(x: number, z: number) {
 }
 export function landscape(scene: T.Scene) {
   scene.add(landmarks())
+  const updateRidge = ridgeScenery(scene)
   const masonry = new Batch(),
     fire = new Batch(),
     y = 23.75
@@ -502,11 +532,123 @@ export function landscape(scene: T.Scene) {
   schedule(0, 0)
   while (jobs.length) work()
   return (x: number, y: number, z: number, t: number) => {
+    updateRidge(x, z, t)
     riderPosition.set(x, y + 1.2, z)
     mist.position.y = Math.sin(t * 4.2) * 0.12
     spray.position.y = 1.17 - ((t * 5) % 2.51)
     schedule(x, z)
     const start = performance.now()
     while (jobs.length && performance.now() - start < 1.8) work()
+  }
+}
+
+// Three static batches and one shared particle cloud per region, culled as a unit.
+// Keep the road and the inner 60 by 48 combat floor clear of vertical props.
+function ridgeScenery(scene: T.Scene) {
+  const glow = new T.MeshBasicMaterial({ vertexColors: true, color: new T.Color(2, 1.6, 2) })
+  const groups = regions.map((area, index) => {
+    const r = random(874 + index),
+      ground = new Batch(),
+      light = new Batch(),
+      floating = new Batch(),
+      dust = new Batch()
+    const { x, z, rock, glow: color } = area
+    const y = 23.75
+    for (let i = 0; i < 96; i++) {
+      const along = r() * 94 - 47,
+        edge = (i % 2 ? 1 : -1) * (35 + 10 * r())
+      const u = x + (i % 4 < 2 ? along : edge),
+        v = z + (i % 4 < 2 ? edge : along)
+      if (Math.abs(u - x) < 6 || Math.abs(v - z) < 6) continue
+      const h = 3 + 9 * r()
+      if (index === 0 && i % 3) {
+        ground.box(u, y + h * 0.25, v, 0.78, h * 0.5, 0.78, 0x51415a)
+        for (let k = 0; k < 4; k++) {
+          const size = (4 - k) * h * 0.105
+          ground.box(u, y + h * (0.35 + k * 0.18), v, size, h * 0.24, size, 0x215067)
+          ground.box(u, y + h * (0.425 + k * 0.18), v, size + 0.1, h * 0.095, size + 0.1, 0xe5f7ff)
+        }
+      } else {
+        const width = index === 1 ? 2 + r() * 3 : 1.6
+        for (let j = 0; j < 4; j++) {
+          const w = width * (1 - j * 0.2)
+          ground.box(u, y + (h * (j + 0.5)) / 4, v, w, h * 0.26, w, shade(rock, 0.78 + r() * 0.42))
+          if (j === 1 || i % 4 === 0)
+            light.box(u, y + (h * (j + 0.94)) / 4, v, w + 0.06, 0.18, w + 0.06, color)
+        }
+        light.box(u, y + h, v, 0.47, 0.75, 0.47, color)
+      }
+    }
+    for (const side of [-1, 1]) {
+      if (index === 0) {
+        tower(ground, x + 39, y, z + side * 39, 4.8, 14, r, false)
+        for (let k = 0; k < 16; k++) {
+          const u = x - 39 + k * 5,
+            h = 6 + r() * 15
+          ground.box(u, y + h / 2, z + side * 50, 6, h, 6, rock)
+          ground.box(u, y + h, z + side * 50, 6.4, 1.5, 6.4, 0xe8f9ff)
+        }
+      }
+      for (let k = 0; k < 6; k++) {
+        const u = x + side * (30 + r() * 2),
+          v = z - 26 + k * 10
+        if (index === 2) {
+          floating.box(u, y + 7, v, 2.7, 10, 2.7, rock)
+          for (const dy of [3, 9, 12]) floating.box(u, y + dy, v, 3, 0.35, 3, color)
+          for (const s of [-1, 1])
+            for (let j = -2; j <= 2; j++)
+              floating.box(
+                u + 1.4 * s,
+                y + 6 + j * 0.68,
+                v + (2 - Math.abs(j)) * 0.38,
+                0.14,
+                0.74,
+                0.52,
+                0xc097ff,
+              )
+        } else {
+          for (let n = -1; n <= 1; n++) {
+            const h = (n === 0 ? 4.2 : 2.1) + r() * 1.8
+            ground.box(u + n, y + h / 2, v + n * 0.5, 0.96, h, 1, index === 0 ? 0x468ecc : 0x201b2d)
+            light.box(u + n, y + h * 0.72, v + n * 0.5, 1, 0.2, 1.03, color)
+            light.box(u + n, y + h, v + n * 0.5, 0.69, 0.85, 0.68, color)
+          }
+        }
+      }
+      // The paired beacons mark the safe causeway between fields.
+      for (const dz of [-50, -44, 44, 50]) {
+        const u = x + side * 4.5
+        ground.box(u, y + 1.45, z + dz, 1.5, 2.9, 1.5, rock)
+        light.box(u, y + 3, z + dz, 1.1, 0.75, 1.1, color)
+      }
+    }
+    for (let i = 0; i < 400; i++) {
+      const s = 0.045 + r() * 0.09
+      dust.box(
+        x + 72 * r() - 36,
+        y + 12 * r() - 2,
+        z + 72 * r() - 36,
+        s,
+        index === 1 ? s * 2 : s,
+        s,
+        index ? color : 0xffffff,
+      )
+    }
+    const group = new T.Group(),
+      particles = dust.mesh(glow, false),
+      runes = floating.pos.length ? floating.mesh(stone) : undefined
+    group.add(ground.mesh(stone), light.mesh(glow, false), particles)
+    if (runes) group.add(runes)
+    scene.add(group)
+    return { area, group, runes, particles }
+  })
+  return (x: number, z: number, t: number) => {
+    for (const { area, group, runes, particles } of groups) {
+      group.visible = Math.abs(x - area.x) < 130 && Math.abs(z - area.z) < 130
+      if (!group.visible) continue
+      if (runes) runes.position.y = Math.sin(t * 1.3) * 0.65
+      particles.position.y = area === regions[0] ? 3 - (t % 4) : t % 4
+      particles.position.x = Math.sin(t) * 0.8
+    }
   }
 }

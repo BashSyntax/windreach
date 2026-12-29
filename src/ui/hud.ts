@@ -1,3 +1,4 @@
+import { regions, regionAt } from '../world/frontier.ts'
 import { chatPanel } from './chat.ts'
 import { lesson } from '../mounts.ts'
 import { accountSettings } from './account.ts'
@@ -12,7 +13,17 @@ import { FullscreenManager } from './fullscreen.ts'
 import { QuestNavigator } from '../questNavigator.ts'
 import { assistUI } from './assist.ts'
 import { socialUI } from './social.ts'
-import { goalFor, comboTimes, crystalsAt, questFor, needed, quests, kit, type Action } from '../game.ts'
+import {
+  patrolComplete,
+  goalFor,
+  comboTimes,
+  crystalsAt,
+  questFor,
+  needed,
+  quests,
+  kit,
+  type Action,
+} from '../game.ts'
 import type { Link } from '../link.ts'
 import { distance, zone, town } from '../world/land.ts'
 import type { createView } from '../world/view.ts'
@@ -91,7 +102,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
   <small id="loanBadge" hidden>Trial Flying Mount Active</small><div id="mountBar"></div><button id="interact" hidden data-act="gather"><kbd>G</kbd> Gather crystal</button>
   <div id="chat"><div id="messages"></div>
    <button id="talk">${icon('chat')} <kbd>Enter</kbd> Chat</button>
-   <form id="chatForm" hidden action="javascript:void(0)" autocomplete="off"><input hidden id="entry" enterkeyhint="send" autocorrect="off" maxlength="160" placeholder="Message the realm…" aria-label="Realm chat"><button type="submit" id="chatSend">Send ➤</button></form>
+   <form id="chatForm" hidden action="javascript:void(0)" autocomplete="off"><input hidden id="entry" enterkeyhint="send" autocorrect="off" maxlength="160" placeholder="Message the realm…" aria-label="Realm chat"><button type="submit" id="chatSend">Send</button><button type="button" aria-label="Close chat" id="chatClose">×</button></form>
   </div>
   <div id="dock">
     <div id="ride" hidden><kbd>Space</kbd> Ascend <kbd>C</kbd> Descend <kbd>Shift</kbd> Boost <kbd>F</kbd> Dismount</div>
@@ -348,19 +359,27 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
       q.task + (q.count > 1 || (h.quest === 6 && !lesson(h)) ? ' · ' + h.progress + ' / ' + q.count : '')
     content.className = tab
     if (tab === 'map')
-      content.innerHTML = `<canvas id="atlas" width="760" height="760"></canvas><p>◆ Quest　 <span class="red">●</span> Enemy　 <span class="cyan">●</span> Crystal　 ▲ Rider</p>`
+      content.innerHTML = `<canvas id="atlas" width="760" height="760"></canvas>
+        <aside class="atlasKey"><h3>Eastern hunting grounds</h3>
+        ${regions.map((r) => '<div class="' + (regionAt(h.x, h.z) === r ? 'here' : '') + '"><b style="color:#' + r.glow.toString(16) + '">◆</b> ' + r.name + '<small>Lv ' + r.range + '</small></div>').join('')}
+        <p>Follow the east road beyond Ironwood, then turn south at Frostveil.</p>
+        <section><span>◆ Quest</span><span class="red">● Enemy</span><span class="elite">● Elite</span><span class="cyan">● Crystal</span><span>▲ Rider</span></section></aside>`
     panels.open(tab)
     if (tab === 'book')
-      content.innerHTML = `<h3>${q.name}</h3><p>${mission}</p>
-    <p>${!h.growth.legacy && (!h.quest || h.quest === 2 || lesson(h)) ? q.task : ['Use E near the two marked townsfolk. Follow the east road to the meadow.', 'Hunt boars and moss slimes east of town. Z toggles Auto.', 'Use R or skills 1–5 against slimes and young wolves.', 'Continue east past the meadow. Hunt stalkers and direwolves.', 'Mount with F and climb with Space. Fly west above the gold arch.', 'Return to Sanctuary Haven for supplies or hunt golems in Ironwood.', 'Dismount inside the west arena. Leave the red circle before it erupts.', 'Patrol either hunting ground.'][h.quest]}</p>
+      content.innerHTML =
+        (patrolComplete(h)
+          ? '<h3>Frontier Patrol · Completed</h3><p>Visit Elder Kael for an optional repeatable bounty.</p><button data-tab="map">View world map</button>'
+          : `<h3>${q.name}</h3><p>${mission}</p>
+    <p>${!h.growth.legacy && (!h.quest || h.quest === 2 || lesson(h)) ? q.task : ['Use E near the two marked townsfolk. Follow the east road to the meadow.', 'Hunt boars and moss slimes east of town. Z toggles Auto.', 'Use R or skills 1–5 against slimes and young wolves.', 'Continue east past the meadow. Hunt stalkers and direwolves.', 'Mount with F and climb with Space. Fly west above the gold arch.', 'Return to Sanctuary Haven for supplies or hunt golems in Ironwood.', 'Dismount inside the west arena. Leave the red circle before it erupts.', 'Hunt any six non-boss foes.'][h.quest]}</p>
     <div class="reward">+${q.xp} XP · ${q.reward}</div><button data-route="objective">Navigate</button> ${h.quest === 5 ? '<button data-route="shop">Visit Quartermaster</button>' : ''} ${navigator.report === h.quest ? '<button data-route="default">Return to ' + town[navigator.reportNpc].name + '</button>' : ''} <button data-tab="map">View world map</button>
-    <h3>Journey</h3>${quests
-      .map((_, i) => questFor(h, i))
-      .map(
-        (q, i) =>
-          `<p class="${i === h.quest ? 'current' : ''}">${i < h.quest ? '✓' : i === h.quest ? '◆' : '◇'}　${q.name}</p>`,
-      )
-      .join('')}`
+    `) +
+        `<h3>Journey</h3>${quests
+          .map((_, i) => questFor(h, i))
+          .map(
+            (q, i) =>
+              `<p class="${i === h.quest && !patrolComplete(h) ? 'current' : ''}">${i < h.quest || patrolComplete(h) ? '✓' : i === h.quest ? '◆' : '◇'}　${q.name}</p>`,
+          )
+          .join('')}`
     if (tab === 'book')
       content.insertAdjacentHTML(
         'afterbegin',
@@ -389,13 +408,31 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     }
     elapsed = 1
   }
+  const viewport = window.visualViewport
+  function fitChat() {
+    if (input.hidden) return
+    const style = $('chat').style
+    style.setProperty('--visible-height', (viewport?.height ?? innerHeight) + 'px')
+    style.setProperty('--visible-width', (viewport?.width ?? innerWidth) + 'px')
+    style.setProperty('--visible-left', (viewport?.offsetLeft ?? 0) + 'px')
+    style.setProperty(
+      '--keyboard',
+      Math.max(0, innerHeight - (viewport?.height ?? innerHeight) - (viewport?.offsetTop ?? 0)) + 'px',
+    )
+    $('messages').scrollTop = $('messages').scrollHeight
+  }
+  for (const event of ['resize', 'scroll']) viewport?.addEventListener(event, fitChat, { signal })
+  window.addEventListener('resize', fitChat, { signal })
+  $('chatClose').onclick = () => finishChat(false)
   function talk() {
     if (tab) return
     $('chatForm').hidden = false
     input.hidden = false
     $('talk').hidden = true
     chat.opened()
-    input.focus()
+    fitChat()
+    if (!window.navigator.maxTouchPoints && !matchMedia('(pointer:coarse)').matches)
+      input.focus({ preventScroll: true })
   }
   function unstuck() {
     navigator.cancel(link.hero)
@@ -779,7 +816,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
       }
       previousQuest = h.quest
     }
-    const reporting = !lesson(h) && navigator.report === h.quest
+    const reporting = !patrolComplete(h) && !lesson(h) && navigator.report === h.quest
     const dest = navigator.destination ?? (reporting ? town[navigator.reportNpc] : goalFor(h))
     const route = navigator.destination ? [...navigator.nodes, navigator.destination] : undefined
     const at = zone(h.x, h.z)
@@ -801,7 +838,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
       set('bagCount', h.growth.gear.length + '/' + h.bagCapacity)
       set('skillsCount', train ? '!' : '')
       set('stableCount', String(h.mounts.length))
-      set('bookCount', String(1 + Number(h.bridle === 1)))
+      set('bookCount', String(Number(!patrolComplete(h)) + Number(h.bridle === 1)))
     }
     set('health', Math.ceil(h.hp) + ' / ' + stats.hp)
     set('mana', 'MP　' + Math.floor(h.mp) + ' / ' + stats.mana)
@@ -890,11 +927,12 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
       h.greater +
       ' greater · ' +
       (h.potions + h.greater < 4 ? 'Buy in Haven · 5 gold' : '4s cooldown')
+    $('quest').hidden = $('foldQuest').hidden = patrolComplete(h)
     $('heading').hidden = !dest
     $('quest').classList.toggle('routing', navigator.active)
     $('stopRoute').hidden = !navigator.active
     $('quest').title = navigator.active ? 'Cancel navigation' : 'Click to Auto-Navigate'
-    const meters = Math.round(distance(h, dest)) + ' m'
+    const meters = dest ? Math.round(distance(h, dest)) + ' m' : ''
     set('goal', navigator.active ? '' : meters)
     set(
       'routeStatus',

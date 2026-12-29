@@ -26,7 +26,10 @@ Buka SQL Editor → New query di proyek staging. Tempel isi lengkap masing-masin
 2. [002_rls_and_atomic_rpcs.sql](supabase/migrations/002_rls_and_atomic_rpcs.sql) memasang kebijakan akses, fungsi transaksi dan izin channel.
 3. [003_realtime_whispers.sql](supabase/migrations/003_realtime_whispers.sql) memasang kebijakan awal untuk channel whisper. Migrasi 005 mencabut akses tulis klien. Hanya pemilik karakter penerima yang dapat membaca channel tersebut.
 4. [004_online_presence_and_trade.sql](supabase/migrations/004_online_presence_and_trade.sql) memberi pengguna terautentikasi, termasuk tamu, akses Presence dan Broadcast di `windreach:realm:main`. Hanya backend yang boleh memanggil `rpc_execute_trade`. Fungsi mengunci kedua karakter menurut UUID, memeriksa ulang penawaran, lalu memindahkan emas dan barang serta menulis satu catatan `player_trade` per karakter dalam transaksi yang sama.
-5. [005_whisper_receipts.sql](supabase/migrations/005_whisper_receipts.sql) membatasi pengiriman ke fungsi `realm`. Jalankan 005 paling akhir, termasuk setelah menjalankan ulang 003. Klien berlangganan hanya ke `windreach:tell:<id karakter sendiri>`. Isi pesan dihapus saat penerima mengirim tanda terima. Pesan tanpa tanda terima dapat dipulihkan selama 15 detik. Pengiriman berikutnya membersihkan baris berumur lebih dari dua menit.
+5. [005_whisper_receipts.sql](supabase/migrations/005_whisper_receipts.sql) membatasi pengiriman ke fungsi `realm`. Jalankan 005 setelah 003, termasuk saat mengulang migrasi. Klien berlangganan hanya ke `windreach:tell:<id karakter sendiri>`. Isi pesan dihapus saat penerima mengirim tanda terima. Pesan tanpa tanda terima dapat dipulihkan selama 15 detik. Pengiriman berikutnya membersihkan baris berumur lebih dari dua menit.
+
+6. [006_patrol.sql](supabase/migrations/006_patrol.sql) menutup Frontier Patrol yang sudah dibayar dan memperbaiki status karakter lama.
+7. [007_party_mail.sql](supabase/migrations/007_party_mail.sql) menyimpan tanda terima per anggota grup. Segera deploy fungsi realm setelah migrasi ini karena kunci utama tabel pesan berubah.
 
 Biarkan hanya skema API yang diperlukan terekspos. Jangan masukkan `wind_private` ke Exposed schemas. Cek hasil dengan query ini. Query pertama harus kosong. Query kedua harus menghasilkan lima nilai `false`.
 
@@ -120,13 +123,15 @@ Cadangkan database dan pastikan sesi lama sudah menyimpan progres. Jika baru mem
 
 ```sh
 npx supabase db query --remote --file supabase/migrations/005_whisper_receipts.sql
+npx supabase db query --remote --file supabase/migrations/006_patrol.sql
+npx supabase db query --remote --file supabase/migrations/007_party_mail.sql
 npx supabase functions deploy realm
-git add DEPLOY.md README.md CAMPAIGN-AUDIT.md server src tests supabase/functions/realm/index.ts supabase/migrations/005_whisper_receipts.sql
-git commit -m "Confirm private whispers and stabilize campaign navigation and checkpoints"
+git add DEPLOY.md README.md CAMPAIGN-AUDIT.md server src tests supabase/migrations/006_patrol.sql supabase/migrations/007_party_mail.sql
+git commit -m "Retire completed patrols, improve mobile controls and sales, and deliver party chat"
 git push origin main
 ```
 
-Sebagai alternatif perintah pertama, jalankan seluruh isi 005 di SQL Editor. Verifikasi hak akses pada bagian 2. Penawaran dikirim lewat aksi pemain dan pemberitahuan Realtime pribadi. Tidak ada polling berkala untuk transaksi.
+Lewati 005 jika sudah terpasang. Sebagai alternatif, jalankan berkas SQL berurutan di SQL Editor. Verifikasi hak akses pada bagian 2. Penawaran dikirim lewat aksi pemain dan pemberitahuan Realtime pribadi. Tidak ada polling berkala untuk transaksi.
 
 Tunggu deployment Vercel selesai atau gunakan `npx vercel --prod` untuk deployment manual. Wajib muat ulang tab lama karena format input Edge berubah. Ulangi pemeriksaan bagian 6. Di Chrome Network filter `/functions/v1/realm`, pastikan tidak ada polling saat bergerak dan ada satu checkpoint setelah sekitar 25 detik. Periksa header OPTIONS `Access-Control-Max-Age: 86400`. Pantau CPU Edge, waktu tunggu lock, laju Realtime dan latensi p95 dengan beberapa kelompok di staging sebelum rilis publik.
 

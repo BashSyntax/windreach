@@ -1,3 +1,4 @@
+import { species } from './frontier.ts'
 import { lesson, trail, skyRings } from '../mounts.ts'
 import { arenas } from './arenas.ts'
 import { portals } from '../encounters.ts'
@@ -252,6 +253,7 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
     }),
   )
   scene.add(grace)
+  const eliteLabels = new Map<number, T.Sprite>()
   const alerts: T.Sprite[] = []
   const arena = arenas(scene)
   const plaza = haven(scene)
@@ -508,6 +510,7 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
     }
     let used = 0,
       alertIndex = 0
+    for (const tag of eliteLabels.values()) tag.visible = false
     for (const sign of alerts) sign.visible = false
     for (const ring of rings) ring.warning.visible = false
     for (const { mesh } of rigs.values()) mesh.visible = false
@@ -565,12 +568,40 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
       mesh.position.lerp(aim.set(m.x, m.y, m.z), ease(dt, 14))
       const turn = -m.yaw - mesh.rotation.y
       mesh.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * ease(dt, 19)
+      const wild = species[m.level]
+      // Fade a large creature only when it crosses the line from the rider to the camera.
+      let obscures = false
+      if (wild && m.hp) {
+        const dx = m.x - link.hero.x,
+          dz = m.z - link.hero.z
+        const sin = Math.sin(input.yaw),
+          cos = Math.cos(input.yaw)
+        const behind = dz * cos - dx * sin
+        obscures =
+          behind > 0.65 &&
+          behind < arm + 1 &&
+          Math.abs(dx * cos + dz * sin) < 1.55 &&
+          Math.abs(m.y - link.hero.y) < 4
+      }
       const fx = rig.update(
         m,
         dt,
         Math.hypot(mesh.position.x - beforeX, mesh.position.z - beforeZ),
         vfx.options.reduced,
+        obscures,
       )
+      if (wild?.elite && m.hp) {
+        let tag = eliteLabels.get(m.level)
+        if (!tag) {
+          tag = label('Lv ' + m.level + ' · ' + wild.name, '#ffd581')
+          tag.scale.set(8, 1.33, 1)
+          eliteLabels.set(m.level, tag)
+          scene.add(tag)
+        }
+        tag.visible = true
+        tag.position.copy(mesh.position)
+        tag.position.y += wild.heavy ? 6.5 : 6.1
+      }
       if (fx.died || (fx.dust && distance(m, link.hero) < 23))
         vfx.cast({ actor: m.id, skill: 9 }, m, undefined, undefined, fx.died ? 3 : 1)
     }

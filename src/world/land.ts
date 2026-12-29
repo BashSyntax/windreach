@@ -1,3 +1,4 @@
+import { regionAt, ridgeRoad } from './frontier.ts'
 import { createNoise2D } from 'simplex-noise'
 
 export function random(seed: number) {
@@ -38,10 +39,12 @@ export function fieldEdge(x: number, z: number) {
 // Keep the whole hunting corridor on the plateau, beyond the outermost tower (x=24.5).
 export const huntBounds = { west: 49, east: 172, side: 20 }
 export function huntingGround(p: Point) {
+  const region = regionAt(p.x, p.z)
+  if (region) return Math.abs(p.x - region.x) <= 28 && Math.abs(p.z - region.z) <= 24
   return p.x >= huntBounds.west && p.x <= huntBounds.east && Math.abs(p.z) <= huntBounds.side
 }
 export const courtyard = (x: number, z: number) => Math.max(Math.abs(x), Math.abs(z)) < 22
-export const road = (x: number, z: number) => x > -60 && x < 158 && Math.abs(z) < 2.55
+export const road = (x: number, z: number) => ridgeRoad(x, z) || (x > -60 && x < 158 && Math.abs(z) < 2.55)
 export const gate = { x: 106, z: 48 }
 export const ruins = { x: -165, z: -130 }
 export const peaks = { x: 143, z: 138 }
@@ -93,6 +96,7 @@ function elevation(x: number, z: number) {
     }
   }
   const edge = Math.min(
+    Math.max(178 - x, x - 304, -61 - z, z - 278),
     fieldEdge(x, z) - 41,
     d - 26,
     Math.hypot(x - nest.x, z) - 44,
@@ -158,6 +162,8 @@ export function floorAt(x: number, z: number) {
 
 export function zone(x: number, z: number) {
   const p = { x, z }
+  const region = regionAt(x, z)
+  if (region) return region.name
   if (distance(p, keep) < 28) return 'Sunspire Keep'
   if (distance(p, grove) < 38) return 'Amberwood'
   if (distance(p, nest) < 47) return 'Titan’s Sanctum'

@@ -1,10 +1,19 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Realm, starter, still, profile, matchesQuest, type Action } from '../src/game.ts'
+import {
+  goalFor,
+  patrolComplete,
+  Realm,
+  starter,
+  still,
+  profile,
+  matchesQuest,
+  type Action,
+} from '../src/game.ts'
 import { Assist } from '../src/assist.ts'
 import { QuestNavigator } from '../src/questNavigator.ts'
 import { skyRings, lesson, trail } from '../src/mounts.ts'
-import { arch, distance, floorAt, gate, arrival, meadow } from '../src/world/land.ts'
+import { town, arch, distance, floorAt, gate, arrival, meadow } from '../src/world/land.ts'
 import { database, alice, bob } from './postgres.ts'
 import { advance } from '../server/online.ts'
 import { mail } from '../server/whispers.ts'
@@ -263,6 +272,16 @@ for (const online of [false, true])
         act('unstuck')
         await sync()
         await route()
+        await sync()
+        if (db)
+          assert.deepEqual(
+            (
+              await db.query('select status from character_quests where character_id=$1 and quest_id=7', [
+                id,
+              ])
+            ).rows,
+            [{ status: 'complete' }],
+          )
         assert.equal(p.patrols, 1)
         assert.equal(p.progress, 0)
         assert.equal(p.quest, 7)
@@ -337,4 +356,115 @@ test('Titan credit reaches an eligible nearby party member once, with no duplica
   assert.deepEqual([a.quest, b.quest, c.quest], [7, 7, 6])
   assert.equal(b.gold, gold)
   assert.equal(b.lootGear, 0)
+})
+
+test('Frontier Patrol retires once, repairs a stale lap and requires explicit acceptance near Kael', () => {
+  const r = new Realm(),
+    h = r.join('p', { ...starter(), level: 12, quest: 7, progress: 5 })
+  const { gold, xp } = h
+  r.advance(h, 7)
+  assert.deepEqual(
+    [h.gold, h.xp, h.patrols, h.progress, goalFor(h)],
+    [gold + 15, xp + 170, 1, 0, undefined],
+  )
+  const other = new Realm(),
+    p = other.join('q', { ...profile(h), progress: 6 })
+  p.x = 100
+  other.act(p.id, 'acceptPatrol')
+  for (let n = 0; n < 10; n++) other.advance(p, 7)
+  assert.ok(patrolComplete(p))
+  assert.deepEqual([p.gold, p.progress, p.patrols], [h.gold, 0, 1])
+  Object.assign(p, { x: town[0].x, z: town[0].z })
+  other.act(p.id, 'elder')
+  assert.ok(patrolComplete(p))
+  other.act(p.id, 'acceptPatrol')
+  assert.ok(goalFor(profile(p)))
+  for (let n = 0; n < 6; n++) other.advance(p, 7)
+  assert.equal(p.patrols, 2)
+})
+
+test('party mail ignores client recipients, resumes only missing deliveries and waits for every ack', async () => {
+  const db = await database()
+  try {
+    const ids: string[] = []
+    const names = ['Aspen', 'River', 'Pine', 'Other']
+    for (const name of names) {
+      const id = (await db.query<{ s: Saved }>("select rpc_create_character($1,'warrior') s", [name]))
+        .rows[0].s.id
+      ids.push(id)
+      await db.query('insert into wind_private.realms(id,state)values($1,$2)', [
+        id,
+        { clients: { [id]: { seen: Date.now() } } },
+      ])
+    }
+    const group = names.slice(0, 3)
+    await db.query("insert into wind_private.realms(id,state)values('social:v2',$1)", [
+      { social: { parties: group.map((n) => [n, group]) } },
+    ])
+    const key = crypto.randomUUID()
+    const send = (i: number, op: Parameters<typeof mail>[2]['mail']) =>
+      db.transaction((tx) =>
+        mail(async (s, p) => (await tx.query<Record<string, unknown>>(s, p)).rows, alice, {
+          id: ids[i],
+          mail: op,
+          to: 'Other',
+          text: 'Ready',
+          key,
+        }),
+      )
+    assert.match((await send(3, 'party')).error!, /Join/)
+    assert.equal((await send(0, 'party')).delivered, false)
+    assert.deepEqual((await send(3, 'resume')).messages, [])
+    assert.equal((await send(2, 'resume')).messages![0].party, true)
+    await send(1, 'ack')
+    assert.deepEqual((await send(0, 'resume')).receipts, [])
+    await send(0, 'party')
+    assert.deepEqual((await send(1, 'resume')).messages, [])
+    assert.equal((await send(2, 'resume')).messages!.length, 1)
+    await send(2, 'ack')
+    assert.deepEqual((await send(0, 'resume')).receipts, [{ key }])
+  } finally {
+    await db.close()
+  }
+})
+
+test('PostgreSQL restores a manually accepted bounty and closes the next lap once', async () => {
+  const db = await database()
+  try {
+    const saved = (await db.query<{ s: Saved }>("select rpc_create_character('Bounty','warrior') s"))
+      .rows[0].s
+    const load = async () =>
+      (await db.query<{ s: Saved }>('select wind_private.hydrate($1) s', [saved.id])).rows[0].s
+    let version = saved.version
+    const persist = async (p: Saved['profile']) => {
+      version = (
+        await db.query<{ v: number }>('select wind_private.persist($1,$2,$3,$4,0) v', [
+          saved.id,
+          version,
+          p,
+          town[0],
+        ])
+      ).rows[0].v
+    }
+    const r = new Realm(),
+      h = r.join(saved.id, { ...saved.profile, level: 12, quest: 7, patrols: 1, progress: 4 })
+    Object.assign(h, { x: town[0].x, z: town[0].z })
+    await persist(profile(h))
+    assert.ok(patrolComplete((await load()).profile))
+    r.act(h.id, 'acceptPatrol')
+    for (let i = 0; i < 4; i++) r.advance(h, 7)
+    await persist(profile(h))
+    const again = (await load()).profile
+    assert.equal(again.progress, 4)
+    assert.ok(again.patrolActive)
+    const q = new Realm(),
+      p = q.join(saved.id, again)
+    for (let i = 0; i < 12; i++) q.advance(p, 7)
+    await persist(profile(p))
+    const end = (await load()).profile
+    assert.deepEqual([end.progress, end.patrols, end.gold, end.xp], [0, 2, again.gold + 15, again.xp + 170])
+    assert.ok(patrolComplete(end))
+  } finally {
+    await db.close()
+  }
 })

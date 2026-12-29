@@ -589,3 +589,96 @@
     min-height: 21px;
   }
 }
+
+/* The movement controls disable native gestures. Inventory tiles must let the
+   nearest scrolling grid own a vertical swipe, even when it starts on artwork. */
+
+#hud #content .gridBag,
+#hud #messages,
+#merchant .sellGrid,
+[data-scrollable='true'] {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: #987b4d #101421;
+}
+#hud #content .gridBag,
+#hud #content button,
+#hud #messages,
+#hud #messages button,
+#merchant .sellGrid,
+#merchant .tile,
+[data-scrollable='true'] {
+  touch-action: pan-y;
+}
+#hud #content .gridBag > * {
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+#hud:has(#overlay:not([hidden]) #atlas) #chat:has(#chatForm[hidden]) {
+  display: none;
+}
+#hud #panel:has(#atlas) {
+  width: min(94vw, 940px, calc(88dvh + 170px));
+  max-height: 92dvh;
+}
+#hud #panel #content.map {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 258px;
+  align-items: center;
+  gap: 16px;
+  padding: 12px;
+  text-align: left;
+}
+#hud #atlas {
+  box-sizing: border-box;
+}
+#hud .atlasKey div {
+  padding: 9px 5px;
+  border-bottom: 1px solid #36475f;
+  font-size: 13px;
+}
+#hud .atlasKey .here {
+  background: #304963;
+  border-radius: 6px;
+}
+#hud .atlasKey small {
+  float: right;
+  color: #ffd690;
+}
+#hud .atlasKey section {
+  display: flex;
+  gap: 6px 12px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+#hud .atlasKey .elite {
+  color: #ffc244;
+}
+@media (max-height: 520px) {
+  #hud #panel:has(#atlas) header {
+    padding: 5px 12px;
+  }
+  #hud #panel:has(#atlas) {
+    width: min(94vw, calc(92dvh + 204px));
+  }
+  #hud #panel #content.map {
+    padding: 7px;
+    gap: 12px;
+  }
+  #hud .atlasKey div {
+    padding: 5px;
+  }
+  #hud .atlasKey h3 {
+    margin: 2px;
+  }
+}
+@media (max-width: 660px) and (orientation: portrait) {
+  #hud #panel #content.map {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+}

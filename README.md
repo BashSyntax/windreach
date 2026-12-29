@@ -4,7 +4,7 @@ Windreach is a Three.js WebGL2 multiplayer RPG. Online realms use Supabase and a
 
 ## Online deployment
 
-See [DEPLOY.md](DEPLOY.md) for Supabase Auth, the three SQL migrations, trusted realm Edge Function, Vercel variables, guest upgrades, one-use SQLite transfers and the two-device launch checklist. Without cloud credentials, the local Node server continues to run SQLite and WebSockets. Use `npm run playtest:online` for the production client against an isolated Supabase protocol fixture.
+See [DEPLOY.md](DEPLOY.md) for Supabase Auth, the seven SQL migrations, trusted realm Edge Function, Vercel variables, guest upgrades, one-use SQLite transfers and the two-device launch checklist. Without cloud credentials, the local Node server continues to run SQLite and WebSockets. Use `npm run playtest:online` for the production client against an isolated Supabase protocol fixture.
 
 ## Run
 
@@ -14,6 +14,22 @@ npm run dev
 ```
 
 Open the local URL Vite prints. For a second rider, open the same address in a second browser profile. Open **Settings** to see the connection status, toggle audio, select a lower resolution or recall your character to Sanctuary Haven.
+
+## Eastern hunting grounds
+
+After Titan’s Sanctum, six non-boss kills complete Frontier Patrol for 170 XP and 15 gold. Speak to Elder Kael and choose **Accept Repeatable Bounty** for another lap.
+
+Follow the east road beyond Ironwood Plains. At Frostveil, turn south along the marked causeway. The world map shows recommended levels and gold elite markers.
+
+| Region | Level | Hunters and elite |
+| --- | --- | --- |
+| Frostveil Highlands | 10–16 | Frost Stalker, Rime Horned Stag, Glacial Golem and Frostveil Matriarch |
+| Embercrag Wastes | 17–24 | Ash Stalker, Obsidian Hound, Magma Behemoth and Pyroclast Warden |
+| Astral Spire Plateau | 25–30 | Astral Sentinel, Voidscale Drake and Starforged Archon |
+
+At the Quartermaster, select inventory items, choose quantities and use **Add to Sell Box**. **Return to Bag** removes the selected items or clears the box when none are highlighted. Only **Confirm Sell** commits a sale.
+
+On touchscreens, open **Chat** to read. Tap the message field to type. Choose **Party** or enter `/p` followed by a message. Drag the party header to move it and press **−** to collapse it.
 
 ## Dungeons and raids
 
@@ -182,6 +198,8 @@ Assassin fights around 3 blocks from an enemy. Shadow Step closes gaps of up to 
 | `npm run playtest:progression` | Build and test Chrome desktop, touch and portrait panels, tutorials, mount poses, forge risks and saves in a temporary realm |
 | `npm run playtest:heroes` | Build and test creation, combat, Stables, First Bridle, all ten mounts and WebGL resource counts in Chrome |
 | `npm run playtest:creatures` | After building, check the LAN preview, monster lifecycle, combat and touch controls in Chrome |
+| `node tests/merchant.mjs` | Stress the sale grids with 96 pieces of gear across three viewport sizes |
+| `npm run playtest:online -- --ridge` | Check the completed tracker, maps, combat frame rate and HTTP activity in every new region |
 | `npm run format` | Format TypeScript, CSS and tests |
 
 The browser test captures PNGs in `playtest/`, records a short frame-rate sample, and checks Warrior controls, target selection, social actions, combat XP, missing crafting materials, chat, flight, a level-up and save restoration. Mobile checks emulate touch and viewport size in desktop Chrome. Hardware performance varies.

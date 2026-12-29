@@ -158,6 +158,16 @@ export function mountLoot(p: Hero, level: number, notify: (text: string) => void
     p.boxes++
     notify('First Bridle complete · Open your Novice Mount Box in Inventory')
   }
+  if (level >= 17) {
+    const shards = level >= 25 ? 3 : 2
+    p.dragonShards += shards
+    notify('+' + shards + ' Dragon Shards')
+    if (level >= 25 && Math.random() < (level === 30 ? 0.12 : 0.02)) {
+      p.cores++
+      notify('+1 Ancient Dragon Core')
+    }
+    return
+  }
   if (level === 7) {
     p.dragonShards += 4
     const roll = Math.random()

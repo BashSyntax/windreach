@@ -152,6 +152,12 @@ test(
       const joined = a.next('party_invite_response')
       b.send({ type: 'party_invite_response', id: (await invite).request.id, reply: 'accept' })
       await joined
+      const outbound = b.next('chat')
+      a.send({ type: 'chat', text: '/p Ready?' })
+      assert.deepEqual(await outbound, { type: 'chat', name: 'Kael', lane: 'Party', text: 'Ready?' })
+      const response = a.next('chat')
+      b.send({ type: 'chat', text: '/p Ready!' })
+      assert.deepEqual(await response, { type: 'chat', name: 'Luna', lane: 'Party', text: 'Ready!' })
       const act = (client: typeof a, lock: string) =>
         client.send({ type: 'act', action: 'encounter', lock })
       act(a, 'party,1,1')

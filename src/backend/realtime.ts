@@ -401,27 +401,39 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
       for (const m of messages) this.incoming(m)
     } catch {
       if (!this.stopped)
-        this.receive({ type: 'chat', name: 'Realm', text: 'Could not restore recent whispers' })
+        this.receive({ type: 'chat', name: 'Realm', text: 'Could not restore recent messages' })
     }
   }
-  private incoming(m: { key: string; name: string; id: string; text: string }) {
+  private incoming(m: { party?: boolean; key: string; name: string; id: string; text: string }) {
     if (this.stopped || !m?.key || !validName(m.name) || typeof m.text !== 'string') return
     if (!this.received.has(m.key)) {
       this.received.add(m.key)
       if (this.received.size > 256) this.received.delete(this.received.values().next().value!)
-      this.receive({ type: 'chat', lane: 'Whisper', name: m.name, peer: m.name, text: m.text })
+      this.receive({
+        type: 'chat',
+        lane: m.party ? 'Party' : 'Whisper',
+        name: m.name,
+        peer: m.name,
+        text: m.text,
+      })
     }
     const acknowledge = () => this.mailbox({ mail: 'ack', key: m.key })
     void acknowledge().catch(async () => {
       if (!this.stopped)
         await acknowledge().catch(() =>
-          this.receive({ type: 'chat', name: 'Realm', text: 'Whisper received, receipt unavailable' }),
+          this.receive({ type: 'chat', name: 'Realm', text: 'Message received, receipt unavailable' }),
         )
     })
   }
-  private async whisper(name: string, to: string, text: string, key: string = crypto.randomUUID()) {
+  private async sendMail(
+    name: string,
+    to: string,
+    text: string,
+    key: string = crypto.randomUUID(),
+    party = false,
+  ) {
     if (this.outbox.has(key)) return
-    if (!validName(to)) {
+    if (!party && !validName(to)) {
       this.receive({
         type: 'chat',
         lane: 'Whisper',
@@ -436,7 +448,8 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
     const known = [...this.remotes.values()].map((h) => h.name).concat(this.friends, this.party)
     let peer = known.find((n) => n.toLowerCase() === to.toLowerCase()) ?? to
     const show = (delivery: string) => {
-      if (!this.stopped) this.receive({ type: 'chat', lane: 'Whisper', name, peer, key, text, delivery })
+      if (!this.stopped)
+        this.receive({ type: 'chat', lane: party ? 'Party' : 'Whisper', name, peer, key, text, delivery })
     }
     show('Sending…')
     const timer = setTimeout(() => finish('No receipt · offline or reconnecting'), 16000)
@@ -447,7 +460,7 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
     }
     this.outbox.set(key, finish)
     try {
-      const result = await this.mailbox({ mail: 'send', key, to: peer, text })
+      const result = await this.mailbox({ mail: party ? 'party' : 'send', key, to: peer, text })
       peer = result.peer ?? peer
       if (result.error || result.delivered) finish(result.error ?? '')
     } catch (e) {
@@ -463,14 +476,8 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
     const h = this.hero
     if (!h || !text.trim()) return
     const match = /^\/w\s+(\w+)\s+(.+)/i.exec(text)
-    if (match) return void this.whisper(h.name, match[1], match[2].slice(0, 160), key)
-    if (/^\/p /i.test(text)) {
-      if (!this.party.length)
-        return this.receive({ type: 'chat', name: 'Realm', text: 'Join a party first' })
-      this.commands.push({ type: 'chat', text })
-      this.urgent = true
-      return
-    }
+    if (match) return void this.sendMail(h.name, match[1], match[2].slice(0, 160), key)
+    if (/^\/p /i.test(text)) return void this.sendMail(h.name, '', text.slice(3, 163), key, true)
     if (!this.available || /^\/[wpr]\b/i.test(text)) return
     const payload = { id: h.id, name: h.name, text: text.slice(0, 160) }
     void this.main?.send({ type: 'broadcast', event: 'chat', payload })
@@ -679,7 +686,17 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
   private outgoing: Effect[] = []
   private checkpointProgress = ''
   private progress(h: Hero) {
-    return [h.quest, h.progress, h.trail, h.straps, h.sky, h.bridle, h.level, h.patrols].join('/')
+    return [
+      h.quest,
+      h.progress,
+      h.trail,
+      h.straps,
+      h.sky,
+      h.bridle,
+      h.level,
+      h.patrols,
+      h.patrolActive,
+    ].join('/')
   }
   private input(): Input {
     this.checkpointProgress = this.hero ? this.progress(this.hero) : ''

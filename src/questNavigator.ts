@@ -1,6 +1,6 @@
 import { getDesiredCombatRange, isRanged } from './classes.ts'
 import { rideChoice, lesson, trail, skyRings } from './mounts.ts'
-import { matchesQuest, quests, type Hero, type Motion, type Foe } from './game.ts'
+import { patrolComplete, matchesQuest, quests, type Hero, type Motion, type Foe } from './game.ts'
 import {
   arch,
   town,
@@ -72,7 +72,6 @@ export class QuestNavigator {
   reportNpc = 0
   private bridle = false
   private quest = -1
-  private patrols = 0
   private progress = 0
   private npc = 0
   private loot = 0
@@ -93,6 +92,7 @@ export class QuestNavigator {
   }
   start(p: Hero, choice: 'default' | 'shop' | 'objective' | 'stable' | 'bridle' = 'default') {
     this.cancel(p)
+    if (patrolComplete(p) && (choice === 'default' || choice === 'objective')) return
     if (this.auto.enabled) this.auto.toggle(p)
     this.hooks.select('')
     const training = lesson(p)
@@ -101,7 +101,6 @@ export class QuestNavigator {
     const returnTrip = choice === 'default' && this.report === p.quest
     this.report = -1
     this.quest = p.quest
-    this.patrols = p.patrols ?? 0
     this.progress = p.progress
     this.bridle = choice === 'bridle' && p.bridle === 1
     this.mode = this.bridle
@@ -186,13 +185,18 @@ export class QuestNavigator {
     if (!mode) return
     if (m.x || m.z || (m.lift && mode !== 'hunt')) return this.cancel(p)
     if (p.validatingQuest || p.downed) return
+    if (mode === 'hunt' && !this.bridle && patrolComplete(p)) {
+      this.report = -1
+      this.hooks.announce('Frontier Patrol completed · Visit Elder Kael to repeat')
+      this.cancel(p)
+      return
+    }
     if (
       (this.bridle && (p.bridle !== 1 || p.straps === 3)) ||
       p.quest !== this.quest ||
       (mode === 'hunt' &&
         !this.bridle &&
         ((p.quest === 4 && lesson(p) !== 'level') || (p.quest === 6 && lesson(p) !== 'titanLevel'))) ||
-      (mode === 'hunt' && p.quest === 7 && (p.patrols ?? 0) > this.patrols) ||
       (!p.quest && this.progress !== p.progress)
     ) {
       if (

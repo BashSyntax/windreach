@@ -277,12 +277,29 @@ export function spoils(p: Hero, level: number) {
   g.supplies[0] += boss ? 10 : 1
   if (level >= 4 && level <= 6) g.supplies[1]++
   if (boss || (level === 6 && Math.random() < 0.04)) g.supplies[2] += boss ? 4 : 1
+  if (level >= 11) {
+    g.supplies[1] += 2
+    if (level >= 17 || Math.random() < 0.25) g.supplies[2]++
+  }
   const ilvl = boss ? 7 + Math.floor(Math.random() * 4) : level
   const item = {
     id: ++g.serial,
     slot: Math.floor(Math.random() * slots.length),
     level: ilvl,
-    tier: dropTier(boss),
+    tier:
+      level >= 25
+        ? Math.random() < (level === 30 ? 0.28 : 0.07)
+          ? 4
+          : 3
+        : level >= 17
+          ? Math.random() < (level === 24 ? 0.55 : 0.2)
+            ? 3
+            : 2
+          : level >= 11
+            ? Math.random() < 0.4
+              ? 2
+              : 1
+            : dropTier(boss),
     plus: 0,
     worn: false,
   }
@@ -468,6 +485,7 @@ export function progress(p: Hero, action: ProgressAction, args: string) {
 
 // Only ordinary potions and forge materials have a buyback price.
 const prices = [1, 3, 2, 7, 45]
+export const unitPrice = (id: number, gear?: Gear) => (gear ? sale(gear) : prices[-id - 1])
 function stock(p: Profile) {
   return [p.potions, p.greater, p.growth.stones, p.growth.iron, p.growth.stars]
 }
@@ -475,10 +493,10 @@ export function quote(p: Profile, id: number) {
   const g = p.growth.gear.find((v) => v.id === id)
   if (g) {
     if (g.worn || g.locked || (p.quest === 2 && p.growth.smithGift === id)) return
-    return { unit: sale(g), max: 1, risk: g.tier >= 2 || g.plus > 0 }
+    return { unit: unitPrice(id, g), max: 1, risk: g.tier >= 2 || g.plus > 0 }
   }
   const k = -id - 1,
-    unit = prices[k],
+    unit = unitPrice(id),
     max = stock(p)[k]
   if (unit && max > 0 && !p.growth.stackLocks?.includes(-id)) return { unit, max, risk: k === 4 }
 }
@@ -513,5 +531,6 @@ function sellBatch(p: Hero, args: string) {
   ;[p.potions, p.greater, p.growth.stones, p.growth.iron, p.growth.stars] = counts
   p.growth.gear = p.growth.gear.filter((g) => !chosen.has(g.id))
   p.gold += check.total
-  return 'Sold · +' + check.total + ' gold'
+  const count = [...chosen.values()].reduce((a, b) => a + b, 0)
+  return 'Sold ' + count + (count === 1 ? ' item' : ' items') + ' for ' + check.total + ' Gold'
 }

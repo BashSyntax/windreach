@@ -79,7 +79,7 @@ try {
   await second.locator('[data-name=Friends]').click()
   assert.ok((await second.locator('#network article').innerText()).includes('Kael'))
   await second.locator('[data-name=Party]').click()
-  await second.locator('[data-op=leave]').click()
+  await second.locator('#network [data-op=leave]').click()
   await page.bringToFront()
   await page.waitForSelector('#party', { state: 'hidden' })
   await key('Escape')

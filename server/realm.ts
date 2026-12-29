@@ -178,17 +178,36 @@ export function host(server: Server, directory = process.env.REALM_DIR || '.real
         )
           realm.act(peer.id, a, typeof m.lock === 'string' ? m.lock : '')
       }
-      if (m.type === 'chat' && typeof m.text === 'string' && realm.time - peer.chat >= 0.65) {
+      if (m.type === 'chat' && typeof m.text === 'string') {
+        const party = /^\/p /i.test(m.text.trim())
+        if (realm.time - peer.chat < 0.65 && party)
+          return send(ws, {
+            type: 'chat',
+            lane: 'Party',
+            name: realm.heroes.get(peer.id)!.name,
+            key: m.key ?? randomUUID(),
+            text: m.text.trim().slice(3, 163),
+            delivery: 'Slow down',
+          })
+        if (realm.time - peer.chat < 0.65)
+          return send(ws, { type: 'chat', name: 'Realm', text: 'Slow down · Try again' })
         peer.chat = realm.time
-        const text = m.text.trim().slice(0, 160)
+        const text = m.text.trim().slice(0, party ? 163 : 160)
         if (!text) return
         const name = realm.heroes.get(peer.id)!.name
         if (/^\/p /i.test(text)) {
           const group = social.parties.get(name)
-          if (!group) return send(ws, { type: 'chat', name: 'Realm', text: 'Join a party first' })
+          if (!group)
+            return send(ws, { type: 'chat', name: 'Realm', lane: 'Party', text: 'Join a party first' })
           for (const [client, user] of peers)
             if (group.includes(realm.heroes.get(user.id)!.name))
-              send(client, { type: 'chat', name, lane: 'Party', text: text.slice(3) })
+              send(client, {
+                type: 'chat',
+                name,
+                lane: 'Party',
+                key: client === ws ? m.key : undefined,
+                text: text.slice(3),
+              })
         } else if (/^\/w /i.test(text)) {
           const recipient = [...peers.entries()]
             .sort((a, b) => realm.heroes.get(b[1].id)!.name.length - realm.heroes.get(a[1].id)!.name.length)

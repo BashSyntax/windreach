@@ -10,6 +10,10 @@ The new path uses `realm` to verify the sender, resolve the unique lowercase nic
 
 The old status handler announced reconnecting on a successful subscription before the hero existed, and on a single checkpoint failure. Wake requests now share one connection attempt. The SDK handles socket rejoin and the subscription callback restores missed mail. Presence updates do not tear down channels.
 
+## Party delivery
+
+The former party path relied on a cached roster, a gameplay journal with a shared chat cooldown and a second client sync. Room checkpoints could supply a stale roster. Party sends now use the authenticated mailbox in the realm function. It resolves the sender by ownership, reads membership from social:v2 and checks current leases and blocks. Migration 007 stores a receipt per recipient. The final acknowledgement completes a send. Reconnecting riders can recover recent messages, and retries skip delivered rows. The LAN realm uses the same party membership rules over WebSockets.
+
 ## Progression
 
 The registry in `src/game.ts` has eight indices. Current saves layer the mount lessons from `src/mounts.ts` onto indices 3 and 4. Completed quests grant their rewards immediately. A visit after completion is a debrief. NPC routing stops 2.95 blocks away, inside the 5.6-block interaction range.
@@ -25,7 +29,7 @@ The registry in `src/game.ts` has eight indices. Current saves layer the mount l
 | 4 · Wings | At level 5 the Stable Master unlocks flight. The temporary gryphon uses ride choice 6 without adding permanent ownership. The old rings at X −15, −32 and −58, Y 40 shared the gate approach. The new rings sit at X 62, 89, 116 and 143, Y 64, Z 0. The plateau is Y 23.75 and the arch collision top is Y 40. Climb first, then cross each center within 8.5 blocks. Legacy scouting retains its original arch trigger. |
 | 5 · War Preparations | Six level 6 Ironhide kills or Quartermaster purchases advance the counter. Current saves also qualify with six regular potions already in inventory. This can grant the reward immediately after flight. |
 | 6 · Titan | Level 7, grounded inside the arena. Navigation stops outside for deliberate engagement. Eligible nearby party members share objective credit. Damage contributors keep the loot rules. |
-| 7 · Patrol | Six non-boss kills. A saved completion counter distinguishes another circuit from a downward correction to the kill count. |
+| 7 · Patrol | Six non-boss kills grant 170 XP and 15 gold, then retire the tracker. Migration 006 marks paid laps complete. Only Elder Kael’s Accept Repeatable Bounty action sets patrolActive for another lap. |
 | Vault and raid | The Vault Gatekeeper and Raid Herald open the encounter finder. Vault entry checks levels 5 or 8 and party readiness. Ignis has its own instance and victory state. No additional campaign quest IDs are registered. |
 
 A checkpoint reply covers only the submitted input journal. New objective progress made in flight is held for the next validation. The navigator waits for authoritative completion before releasing the hunt. Rewards and quest state use the same server transaction. A browser crash can still lose input that never reached the server.

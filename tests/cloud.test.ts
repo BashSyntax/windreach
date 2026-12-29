@@ -357,6 +357,13 @@ test('Edge transactions preserve party readiness, host migration, shared raid, w
   assert.equal(await one("(select count(*)::int from raid_records where mvp_nickname='Alyssa')"), 2)
   assert.equal(await one("(select count(*)::int from economy_audit_log where event='raid_reward')"), 2)
   assert.equal(Number(await one('(select gold from characters where id=$1)', [a.id])), 1250)
+  const left = await b.send({ type: 'manage', op: 'leave', to: '' })
+  assert.deepEqual(left.messages.find((m) => m.type === 'roster')?.data.party, [])
+  assert.deepEqual((await a.send()).messages.find((m) => m.type === 'roster')?.data.party, [])
+  assert.deepEqual(
+    await one("(select state->'social'->'parties' from wind_private.realms where id='social:v2')"),
+    [],
+  )
   const other = await client(alice, 'Alyssa')
   await other.send()
   await assert.rejects(a.send(), /Stale/)

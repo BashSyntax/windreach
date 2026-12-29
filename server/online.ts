@@ -169,6 +169,27 @@ export async function advance(q: Query, uid: string, input: Input, clock?: numbe
       : active.startsWith('vault')
         ? 'room:' + active
         : 'social:v2'
+  // A room owns combat, but party edits must reach the same row used by
+  // the mailbox. Take the social lock first, just as when creating a vault.
+  const editSocial =
+    scope !== 'social:v2' &&
+    input.commands.some((c) =>
+      [
+        'manage',
+        'party_invite',
+        'party_invite_response',
+        'friend_request',
+        'friend_request_response',
+      ].includes(c.type),
+    )
+  let coordinator: Checkpoint['social'] | undefined
+  if (editSocial) {
+    await q("insert into wind_private.realms(id) values('social:v2') on conflict do nothing")
+    const [row] = await q(
+      "select state->'social' social from wind_private.realms where id='social:v2' for update",
+    )
+    coordinator = row.social as Checkpoint['social']
+  }
   let shared = {} as Checkpoint
   if (coordinated) {
     await q('insert into wind_private.realms(id) values($1) on conflict do nothing', [scope])
@@ -177,7 +198,8 @@ export async function advance(q: Query, uid: string, input: Input, clock?: numbe
   }
   const hub = new Community(),
     realm = new Realm()
-  if (shared.social) hub.restore(shared.social)
+  const socialState = editSocial ? coordinator : shared.social
+  if (socialState) hub.restore(socialState)
   const names = new Set(hub.parties.get(String(access.nickname)) ?? [])
   for (const c of input.commands) {
     if ('to' in c && validName(c.to)) names.add(c.to)
@@ -521,7 +543,8 @@ export async function advance(q: Query, uid: string, input: Input, clock?: numbe
           }
         } else {
           if (
-            !validName(social.to) ||
+            (!(social.type === 'manage' && (social.op === 'leave' || social.op === 'disband')) &&
+              !validName(social.to)) ||
             blocked.has(social.to) ||
             (social.to === me.name && social.type !== 'manage')
           )
@@ -557,6 +580,12 @@ export async function advance(q: Query, uid: string, input: Input, clock?: numbe
               social.to,
               social.type === 'manage' ? 'remove' : 'request',
             ])
+          }
+        }
+        if (social.type === 'manage' && social.op !== 'remove') {
+          for (const name of hub.parties.get(me.name) ?? []) {
+            const member = person(name)
+            if (member) notices.add(member.id)
           }
         }
         hub.command(me.name, social, now)
@@ -608,7 +637,29 @@ export async function advance(q: Query, uid: string, input: Input, clock?: numbe
   client.receipt = receipt
   own.events = receipt.events
   const messages = [...receipt.messages]
-  messages.push({ type: 'roster', data: hub.roster(me.name) })
+  if (editSocial && !duplicate)
+    await q(
+      "update wind_private.realms set state=jsonb_set(state,'{social}',$1::jsonb),updated_at=now() where id='social:v2'",
+      [hub.checkpoint()],
+    )
+  const roster = hub.roster(me.name)
+  // Login and instanced rooms do not own the social coordinator's roster.
+  if (
+    (seq === 1 || input.sync || input.commands.some((c) => c.type !== 'act')) &&
+    !editSocial &&
+    (!coordinated || scope !== 'social:v2')
+  ) {
+    const [row] = await q("select state->'social' as social from wind_private.realms where id='social:v2'")
+    if (row?.social) {
+      const social = new Community()
+      social.restore(row.social as Checkpoint['social'])
+      social.people = hub.people
+      const current = social.roster(me.name)
+      roster.party = current.party
+      roster.pending = current.pending
+    }
+  }
+  messages.push({ type: 'roster', data: roster })
   const activeMembers = list().filter((h) => h.room === me!.room && now - clients[h.id].seen < 3500)
   const host = room
     ? elect(

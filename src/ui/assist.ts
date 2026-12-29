@@ -2,7 +2,7 @@ import { merchant } from './merchant.ts'
 import { portals } from '../encounters.ts'
 import { abilityRank } from '../progression.ts'
 import { roleIcon } from './icons.ts'
-import { kit } from '../game.ts'
+import { patrolComplete, kit } from '../game.ts'
 import { Assist } from '../assist.ts'
 import { town, distance } from '../world/land.ts'
 import type { Link } from '../link.ts'
@@ -44,7 +44,7 @@ export function assistUI(
     'beforeend',
     `<aside id="autoStatus" hidden></aside>
  <button id="npc" hidden></button><button id="take" hidden>Collect loot</button>
- <section id="elder" class="popup" hidden><header>Elder Kael<button aria-label="Close dialogue">×</button></header><p></p><button data-route="objective">Navigate to next objective</button></section>
+ <section id="elder" class="popup" hidden><header>Elder Kael<button aria-label="Close dialogue">×</button></header><p></p><button data-route="objective">Navigate to next objective</button><button hidden id="repeatPatrol">Accept Repeatable Bounty</button></section>
  <section id="shop"  class="popup" hidden><header>Quartermaster<button>×</button></header><p></p><button id="openMerchant">Sell items</button><button data-act="buy">Health potion　 ·　5 gold</button><button data-act="gear">Leather armor　 ·　25 gold</button><button data-supply="0">Enhancement Stone · 5 gold</button><button data-supply="1">Refined Iron · 18 gold</button><button data-supply="2">Starlight Crystal · 125 gold</button></section>
  <section id="settingsAuto" class="popup" hidden><header>Auto-Assist<button>×</button></header>${Object.entries(
    options,
@@ -77,6 +77,10 @@ export function assistUI(
    .join('')}</section>`,
   )
   const elder = el('elder')
+  el('repeatPatrol').onclick = () => {
+    link.act('acceptPatrol')
+    elder.hidden = true
+  }
   elder.querySelector('button')!.onclick = () => (elder.hidden = true)
   const panel = el('settingsAuto'),
     shop = el('shop')
@@ -173,6 +177,12 @@ export function assistUI(
     }
     elder.querySelector('[data-route]')!.textContent =
       !link.hero.growth.legacy && !link.hero.quest ? 'Open Skills · K' : 'Navigate to next objective'
+    const done = patrolComplete(link.hero)
+    el('repeatPatrol').hidden = !done
+    elder.querySelector<HTMLElement>('[data-route]')!.hidden = done
+    if (done)
+      elder.querySelector('p')!.textContent =
+        'Frontier Patrol · Completed. Defeat six more foes for 170 XP and 15 gold?'
     link.act(i ? 'merchant' : 'elder')
     if (i && distance(link.hero, town[1]) <= 5.6) shop.hidden = false
   }

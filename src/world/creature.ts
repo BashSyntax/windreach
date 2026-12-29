@@ -1,3 +1,4 @@
+import { element, species } from './frontier.ts'
 import * as T from 'three'
 import { Batch, painted } from './mesh.ts'
 import { clamp, smooth } from './land.ts'
@@ -14,8 +15,9 @@ export function phase(m: Foe, moving: boolean, hurt: number) {
 
 // Rigid skinning keeps every creature in one draw even when all joints move.
 export function creature(level: number) {
-  const titan = level === 7,
-    heavy = level >= 6,
+  const wild = species[level],
+    titan = level === 7,
+    heavy = wild ? !!wild.heavy : level >= 6,
     slime = level === 2,
     boar = level === 1
   const b = new Batch(),
@@ -44,8 +46,9 @@ export function creature(level: number) {
     tail = joint(body, 0, 0.17, 0.78)
   const legs: T.Bone[] = [],
     arms: T.Bone[] = []
-  const coat = [0, 0x89422a, 0x5ac94b, 0x778599, 0x39705d, 0x483548, 0x506177, 0x343146][level]
-  const accent = heavy ? 0xff8524 : slime ? 0xccff71 : 0xffdb9a
+  const coat =
+    wild?.coat ?? [0, 0x89422a, 0x5ac94b, 0x778599, 0x39705d, 0x483548, 0x506177, 0x343146][level]
+  const accent = wild ? element(level).glow : heavy ? 0xff8524 : slime ? 0xccff71 : 0xffdb9a
   const eyesStart = b.pos.length / 3
   for (const s of [-1, 1])
     box(
@@ -56,7 +59,7 @@ export function creature(level: number) {
       heavy ? 0.54 : 0.18,
       heavy ? 0.22 : 0.16,
       heavy ? 0.16 : 0.09,
-      heavy ? accent : 0x151928,
+      heavy || wild ? accent : 0x151928,
     )
   const eyesEnd = b.pos.length / 3
   if (!heavy) {
@@ -85,8 +88,16 @@ export function creature(level: number) {
       }
     }
   } else {
-    const plate = titan ? 0x53566a : 0x758797,
-      trim = titan ? 0xcc8b37 : 0x373c4d
+    const plate = wild
+        ? level === 15
+          ? 0xc5faff
+          : level >= 25
+            ? 0x8373d8
+            : 0x532d33
+        : titan
+          ? 0x53566a
+          : 0x758797,
+      trim = wild ? accent : titan ? 0xcc8b37 : 0x373c4d
     box(body, 0, 2.74, 0, 2.48, 2.06, 1.74, coat)
     box(body, 0, 2.97, -0.91, 2.64, 0.43, 0.26, trim)
     box(body, 0, 2.84, -1.07, 1.06, 1.06, 0.28, plate)
@@ -116,6 +127,130 @@ export function creature(level: number) {
         }
     }
   }
+  // Add species-specific silhouettes to the articulated skeleton. All trim,
+  // wings and orbiting motes remain in the same indexed skinned draw.
+  const wings: T.Bone[] = []
+  let halo: T.Bone | undefined
+  if (wild) {
+    const crown = level === 16 || level === 13,
+      winged = level === 28 || level === 30
+    for (const s of [-1, 1]) {
+      if (!heavy) {
+        box(jaw, s * 0.22, 0.73, -1.48, 0.1, level === 11 ? 0.48 : 0.25, 0.14, 0xf7e5b9)
+        for (let k = 0; k < 3; k++) {
+          box(body, s * 0.655, 0.9, 0.24 * k - 0.37, 0.09, 0.49 - k * 0.09, 0.115, accent)
+          if (level === 20 || level === 18)
+            box(
+              body,
+              s * 0.34,
+              1.34,
+              0.4 * k - 0.36,
+              0.32,
+              level === 20 ? 0.42 : 0.22,
+              0.29,
+              level === 18 ? 0xffbf42 : 0x3c3d51,
+            )
+        }
+        if (crown) {
+          for (let k = 0; k < 4; k++) {
+            box(
+              head,
+              s * (0.45 + 0.19 * k),
+              1.65 + k * 0.24,
+              -0.7 + k * 0.1,
+              0.24,
+              0.36,
+              0.24,
+              level === 13 ? 0xffd9aa : accent,
+            )
+            if (k % 2 === 1)
+              box(head, s * (0.45 + 0.19 * k), 2.02 + k * 0.24, -0.7 + k * 0.1, 0.13, 0.64, 0.14, 0xf3ffff)
+          }
+        } else if (level === 11 || level === 20) {
+          box(head, s * 0.5, 0.83, -0.67, 0.32, 0.96, 0.72, level === 11 ? 0xe0f8ff : 0x472137)
+          box(tail, s * 0.09, 1.01, 1.65, 0.26, 0.34, 0.74, accent)
+        } else if (level === 18) box(head, s * 0.45, 1.72, -0.82, 0.14, 0.48, 0.14, 0xf78042)
+      } else {
+        const arm = arms[s === 1 ? 1 : 0]
+        const spikes = level === 15 ? 4 : level === 22 ? 2 : 3
+        for (let i = 0; i < spikes; i++) {
+          const height = level === 15 ? 1.8 - i * 0.36 : 0.65 + i * 0.25
+          box(
+            arm,
+            s * (1.32 + i * 0.345),
+            4 + height * 0.45,
+            0,
+            0.32,
+            height,
+            0.42,
+            level === 22 ? 0x282339 : accent,
+          )
+        }
+        if (level === 22 || level === 24) {
+          for (let j = 0; j < 3; j++)
+            box(
+              head,
+              s * (0.92 + j * 0.32),
+              4.72 + j * j * 0.15,
+              -0.33,
+              0.43,
+              0.45 + j * 0.15,
+              0.51,
+              j === 2 ? accent : 0xe6a071,
+            )
+          box(arm, s * 1.96, 1.54, -0.94, 0.78, 0.33, 0.28, accent)
+        }
+        if (level === 24 || level === 26) {
+          box(arm, s * 2, 2, -1.03, 0.23, 4.5, 0.24, 0xddd9be)
+          box(arm, s * 2, 4.35, -1.03, level === 24 ? 1.65 : 0.54, 1.18, 0.44, accent)
+        }
+      }
+      if (winged) {
+        const y = heavy ? 3.5 : 1.16
+        const wing = joint(body, s * 0.53, y - (heavy ? 2.6 : 0.77), 0.46)
+        wings.push(wing)
+        for (let k = 0; k < 6; k++) {
+          box(wing, s * (0.77 + k * 0.45), y + 0.32 * k, 0.57, 0.48, 0.3, 0.38, accent)
+          box(
+            wing,
+            s * (0.77 + k * 0.45),
+            y + 0.31 * k - 0.54,
+            0.62,
+            0.39,
+            1.24 + k * 0.12,
+            0.14,
+            level === 30 ? 0xc486ff : 0x8152d8,
+          )
+        }
+      }
+    }
+    halo = joint(root, 0, heavy ? 3 : 1, 0)
+    for (let j = 0; j < 10; j++) {
+      const a = (j * Math.PI) / 5,
+        d = heavy ? 2.84 : 1.25
+      box(
+        halo,
+        Math.cos(a) * d,
+        (heavy ? 3 : 1) + Math.sin(a * 3) * 0.62,
+        Math.sin(a) * d,
+        0.096,
+        0.2,
+        0.096,
+        accent,
+      )
+      if (wild.elite || level === 26)
+        box(
+          halo,
+          Math.cos(a) * 0.88,
+          heavy ? 5.7 : 2.76,
+          Math.sin(a) * 0.88,
+          0.24,
+          j % 2 ? 0.32 : 0.59,
+          0.24,
+          0xffd368,
+        )
+    }
+  }
   const geo = b.mesh().geometry
   geo.setAttribute('skinIndex', new T.Uint16BufferAttribute(indices, 4))
   geo.setAttribute('skinWeight', new T.Float32BufferAttribute(weights, 4))
@@ -123,11 +258,29 @@ export function creature(level: number) {
   const mesh = new T.SkinnedMesh(geo, mat)
   mesh.add(root)
   mesh.bind(new T.Skeleton(bones))
-  mesh.scale.setScalar(titan ? 1 : heavy ? 0.57 : level >= 4 ? 1.16 : 1)
+  mesh.scale.setScalar(
+    wild
+      ? heavy
+        ? wild.elite
+          ? 0.96
+          : 0.68
+        : wild.elite
+          ? 1.95
+          : level === 28
+            ? 1.51
+            : 1.19
+      : titan
+        ? 1
+        : heavy
+          ? 0.57
+          : level >= 4
+            ? 1.16
+            : 1,
+  )
   mesh.castShadow = mesh.receiveShadow = true
-  mesh.boundingSphere = new T.Sphere(new T.Vector3(0, heavy ? 3 : 1, 0), heavy ? 6 : 2.6)
+  mesh.boundingSphere = new T.Sphere(new T.Vector3(0, heavy ? 3 : 1, 0), wild ? 7 : heavy ? 6 : 2.6)
   const tint = geo.getAttribute('color')
-  const eye = new T.Color(heavy ? accent : 0x151928)
+  const eye = new T.Color(heavy || wild ? accent : 0x151928)
   let time = 0,
     gait = 0,
     walk = 0,
@@ -136,7 +289,7 @@ export function creature(level: number) {
     lit = false,
     prevHP = 0,
     step = false
-  function update(m: Foe, dt: number, travel: number, reduced = false) {
+  function update(m: Foe, dt: number, travel: number, reduced = false, obscures = false) {
     if (m.hp < prevHP) flinch = 0.18
     prevHP = m.hp
     const died = !m.hp && !death
@@ -153,6 +306,13 @@ export function creature(level: number) {
     const recoil = clamp(flinch / 0.18)
     flinch = Math.max(0, flinch - dt)
     const breath = Math.sin(time * 2.8 + m.home.x)
+    if (halo) {
+      halo.rotation.y = reduced ? 0 : time * (level === 26 ? 1.55 : 0.8)
+      halo.position.y = (heavy ? 3 : 1) + (reduced ? 0 : 0.18 * breath)
+      wings.forEach(
+        (wing, i) => (wing.rotation.z = (i ? 1 : -1) * (0.29 * Math.sin(time * 4) + 0.46 * load)),
+      )
+    }
     const stride = Math.sin(gait) * walk
     const bounce = Math.abs(stride)
     root.position.z = 0.26 * load - (heavy ? 0.4 : 0.88) * hit + 0.16 * recoil
@@ -185,12 +345,13 @@ export function creature(level: number) {
         tint.setXYZ(i, lit ? 5 : eye.r, lit ? 1.45 : eye.g, lit ? 0.2 : eye.b)
       tint.needsUpdate = true
     }
-    mat.emissive.setHex(0xffad67)
-    mat.emissiveIntensity = reduced ? 0 : recoil * 1.4
-    mat.opacity = 1 - smooth((death - 0.34) / 0.56)
-    if (mat.transparent !== !!death) {
-      mat.transparent = !!death
-      mat.depthWrite = !death
+    mat.emissive.setHex(wild ? accent : 0xffad67)
+    mat.emissiveIntensity = reduced ? 0 : recoil * 1.4 + (wild?.elite ? 0.08 + 0.04 * breath : 0)
+    mat.opacity = obscures ? 0.2 : 1 - smooth((death - 0.34) / 0.56)
+    const transparent = !!death || obscures
+    if (mat.transparent !== transparent) {
+      mat.transparent = transparent
+      mat.depthWrite = !transparent
       mat.needsUpdate = true
     }
     const planted = stride > 0
