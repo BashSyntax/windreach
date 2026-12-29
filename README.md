@@ -19,6 +19,10 @@ Open the local URL Vite prints. For a second rider, open the same address in a s
 
 After Titan’s Sanctum, six non-boss kills complete Frontier Patrol for 170 XP and 15 gold. Speak to Elder Kael and choose **Accept Repeatable Bounty** for another lap.
 
+At level 10 open **J → Main** to accept Elder Kael’s first eastern dispatch. Follow the marker to Frostveil, then head south through Embercrag to Astral Spire. Report each of the twelve assignments through the journal. Field elites award a weapon at the end of each region.
+
+**J → Daily, Weekly, Monthly** shows the UTC reset countdown. Claim rewards before midnight UTC, Monday midnight UTC or the first of the next month, respectively. Daily claims count toward Dedicated Adventurer I and II. Weekly claims count toward Realm Veteran and Grand Conqueror. Grand Conqueror also requires a Starforged Archon kill that month. The existing character progress JSON stores these records and claim keys. Deploy the realm function and refresh clients together.
+
 Follow the east road beyond Ironwood Plains. At Frostveil, turn south along the marked causeway. The world map shows recommended levels and gold elite markers.
 
 | Region | Level | Hunters and elite |
@@ -161,7 +165,7 @@ Press **S** to turn toward the camera. Releasing movement keeps the last heading
 
 Use the gear next to **AUTO** to configure movement, basic combos, individual skills, looting and potion use. Settings persist in this browser. Auto drinks below 55% HP by default, adjustable from 25% to 80%. Manual movement, a jump or a manual skill pauses Auto for 1.2 seconds. Click-to-move keeps priority until arrival. Guided travel cancels on takeover. To fight the Titan with Auto, enable it inside the arena.
 
-Click another rider to invite them or send a friend request. **O** opens Party, Friends and Requests. Requests expire after 30 seconds. Only acceptance confirms membership. Mira and Bram simulate responses after two seconds. Use **Simulate incoming request** under Requests to try the receiving side. Online friends persist in the realm database and parties last for the session.
+Click another rider to invite them or send a friend request. **O** opens Party, Friends and Requests. Requests expire after 30 seconds. Only acceptance confirms membership. Mira and Bram are patrol NPCs. Only connected players can receive invitations. The green counter below Menu counts distinct character IDs on the private Realtime Presence channel. Online friends persist in the realm database and parties last for the session.
 
 Touch controls provide a movement stick, climb and descend buttons, drag to look and tappable actions. The desktop layout is recommended for chat and the full set of shortcuts.
 
@@ -191,6 +195,8 @@ Assassin fights around 3 blocks from an enemy. Shadow Step closes gaps of up to 
 | `npm run preview` | Run the built assets with the local realm |
 | `npm test` | Simulation checks and two WebSocket connections using a temporary database |
 | `npm run playtest` | Build, launch an isolated local preview, and drive an installed Chrome with Playwright |
+| `node tests/online.mjs --dock` | Check the mounted stack, camera zoom, and quest journal at three screen sizes |
+| `node tests/online.mjs --ridge --profile` | Profile 20 seconds of combat per eastern region. Samples list draw calls, triangles, JS heap bytes and live WebGL buffers, followed by P95 and maximum frame times in ms |
 | `node tests/navigation.mjs` | After building, check NPCs, manual override, hunting and safe boss staging in Chrome |
 | `npm run playtest:shadow` | Build, check the splash and Assassin combat in Chrome, capture illustrated HUD cards and compare GPU object counts |
 | `node tests/download.mjs` | With dev on port 5174, compare Chrome resource bytes with the dev manifest and verify built file sizes |

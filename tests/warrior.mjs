@@ -31,9 +31,13 @@ try {
   await returning(page)
   await page.goto(server.resolvedUrls.local[0])
   const wait = async (id, text) =>
-    page.waitForFunction(([id, text]) => document.getElementById(id).innerText.includes(text), [id, text], {
-      timeout: 16000,
-    })
+    page.waitForFunction(
+      ([id, text]) => document.getElementById(id)?.innerText.includes(text),
+      [id, text],
+      {
+        timeout: 16000,
+      },
+    )
   await wait('messages', 'Welcome')
   const capture = async (name) => {
     await page.waitForTimeout(440)
@@ -44,40 +48,18 @@ try {
 
   page.setDefaultTimeout(3000)
   const click = (x, y) => page.mouse.click(x, y)
-  const mira = async () => {
-    await click(325, 421)
-    await wait('social', 'Mira')
-  }
-  const action = (i) => page.locator('[data-social="' + i + '"]').click()
   await capture('ready')
-  await mira()
-  await capture('friend')
-  await action(0)
-  await wait('social', 'Request Sent')
-  await capture('pending')
-  await wait('social', 'Remove Friend')
-  await action(4)
-  await wait('social', 'Unblock')
-  await page.locator('#toast').click()
-  assert.equal(await page.evaluate(() => localStorage.blocked), '[]')
-  await mira()
-  await action(1)
-  await wait('social', 'Invite Pending')
-  assert.ok(await page.locator('#party').isHidden())
-  await wait('party', 'Mira')
-  await mira()
-  await action(2)
-  await wait('inspection', 'Sunsteel')
-  await key('Escape')
-  await mira()
-  await action(3)
-  assert.equal(await page.locator('#entry').inputValue(), '/w Mira ')
-  await page.keyboard.type('hello')
-  await key('Enter')
-  await wait('messages', 'Safe travels')
-  await key('Escape')
+  await click(325, 421)
+  assert.ok(await page.locator('#social').isHidden())
+  // The closest meadow pack is 52 blocks east, beyond the 50-block Tab radius.
+  await page.keyboard.down('d')
+  await page.waitForTimeout(1100)
+  await page.keyboard.up('d')
   await key('Tab')
-  await wait('target', 'Moss Slime')
+  await page
+    .locator('#target strong')
+    .filter({ hasText: /Meadow Boar|Moss Slime|Young Wolf/ })
+    .waitFor()
   await capture('selected')
   await key('Escape')
   for (const [i, ms] of [175, 150, 270].entries()) {
@@ -92,9 +74,8 @@ try {
   await page.reload()
   await wait('messages', 'Welcome')
   await page.waitForTimeout(600)
-  await mira()
-  await wait('social', 'Remove Friend')
-  await key('Escape')
+  await click(325, 421)
+  assert.ok(await page.locator('#social').isHidden())
   motions.length = 0
   await click(515, 494)
   await capture('walk')

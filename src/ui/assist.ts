@@ -215,17 +215,22 @@ export function assistUI(
       cfg.allowed = [...p.growth.allowed]
       render()
     }
-    el('npc').hidden = i < 0
-    if (i >= 0) el('npc').textContent = 'E　' + (i >= 4 ? portals[i - 4] : town[i]).name
-    if (distance(p, town[0]) > 5.6 || p.flying) elder.hidden = true
-    if (distance(p, town[1]) > 5.6 || p.flying) shop.hidden = true
+    if (el('npc').hidden !== i < 0) el('npc').hidden = i < 0
+    if (i >= 0) {
+      const title = 'E　' + (i >= 4 ? portals[i - 4] : town[i]).name
+      if (el('npc').textContent !== title) el('npc').textContent = title
+    }
+    if (!elder.hidden && (distance(p, town[0]) > 5.6 || p.flying)) elder.hidden = true
+    if (!shop.hidden && (distance(p, town[1]) > 5.6 || p.flying)) shop.hidden = true
     if (!shop.hidden)
       shop.querySelector('p')!.textContent =
         p.gold + ' gold · ' + p.potions + ' potions · ' + p.greater + ' greater'
-    el('take').hidden = !(p.lootGold || p.lootPotions || p.lootGear || p.growth.pending.length)
+    const empty = !(p.lootGold || p.lootPotions || p.lootGear || p.growth.pending.length)
+    if (el('take').hidden !== empty) el('take').hidden = empty
     el('assist').classList.toggle('running', auto.enabled)
-    el('autoStatus').hidden = !auto.enabled
-    el('autoStatus').textContent = 'AUTO　•　' + auto.status
+    if (el('autoStatus').hidden === auto.enabled) el('autoStatus').hidden = !auto.enabled
+    if (auto.enabled && el('autoStatus').textContent !== 'AUTO　•　' + auto.status)
+      el('autoStatus').textContent = 'AUTO　•　' + auto.status
     if (p.collect !== cfg.loot) link.act(cfg.loot ? 'autoLoot' : 'manualLoot')
   }
   return { auto, key, interact, nearby, update }

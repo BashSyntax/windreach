@@ -1,3 +1,4 @@
+import { invalidInvite } from '../src/entities.ts'
 import { negotiate, type Deal } from '../src/trade.ts'
 // Runs exclusively inside an authenticated Postgres transaction in the Edge Function.
 import {
@@ -516,6 +517,13 @@ export async function advance(q: Query, uid: string, input: Input, clock?: numbe
         ].includes(cmd.type)
       ) {
         const social = cmd as SocialCommand
+        if (social.type === 'party_invite') {
+          const target = person(social.to)
+          if (!target || target.id === id || !clients[target.id] || now - clients[target.id].seen > 60000) {
+            realm.message(me, invalidInvite)
+            continue
+          }
+        }
         if ('id' in social) {
           const req = hub.pending.get(social.id)
           if (

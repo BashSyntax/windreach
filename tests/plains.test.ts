@@ -205,14 +205,15 @@ for (const type of ['party_invite', 'friend_request'] as const)
       type === 'party_invite' ? c.roster('B').party.length === 2 : c.roster('B').friends.includes('A'),
     )
   })
-test('simulated riders use the same delayed decision', () => {
+test('patrol NPCs cannot auto-accept party invitations', () => {
   const c = new Community()
   c.people.set('A', { name: 'A', hp: 100, level: 2 })
   c.command('A', { type: 'party_invite', to: 'Mira' }, 0)
   c.tick(1800)
   assert.equal(c.roster('A').party.length, 0)
   c.tick(2100)
-  assert.equal(c.roster('A').party.length, 2)
+  assert.equal(c.pending.size, 0)
+  assert.equal(c.roster('A').party.length, 0)
 })
 test('Auto traverses the full hunting loop from Haven through Ironwood', () => {
   const r = new Realm(),

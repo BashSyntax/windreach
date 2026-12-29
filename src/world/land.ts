@@ -1,3 +1,4 @@
+import { npc } from '../entities.ts'
 import { regionAt, ridgeRoad } from './frontier.ts'
 import { createNoise2D } from 'simplex-noise'
 
@@ -30,7 +31,7 @@ export const town = [
   { x: 17, z: -6, name: 'Quartermaster' },
   { x: 8, z: 17, name: 'Stable Master' },
   { x: -17, z: 6, name: 'Blacksmith' },
-]
+].map((n) => ({ ...n, ...npc }))
 export const arenaRadius = 40
 export const excluded = (p: Point) => distance(p, nest) < arenaRadius + 24 || distance(p, arch) < 24
 export function fieldEdge(x: number, z: number) {

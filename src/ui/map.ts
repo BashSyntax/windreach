@@ -1,3 +1,4 @@
+import { stories } from '../journal.ts'
 import {
   type Point,
   BOUND,
@@ -96,6 +97,12 @@ export function cartography() {
   g.strokeStyle = '#feefb5'
   g.lineWidth = 3
   g.strokeRect(-BOUND, -BOUND, BOUND * 2, BOUND * 2)
+  // Cache projected marker positions per canvas. Route changes always redraw.
+  const frames = new WeakMap<HTMLCanvasElement, number[]>()
+  const signs = [
+    'M-11 9V-6H-6V0H-4V-10L0 -16 4 -10V0H6V-6H11V9H3V3H-3V9Z',
+    'M-12 4V-6L-7 -12H7L12 -6V4L7 6V12H-7V6Z',
+  ].map((s) => new Path2D(s))
   function draw(
     canvas: HTMLCanvasElement,
     p: Hero,
@@ -104,6 +111,41 @@ export function cartography() {
     full: boolean,
     route?: Point[],
   ) {
+    const goal = route?.at(-1) ?? (p.journal?.accepted ? stories[p.journal.stage]?.region : goalFor(p))
+    let frame = frames.get(canvas)
+    if (!frame) {
+      frame = []
+      frames.set(canvas, frame)
+    }
+    let i = 0,
+      changed = false
+    function stamp(n: number) {
+      if (frame![i] !== n) {
+        frame![i] = n
+        changed = true
+      }
+      i++
+    }
+    stamp(Math.round(p.x * 4))
+    stamp(Math.round(p.z * 4))
+    stamp(Math.round(yaw * 200))
+    stamp(goal?.x ?? Infinity)
+    stamp(goal?.z ?? Infinity)
+    const groups = [state.heroes, state.foes, state.nodes]
+    for (const group of groups) {
+      stamp(group.length)
+      for (const a of group) {
+        stamp(Math.round(a.x * 4))
+        stamp(Math.round(a.z * 4))
+        stamp('wait' in a && a.wait ? 1 : 0)
+      }
+    }
+    for (const a of route ?? []) {
+      stamp(a.x)
+      stamp(a.z)
+    }
+    if (!changed && frame.length === i) return
+    frame.length = i
     const c = canvas.getContext('2d')!
     const size = canvas.width
     const scale = full ? size / 650 : size / 222
@@ -122,11 +164,7 @@ export function cartography() {
       c.translate(X(at.x), Z(at.z))
       const boss = at === nest
       c.fillStyle = boss ? '#ff835a' : '#ffedc5'
-      const path = new Path2D(
-        boss
-          ? 'M-12 4V-6L-7 -12H7L12 -6V4L7 6V12H-7V6Z'
-          : 'M-11 9V-6H-6V0H-4V-10L0 -16 4 -10V0H6V-6H11V9H3V3H-3V9Z',
-      )
+      const path = signs[Number(boss)]
       c.stroke(path)
       c.fill(path)
       if (boss) {
@@ -154,16 +192,17 @@ export function cartography() {
       }
       c.restore()
     }
-    for (const a of [...state.heroes, ...state.foes, ...state.nodes]) {
-      if (('boss' in a && a.boss) || ('wait' in a && a.wait) || a.id === p.id) continue
-      c.beginPath()
-      const elite = 'boss' in a && 'level' in a && species[a.level]?.elite
-      c.arc(X(a.x), Z(a.z), elite ? 7 : 'boss' in a ? (full ? 3 : 4) : 5, 0, Math.PI * 2)
-      c.fillStyle = elite ? '#ffc244' : 'boss' in a ? '#ff5c35' : 'hp' in a ? 'white' : '#36faff'
-      c.lineWidth = 1.7
-      c.stroke()
-      c.fill()
-    }
+    for (const group of groups)
+      for (const a of group) {
+        if (('boss' in a && a.boss) || ('wait' in a && a.wait) || a.id === p.id) continue
+        c.beginPath()
+        const elite = 'boss' in a && 'level' in a && species[a.level]?.elite
+        c.arc(X(a.x), Z(a.z), elite ? 7 : 'boss' in a ? (full ? 3 : 4) : 5, 0, Math.PI * 2)
+        c.fillStyle = elite ? '#ffc244' : 'boss' in a ? '#ff5c35' : 'hp' in a ? 'white' : '#36faff'
+        c.lineWidth = 1.7
+        c.stroke()
+        c.fill()
+      }
     if (!full)
       for (const [i, n] of town.entries()) {
         c.font = 'bold 22px Inter'
@@ -184,7 +223,7 @@ export function cartography() {
       c.stroke()
       c.restore()
     }
-    const goal = route?.at(-1) ?? goalFor(p)
+
     if (goal) {
       c.save()
       c.translate(X(goal.x), Z(goal.z))
@@ -214,7 +253,8 @@ export function cartography() {
     c.fillStyle = 'white'
     c.fill()
     c.restore()
-    canvas.setAttribute('aria-label', zone(p.x, p.z))
+    const label = zone(p.x, p.z)
+    if (canvas.getAttribute('aria-label') !== label) canvas.setAttribute('aria-label', label)
   }
   return draw
 }

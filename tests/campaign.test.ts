@@ -464,6 +464,18 @@ test('PostgreSQL restores a manually accepted bounty and closes the next lap onc
     const end = (await load()).profile
     assert.deepEqual([end.progress, end.patrols, end.gold, end.xp], [0, 2, again.gold + 15, again.xp + 170])
     assert.ok(patrolComplete(end))
+    const cycle = p.journal!.Daily
+    cycle.counts.kills = 100
+    const ticket = 'Daily:' + cycle.key + ':0'
+    q.act(p.id, 'journal', ticket)
+    q.act(p.id, 'journal', 'accept:0')
+    await persist(profile(p))
+    const restored = r.join(saved.id, (await load()).profile)
+    assert.ok(restored.journal?.accepted)
+    const balance = restored.gold
+    r.act(restored.id, 'journal', ticket)
+    assert.equal(restored.gold, balance)
+    assert.equal(restored.journal.Weekly.counts.daily, 1)
   } finally {
     await db.close()
   }

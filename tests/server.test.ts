@@ -27,6 +27,21 @@ test(
         q = await connect()
       const first = await p.next('state')
       assert.equal(first.data.heroes.length, 2)
+      const rejection = new Promise<void>((resolve) => {
+        const observe = (raw: WebSocket.RawData) => {
+          const msg: ServerMessage = JSON.parse(raw.toString())
+          if (
+            msg.type === 'state' &&
+            msg.data.events.some((e) => e.message === 'Cannot invite NPCs to a party')
+          ) {
+            p.socket.off('message', observe)
+            resolve()
+          }
+        }
+        p.socket.on('message', observe)
+      })
+      p.send({ type: 'party_invite', to: 'Bram' })
+      await rejection
       const chat = q.next('chat')
       p.send({ type: 'chat', text: 'Ride out' })
       assert.equal((await chat).text, 'Ride out')

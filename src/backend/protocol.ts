@@ -80,6 +80,7 @@ export function visualLoadout(h: Hero) {
 export function presence(h: Hero) {
   const item = h.growth.gear.find((i) => i.slot === 0 && i.worn)
   return {
+    entityKind: h.entityKind,
     charId: h.id,
     visualLoadout: visualLoadout(h),
     maxHP: derived(h).hp,

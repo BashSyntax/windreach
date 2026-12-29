@@ -221,3 +221,97 @@
     font-size: 9px;
   }
 }
+#hud #mountDock {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(12px + env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+  z-index: 3;
+  max-width: 96vw;
+  width: max-content;
+}
+#hud #mountDock > :is(#npc, #interact, #take, #ride, #mountBar) {
+  position: static !important;
+  transform: none !important;
+  margin: 0;
+  max-width: 100%;
+  white-space: normal;
+  text-align: center;
+}
+#hud #mountDock button {
+  pointer-events: auto;
+}
+#hud #mountDock #mountBar:empty {
+  display: none;
+}
+#hud #mountDock #mountBar button {
+  min-height: 36px;
+  background:
+    linear-gradient(#74eeff, #74eeff) left bottom/var(--ready) 3px no-repeat,
+    #131d31;
+}
+#hud #mountDock #ride:not([hidden]) {
+  display: block;
+}
+#hud #menuKey #online {
+  position: absolute;
+  top: calc(100% + 3px);
+  left: 50%;
+  transform: translateX(-50%);
+  border: 1px solid #597780;
+  border-radius: 16px;
+  background: #071629ed;
+  color: white;
+  font: 600 11px/17px system-ui;
+  padding: 0 6px;
+  white-space: nowrap;
+  pointer-events: auto;
+}
+#online:before {
+  content: '● ';
+  color: #67ffbc;
+  text-shadow: 0 0 6px #21db86;
+}
+@media (min-width: 1000px) {
+  #online:after {
+    content: ' Online';
+  }
+}
+@media (pointer: coarse), (max-width: 620px) {
+  #hud #mountDock #ride:not([hidden]) {
+    display: none;
+  }
+}
+#world {
+  touch-action: none;
+}
+@media (pointer: fine) and (min-width: 621px) {
+  #hud #mountDock {
+    padding-bottom: 104px;
+  }
+}
+@media (max-width: 560px) {
+  #hud #mountDock {
+    padding-bottom: 178px;
+  }
+}
+#hud #mountDock #ride {
+  pointer-events: none;
+}
+@media (pointer: coarse) and (min-width: 561px) {
+  #hud #mountDock:has(#mountBar button:nth-child(2)) {
+    padding-bottom: 54px;
+  }
+}
+#hud:has(#overlay:not([hidden])) #mountDock {
+  visibility: hidden;
+}
+#hud #mountDock #mountBar {
+  flex-wrap: wrap;
+  justify-content: center;
+}

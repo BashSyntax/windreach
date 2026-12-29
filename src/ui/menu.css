@@ -618,7 +618,7 @@
   overflow: hidden;
 }
 
-#hud:has(#overlay:not([hidden]) #atlas) #chat:has(#chatForm[hidden]) {
+#hud:has(#overlay:not([hidden]) :is(#atlas, .cycles)) #chat:has(#chatForm[hidden]) {
   display: none;
 }
 #hud #panel:has(#atlas) {
@@ -681,4 +681,49 @@
     grid-template-columns: minmax(0, 1fr);
     gap: 4px;
   }
+}
+#hud .cycles {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 12px;
+}
+#hud .cycles button {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 2px;
+  font-size: clamp(11px, 3vw, 14px);
+}
+#hud .cycles [aria-pressed='true'] {
+  color: #fee4a3;
+  background: #364963;
+  border-color: #deb366;
+}
+.contracts article {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px;
+  padding: 12px;
+  background: #0c182b;
+  border: 1px solid #405975;
+  border-radius: 8px;
+  margin: 10px 0;
+}
+.contracts article > * {
+  grid-column: 1/-1;
+}
+.contracts strong {
+  color: #ffdfa0;
+}
+.contracts time,
+.contracts small {
+  color: #9bdefb;
+}
+.contracts progress {
+  accent-color: #63e8bd;
+  width: 100%;
+  height: 6px;
+}
+#hud .contracts article button {
+  justify-self: end;
+  padding: 8px 14px;
 }

@@ -1,3 +1,12 @@
+import { book, claimable } from './journal.ts'
+import { stories } from '../journal.ts'
+function width(el: HTMLElement, n: number) {
+  const v = (100 * n).toFixed(2) + '%'
+  if (parseFloat(el.style.width) !== parseFloat(v)) el.style.width = v
+}
+function label(el: Element, v: string) {
+  if (el.textContent !== v) el.textContent = v
+}
 import { regions, regionAt } from '../world/frontier.ts'
 import { chatPanel } from './chat.ts'
 import { lesson } from '../mounts.ts'
@@ -65,6 +74,10 @@ const compass = Array.from(
   (_, i) => `<span class="tick ${i % 4 === 0 ? 'major' : ''}"></span>`,
 ).join('')
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
+function hide(id: string, value: boolean) {
+  const el = $(id)
+  if (el.hidden !== value) el.hidden = value
+}
 function set(id: string, value: string) {
   const el = $(id)
   if (el.textContent !== value) el.textContent = value
@@ -91,7 +104,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
   <div id="north"><div id="compass">${compass}<em></em><b id="heading"></b></div>
     <h1 id="zone">Windreach Vale</h1>
   </div>
-  <button id="menuKey" aria-label="Menu" aria-controls="drawer" aria-expanded="false">☰<span>Menu</span></button>
+  <button id="menuKey" aria-label="Menu" aria-controls="drawer" aria-expanded="false">☰<span>Menu</span><small id="online" title="Online players"></small></button>
   <div id="veil" hidden><section id="drawer" role="dialog" aria-label="Quick Menu"><header>✦　Quick Menu　✦</header><div>${drawer}</div><button id="expeditionKey" data-expedition="finder">Dungeons · Raid</button></section></div>
   <button hidden id="smithKey" data-tab="forge"></button><aside hidden id="reveal"></aside>
  <button id="mini" aria-label="Open world map" data-tab="map"><canvas id="radar" width="342" height="342"></canvas>${dial}<strong>N</strong><span id="clock">${icon('sun')}<b></b></span></button>
@@ -125,6 +138,10 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
   const expeditions = expeditionUI(link, signal)
   const assist = assistUI(link, view, signal, expeditions.open)
   let banner = 0
+  const dock = document.createElement('div')
+  dock.id = 'mountDock'
+  $('hud').append(dock)
+  dock.append(...['npc', 'take', 'interact', 'mountBar', 'ride'].map((id) => $(id)))
   const navigator = new QuestNavigator(assist.auto, {
     mount: () => link.act(6),
     select: (id) => (link.selected = id),
@@ -340,6 +357,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
       $('statusKey').focus({ preventScroll: true })
     } else trigger.focus({ preventScroll: true })
   }
+  let refreshBook: ReturnType<typeof book> | undefined
   function toggle(next?: Tab) {
     if (!veil.hidden) showMenu(false)
     confirmMount = 0
@@ -395,6 +413,8 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
       filter = 'All'
       refresh(h)
     }
+    refreshBook = tab === 'book' ? book(content) : undefined
+    refreshBook?.(h)
     $('panel').scrollTop = 0
     if (tab === 'settings')
       content.innerHTML = `<div id="networkPill"></div><h3>Controls</h3>
@@ -523,6 +543,9 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
       if (b && veil.contains(b)) showMenu(false)
       if (node.id === 'overlay' || b?.id === 'close') return toggle()
       if (!b) return
+      if (b.dataset.claim) return link.act('journal', b.dataset.claim)
+      if (b.dataset.cycle) return
+      if (b.id === 'quest' && link.hero.journal?.accepted) return toggle('book')
       if (panels.click(b)) return
       if (b.dataset.cast) {
         navigator.cancel(link.hero)
@@ -721,6 +744,9 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     }
     return !!tab
   }
+  let lastMinute = -1,
+    lastCheck = -1,
+    badges = 0
   function update(dt: number) {
     expeditions.update(dt)
     if (view.ambience.flutter && !muted && context && context.state === 'running') {
@@ -793,6 +819,9 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
       if (link.status !== 'Online' || previousStatus) message('Realm', link.status)
       previousStatus = link.status
     }
+    elapsed += dt
+    if (elapsed < 0.08) return
+    elapsed = 0
     const bearing = (yaw / Math.PI) * 180
     const base = Math.round(bearing / 11.25)
     ticks.forEach((el, i) => {
@@ -800,12 +829,14 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
       const d = (k * 11.25 - bearing) * 2.09
       const name = k % 4 === 0 ? compassNames[(((k / 4) % 8) + 8) % 8] : ''
       if (el.textContent !== name) el.textContent = name
-      el.style.transform = 'translateX(' + d + 'px)'
+      const transform = 'translateX(' + d.toFixed(1) + 'px)'
+      if (el.dataset.offset !== transform) {
+        el.dataset.offset = transform
+        el.style.transform = transform
+      }
       el.classList.toggle('major', !!name)
     })
-    elapsed += dt
-    if (elapsed < 0.08) return
-    elapsed = 0
+
     if (tab === 'settings') set('networkPill', link.telemetry)
     stream()
     const q = questFor(h)
@@ -828,24 +859,35 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
       prevName = h.name
       set('name', h.name + ' · ' + h.role)
     }
+    set('online', String(link.online))
     set('level', String(h.level))
     const stats = derived(h)
     const remaining = points(h),
       train = h.growth.ranks.some((_, i) => !skillGate(h, i).reason)
-    trigger.classList.toggle('notice', !!remaining || train || !!$('socialCount').textContent)
+    if (tab === 'book') refreshBook?.(h)
+    const second = Math.floor(Date.now() / 1000)
+    if (second !== lastCheck) {
+      lastCheck = second
+      badges = h.journal ? claimable(h.journal) : 0
+    }
+    const story = h.journal?.accepted ? stories[h.journal.stage] : undefined
+    trigger.classList.toggle('notice', !!badges || !!remaining || train || !!$('socialCount').textContent)
     if (!veil.hidden) {
       set('statusCount', remaining ? '+' + remaining + ' Pts' : '')
       set('bagCount', h.growth.gear.length + '/' + h.bagCapacity)
       set('skillsCount', train ? '!' : '')
       set('stableCount', String(h.mounts.length))
-      set('bookCount', String(Number(!patrolComplete(h)) + Number(h.bridle === 1)))
+      set(
+        'bookCount',
+        badges ? badges + ' ready' : String(Number(!patrolComplete(h)) + Number(h.bridle === 1)),
+      )
     }
     set('health', Math.ceil(h.hp) + ' / ' + stats.hp)
     set('mana', 'MP　' + Math.floor(h.mp) + ' / ' + stats.mana)
-    $('hp').style.width = (h.hp / stats.hp) * 100 + '%'
-    $('mp').style.width = (h.mp / stats.mana) * 100 + '%'
-    $('xp').querySelector('i')!.style.width = (100 * h.xp) / needed(h.level) + '%'
-    $('xp').querySelector('b')!.textContent = h.xp + ' / ' + needed(h.level) + ' XP'
+    width($('hp'), h.hp / stats.hp)
+    width($('mp'), h.mp / stats.mana)
+    width($('xp').querySelector('i')!, h.xp / needed(h.level))
+    label($('xp').querySelector('b')!, h.xp + ' / ' + needed(h.level) + ' XP')
     const actions = h.mounts.includes(h.riding) ? (mountSkills[h.riding] ?? []) : []
 
     const bar = $('mountBar')
@@ -856,12 +898,12 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
       bar.innerHTML = actions
         .map(
           (id, j) =>
-            `<button data-cast="${j}" ${h.mountCD[j] ? 'disabled' : ''}>${j ? 'T' : 'G'} · ${signatures[id].name} ${h.mountCD[j] ? Math.ceil(h.mountCD[j]) + 's' : ''}</button>`,
+            `<button style="--ready:${100 * (1 - h.mountCD[j] / signatures[id].cd)}%" data-cast="${j}" ${h.mountCD[j] ? 'disabled' : ''}>${j ? 'T' : 'G'} · ${signatures[id].name} ${h.mountCD[j] ? Math.ceil(h.mountCD[j]) + 's' : ''}</button>`,
         )
         .join('')
     }
     if (tab) refresh(h)
-    $('ride').hidden = h.riding < 0
+    if ($('ride').hidden !== h.riding < 0) $('ride').hidden = h.riding < 0
     set(
       'ride',
       h.flying
@@ -881,12 +923,13 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     $('pips')
       .querySelectorAll('u')
       .forEach((el, i) => el.classList.toggle('lit', h.combo > i))
-    $('interact').hidden = !link.state.nodes.some(
-      (n) => !n.wait && distance(n, h) < 4 && Math.abs(h.y - crystalsAt(n)) < 5,
+    hide(
+      'interact',
+      !link.state.nodes.some((n) => !n.wait && distance(n, h) < 4 && Math.abs(h.y - crystalsAt(n)) < 5),
     )
     trigger.classList.toggle('guiding', !h.quest && !!h.progress && !h.growth.legacy)
-    $('loanBadge').hidden = lesson(h) !== 'fly' || h.mounts.some((i) => i >= 6)
-    set('qname', q.name)
+    hide('loanBadge', lesson(h) !== 'fly' || h.mounts.some((i) => i >= 6))
+    set('qname', story?.name ?? q.name)
     const training = lesson(h)
     const steps =
       !h.growth.legacy &&
@@ -914,47 +957,62 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     set('checks', checks)
     set(
       'task',
-      !h.quest && h.growth.legacy
-        ? 'Speak with ' + (h.progress ? 'the Quartermaster' : 'Elder Kael')
-        : q.task + (q.count > 1 || (h.quest === 6 && !lesson(h)) ? '　' + h.progress + '/' + q.count : ''),
+      story
+        ? story.task + ' · ' + h.journal!.count + '/' + story.total
+        : !h.quest && h.growth.legacy
+          ? 'Speak with ' + (h.progress ? 'the Quartermaster' : 'Elder Kael')
+          : q.task +
+            (q.count > 1 || (h.quest === 6 && !lesson(h)) ? '　' + h.progress + '/' + q.count : ''),
     )
     app.classList.toggle('mounted', h.flying)
     assist.update()
     set('quantity', String(h.potions + h.greater))
-    document.querySelector('.a5 .tip small')!.textContent =
+    label(
+      document.querySelector('.a5 .tip small')!,
       h.potions +
-      ' regular · ' +
-      h.greater +
-      ' greater · ' +
-      (h.potions + h.greater < 4 ? 'Buy in Haven · 5 gold' : '4s cooldown')
-    $('quest').hidden = $('foldQuest').hidden = patrolComplete(h)
-    $('heading').hidden = !dest
+        ' regular · ' +
+        h.greater +
+        ' greater · ' +
+        (h.potions + h.greater < 4 ? 'Buy in Haven · 5 gold' : '4s cooldown'),
+    )
+    hide('quest', !story && patrolComplete(h))
+    hide('foldQuest', !story && patrolComplete(h))
+    hide('heading', !dest)
     $('quest').classList.toggle('routing', navigator.active)
-    $('stopRoute').hidden = !navigator.active
-    $('quest').title = navigator.active ? 'Cancel navigation' : 'Click to Auto-Navigate'
+    hide('stopRoute', !navigator.active)
+    const title = story
+      ? 'Open dispatch'
+      : navigator.active
+        ? 'Cancel navigation'
+        : 'Click to Auto-Navigate'
+    if ($('quest').title !== title) $('quest').title = title
     const meters = dest ? Math.round(distance(h, dest)) + ' m' : ''
     set('goal', navigator.active ? '' : meters)
     set(
       'routeStatus',
-      navigator.active
-        ? navigator.mode === 'hunt'
-          ? 'Auto-Hunting ' +
-            navigator.label +
-            ' (' +
-            (training === 'straps'
-              ? (h.straps ?? 0) + '/3'
-              : training === 'titanLevel'
-                ? h.level + '/7'
-                : training === 'level'
-                  ? h.level + '/5'
-                  : h.progress + '/' + q.count) +
-            ')'
-          : 'Navigating → ' + navigator.label + ' · ' + meters
-        : reporting
-          ? (navigator.reportNpc === 2 ? '✓ Flight complete' : '✓ Hunt complete') +
-            ' · Visit ' +
-            town[navigator.reportNpc].name
-          : '➤ Click to Auto-Navigate',
+      story
+        ? h.journal!.count >= story.total
+          ? '✓ Report to Elder Kael · J'
+          : story.region.name + ' · J'
+        : navigator.active
+          ? navigator.mode === 'hunt'
+            ? 'Auto-Hunting ' +
+              navigator.label +
+              ' (' +
+              (training === 'straps'
+                ? (h.straps ?? 0) + '/3'
+                : training === 'titanLevel'
+                  ? h.level + '/7'
+                  : training === 'level'
+                    ? h.level + '/5'
+                    : h.progress + '/' + q.count) +
+              ')'
+            : 'Navigating → ' + navigator.label + ' · ' + meters
+          : reporting
+            ? (navigator.reportNpc === 2 ? '✓ Flight complete' : '✓ Hunt complete') +
+              ' · Visit ' +
+              town[navigator.reportNpc].name
+            : '➤ Click to Auto-Navigate',
     )
     if (dest) {
       const dir = Math.atan2(dest.x - h.x, h.z - dest.z) - yaw
@@ -966,34 +1024,44 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
       if (active.includes(i)) {
         const gate = skillGate(h, active.indexOf(i))
         b.classList.toggle('sealed', !gate.current)
-        b.dataset.hint = 'Lv ' + gate.level
-        b.querySelector('small')!.textContent = gate.current
-          ? fee(h, i, skills[i].cost) +
-            ' MP · ' +
-            (skills[i].cd * (1 - 0.025 * (gate.current - 1))).toFixed(1) +
-            's'
-          : 'Unlock in Skills [K] · Lv ' + gate.level
+        if (b.dataset.hint !== 'Lv ' + gate.level) b.dataset.hint = 'Lv ' + gate.level
+        label(
+          b.querySelector('small')!,
+          gate.current
+            ? fee(h, i, skills[i].cost) +
+                ' MP · ' +
+                (skills[i].cd * (1 - 0.025 * (gate.current - 1))).toFixed(1) +
+                's'
+            : 'Unlock in Skills [K] · Lv ' + gate.level,
+        )
       }
-      b.querySelector('i')!.style.background =
+      const cooldown =
         'conic-gradient(#020617c9 ' +
         Math.min(
           100,
           (100 * h.cds[i]) / (i === 0 && h.combo ? comboTimes(h.role)[h.combo - 1] : skills[i].cd),
         ) +
         '%,transparent 0)'
-      b.querySelector('b')!.textContent = i && h.cds[i] > 0 ? Math.ceil(h.cds[i]).toString() : ''
+      if (b.dataset.cooldown !== cooldown) {
+        b.dataset.cooldown = cooldown
+        b.querySelector('i')!.style.background = cooldown
+      }
+      label(b.querySelector('b')!, i && h.cds[i] > 0 ? Math.ceil(h.cds[i]).toString() : '')
       b.classList.toggle(
         'dim',
         h.mp < fee(h, i, skills[i].cost) || (h.flying && i !== 0 && i !== 6 && i !== 5),
       )
       if (i === 0)
-        b.querySelector('.tip strong')!.textContent = h.flying
-          ? h.riding === 6 && !h.mounts.includes(6)
-            ? 'Scouting only'
-            : h.riding < 8
-              ? 'Aerial strike'
-              : 'Dragon breath'
-          : skills[0].name
+        label(
+          b.querySelector('.tip strong')!,
+          h.flying
+            ? h.riding === 6 && !h.mounts.includes(6)
+              ? 'Scouting only'
+              : h.riding < 8
+                ? 'Aerial strike'
+                : 'Dragon breath'
+            : skills[0].name,
+        )
       if (i === 6) {
         const id = rideChoice(h),
           locked = id < 0
@@ -1016,11 +1084,11 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     draw($<HTMLCanvasElement>('radar'), h, link.state, h.yaw, false, route)
     if (tab === 'map') draw($<HTMLCanvasElement>('atlas'), h, link.state, h.yaw, true, route)
     if (tab) panels.refresh()
-    const time = new Date()
-    $('clock').querySelector('b')!.textContent = time.toLocaleTimeString('en-GB', {
-      hour: '2-digit',
-      minute: '2-digit',
-    })
+    const minute = Math.floor(Date.now() / 60000)
+    if (minute !== lastMinute) {
+      lastMinute = minute
+      label($('clock').querySelector('b')!, new Date().toTimeString().slice(0, 5))
+    }
   }
   function clampDistance(x: number) {
     return Math.max(-158, Math.min(158, x))

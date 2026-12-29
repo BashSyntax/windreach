@@ -1,3 +1,4 @@
+import { invalidInvite } from '../src/entities.ts'
 import { negotiate, exchange, type Deal } from '../src/trade.ts'
 import { registry } from './characters.ts'
 import { Community } from '../src/community.ts'
@@ -142,6 +143,8 @@ export function host(server: Server, directory = process.env.REALM_DIR || '.real
         m.type === 'friend_request_response' ||
         m.type === 'manage'
       ) {
+        if (m.type === 'party_invite' && !social.people.has(m.to))
+          return realm.message(realm.heroes.get(peer.id)!, invalidInvite)
         social.command(realm.heroes.get(peer.id)!.name, m)
       }
       if (m.type === 'trade') {

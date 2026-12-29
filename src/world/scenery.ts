@@ -418,7 +418,21 @@ function paving(x: number, z: number) {
 }
 export function landscape(scene: T.Scene) {
   scene.add(landmarks())
-  const updateRidge = ridgeScenery(scene)
+  const obstacles: T.Box3[] = []
+  const updateRidge = ridgeScenery(scene, obstacles)
+  const ray = new T.Ray(),
+    hit = new T.Vector3()
+  function clip(from: T.Vector3, to: T.Vector3) {
+    if (from.x < 165 || from.x > 340) return
+    ray.origin.copy(from)
+    ray.direction.subVectors(to, from).normalize()
+    let length = from.distanceTo(to)
+    for (const box of obstacles) {
+      if (box.min.z > from.z + 20 || box.max.z < from.z - 20 || box.containsPoint(from)) continue
+      if (ray.intersectBox(box, hit)) length = Math.min(length, Math.max(0.6, hit.distanceTo(from) - 0.35))
+    }
+    ray.at(length, to)
+  }
   const masonry = new Batch(),
     fire = new Batch(),
     y = 23.75
@@ -531,20 +545,25 @@ export function landscape(scene: T.Scene) {
   }
   schedule(0, 0)
   while (jobs.length) work()
-  return (x: number, y: number, z: number, t: number) => {
-    updateRidge(x, z, t)
-    riderPosition.set(x, y + 1.2, z)
-    mist.position.y = Math.sin(t * 4.2) * 0.12
-    spray.position.y = 1.17 - ((t * 5) % 2.51)
-    schedule(x, z)
-    const start = performance.now()
-    while (jobs.length && performance.now() - start < 1.8) work()
-  }
+  return Object.assign(
+    (x: number, y: number, z: number, t: number) => {
+      updateRidge(x, z, t)
+      riderPosition.set(x, y + 1.2, z)
+      mist.position.y = Math.sin(t * 4.2) * 0.12
+      spray.position.y = 1.17 - ((t * 5) % 2.51)
+      schedule(x, z)
+      const start = performance.now()
+      while (jobs.length && performance.now() - start < 1.8) work()
+    },
+    { clip },
+  )
 }
 
 // Three static batches and one shared particle cloud per region, culled as a unit.
 // Keep the road and the inner 60 by 48 combat floor clear of vertical props.
-function ridgeScenery(scene: T.Scene) {
+function ridgeScenery(scene: T.Scene, obstacles: T.Box3[]) {
+  const block = (x: number, z: number, w: number, h: number) =>
+    obstacles.push(new T.Box3(new T.Vector3(x - w, 23.75, z - w), new T.Vector3(x + w, 23.75 + h, z + w)))
   const glow = new T.MeshBasicMaterial({ vertexColors: true, color: new T.Color(2, 1.6, 2) })
   const groups = regions.map((area, index) => {
     const r = random(874 + index),
@@ -562,6 +581,7 @@ function ridgeScenery(scene: T.Scene) {
       if (Math.abs(u - x) < 6 || Math.abs(v - z) < 6) continue
       const h = 3 + 9 * r()
       if (index === 0 && i % 3) {
+        block(u, v, h * 0.18, h)
         ground.box(u, y + h * 0.25, v, 0.78, h * 0.5, 0.78, 0x51415a)
         for (let k = 0; k < 4; k++) {
           const size = (4 - k) * h * 0.105
@@ -570,6 +590,7 @@ function ridgeScenery(scene: T.Scene) {
         }
       } else {
         const width = index === 1 ? 2 + r() * 3 : 1.6
+        block(u, v, width * 0.56, h + 0.4)
         for (let j = 0; j < 4; j++) {
           const w = width * (1 - j * 0.2)
           ground.box(u, y + (h * (j + 0.5)) / 4, v, w, h * 0.26, w, shade(rock, 0.78 + r() * 0.42))
@@ -581,10 +602,12 @@ function ridgeScenery(scene: T.Scene) {
     }
     for (const side of [-1, 1]) {
       if (index === 0) {
+        block(x + 39, z + side * 39, 3, 16)
         tower(ground, x + 39, y, z + side * 39, 4.8, 14, r, false)
         for (let k = 0; k < 16; k++) {
           const u = x - 39 + k * 5,
             h = 6 + r() * 15
+          block(u, z + side * 50, 3.2, h + 0.75)
           ground.box(u, y + h / 2, z + side * 50, 6, h, 6, rock)
           ground.box(u, y + h, z + side * 50, 6.4, 1.5, 6.4, 0xe8f9ff)
         }
@@ -592,6 +615,7 @@ function ridgeScenery(scene: T.Scene) {
       for (let k = 0; k < 6; k++) {
         const u = x + side * (30 + r() * 2),
           v = z - 26 + k * 10
+        block(u, v, 1.55, index === 2 ? 13 : 6)
         if (index === 2) {
           floating.box(u, y + 7, v, 2.7, 10, 2.7, rock)
           for (const dy of [3, 9, 12]) floating.box(u, y + dy, v, 3, 0.35, 3, color)
@@ -618,6 +642,7 @@ function ridgeScenery(scene: T.Scene) {
       // The paired beacons mark the safe causeway between fields.
       for (const dz of [-50, -44, 44, 50]) {
         const u = x + side * 4.5
+        block(u, z + dz, 0.8, 3.4)
         ground.box(u, y + 1.45, z + dz, 1.5, 2.9, 1.5, rock)
         light.box(u, y + 3, z + dz, 1.1, 0.75, 1.1, color)
       }

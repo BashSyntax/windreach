@@ -69,6 +69,7 @@ function enemy(r: Room, name: string, x: number, z: number, hp: number, level: n
     id: r.id + '-' + r.stage + '-' + r.foes.length,
     room: r.id,
     special,
+    entityKind: 'monster',
     kind: name,
     home,
     ...home,

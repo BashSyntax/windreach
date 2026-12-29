@@ -37,6 +37,7 @@ timer.connect(document)
 const controller = new AbortController()
 const { signal } = controller
 const ui = hud(link, view, signal)
+if (import.meta.env.VITE_PLAYTEST === 'true') Object.assign(window, { fixtureHero: () => link.hero })
 // Some mobile browsers synthesize a click after a short drag below
 // their native pan threshold. Leave scrolling entirely to the browser.
 let swipe: { id: number; y: number; dragged: boolean } | undefined
@@ -308,7 +309,7 @@ canvas.addEventListener(
     }
     if (touches.size >= 2) {
       const now = span()
-      camera.zoom = clamp((camera.zoom * pinch) / Math.max(1, now), 0.69, 1.8)
+      camera.zoom = clamp((camera.zoom * pinch) / Math.max(1, now), 0.15, 2.5)
       pinch = now
       return
     }
@@ -356,10 +357,20 @@ canvas.addEventListener(
 canvas.addEventListener(
   'wheel',
   (e) => {
-    camera.zoom = clamp(camera.zoom + e.deltaY * 0.001, 0.69, 1.8)
+    e.preventDefault()
+    camera.zoom = clamp(camera.zoom * Math.exp(e.deltaY * (e.ctrlKey ? 0.012 : 0.0015)), 0.15, 2.5)
   },
-  { signal },
+  { signal, passive: false },
 )
+for (const type of ['gesturestart', 'gesturechange', 'touchmove']) {
+  canvas.addEventListener(
+    type,
+    (e) => {
+      if (!('touches' in e) || (e as TouchEvent).touches.length > 1) e.preventDefault()
+    },
+    { signal, passive: false },
+  )
+}
 const stick = document.querySelector<HTMLElement>('#stick')!
 const pad = document.getElementById('pad')!
 let thumb = -1

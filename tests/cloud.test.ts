@@ -293,6 +293,8 @@ test('Edge transactions preserve party readiness, host migration, shared raid, w
     b = await client(bob, 'Borea')
   await a.send()
   await b.send()
+  const rejected = await a.send({ type: 'party_invite', to: 'Mira' })
+  assert.ok(rejected.frame.events.some((e) => e.message === 'Cannot invite NPCs to a party'))
   const bag = await a.send({ type: 'act', action: 'expandBag', lock: '40' })
   assert.equal(bag.frame.heroes.find((h) => h.id === a.id)?.gold, 500)
   assert.equal((await a.replay()).version, bag.version)

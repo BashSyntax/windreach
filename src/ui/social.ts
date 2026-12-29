@@ -57,7 +57,7 @@ export function socialUI(
     menu.onclick = null
   }
   function open(x: number, y: number, p = view.world.target()) {
-    if (!p || !('name' in p)) return
+    if (!p || !('name' in p) || p.entityKind !== 'player') return close()
     const name = p.name
     const render = () => {
       const pending = link.roster.pending.filter((r) => r.to === name)
@@ -183,6 +183,15 @@ export function socialUI(
       close()
       return
     }
+    const signature = [
+      p.id,
+      p.level,
+      p.hp,
+      Math.round(distance(link.hero, p)),
+      'name' in p ? p.remoteMaxHP : [p.max, !!p.stun, !!p.warning, !!p.stagger],
+    ].join()
+    if (frame.dataset.target === signature && last === p.id) return
+    frame.dataset.target = signature
     const friendly = 'name' in p
     frame.classList.toggle('friendly', friendly)
     frame.querySelector('b')!.textContent = 'Lv ' + p.level

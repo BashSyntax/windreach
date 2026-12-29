@@ -76,7 +76,7 @@ export function rosterUI(
     }
     if (op === 'chat') whisper(name)
     if (op === 'invite') send('party_invite', name)
-    if (op === 'remove' || op === 'kick' || op === 'leave' || op === 'disband' || op === 'simulate')
+    if (op === 'remove' || op === 'kick' || op === 'leave' || op === 'disband')
       link.social({ type: 'manage', op, to: name })
     const r = link.roster.pending.find((r) => r.id === name)
     if (r && (op === 'accept' || op === 'decline' || op === 'cancel')) respond(r, op)
@@ -104,6 +104,9 @@ export function rosterUI(
     if (party.hidden) return
     x = Math.max(4, Math.min(innerWidth - party.offsetWidth - 4, x))
     y = Math.max(4, Math.min(innerHeight - party.offsetHeight - 4, y))
+    const menu = document.getElementById('menuKey')!.getBoundingClientRect()
+    if (y < menu.bottom + 26 && x + party.offsetWidth > menu.left - 5 && x < menu.right + 5)
+      y = menu.bottom + 26
     party.style.transform = 'translate3d(' + x + 'px,' + y + 'px,0)'
     if (save)
       try {
@@ -313,8 +316,7 @@ export function rosterUI(
                         '</div></div>',
                     )
                     .join('') || '<p>No confirmed friends yet.</p>'
-                : (pending.map(requestRow).join('') || '<p>No pending requests.</p>') +
-                  action('simulate', 'Simulate incoming request')
+                : pending.map(requestRow).join('') || '<p>No pending requests.</p>'
       }
     }
     for (const el of document.querySelectorAll<HTMLProgressElement>('[data-exp]'))

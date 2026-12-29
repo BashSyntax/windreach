@@ -31,8 +31,8 @@ export class Link {
   private socket?: RealtimeTransport
   get directory() {
     return this.socket?.directory
-      ? [...this.socket.directory.values()]
-      : this.state.heroes.filter((p) => p.id !== this.hero.id)
+      ? [...this.socket.directory.values()].filter((h) => h.entityKind === 'player')
+      : this.state.heroes.filter((p) => p.entityKind === 'player' && p.id !== this.hero.id)
   }
   get telemetry() {
     if (!this.cloud) return this.status === 'Online' ? 'Local LAN' : this.status
@@ -57,6 +57,15 @@ export class Link {
   private predicted = spawn('', starter())
   private stopped = false
   private connected = false
+  get online() {
+    return this.cloud
+      ? (this.socket?.online ?? 0)
+      : this.solo
+        ? 0
+        : this.roster.peers
+          ? this.roster.peers.length + 1
+          : this.state.heroes.filter((h) => h.entityKind === 'player').length
+  }
   constructor(cloud?: SupabaseStorageProvider) {
     this.cloud = cloud
     this.connect()
@@ -165,15 +174,6 @@ export class Link {
     else if (this.id) this.send({ type: 'act', action, lock })
   }
   say(text: string, key?: string) {
-    if (!this.cloud && /^\/w (Mira|Bram) /.test(text)) {
-      const [, name, ...words] = text.split(' ')
-      if (words.length)
-        this.chat.push(
-          { name: this.hero.name, lane: 'Whisper', peer: name, text: words.join(' ') },
-          { name, lane: 'Whisper', peer: name, text: 'Safe travels, Warrior.' },
-        )
-      return
-    }
     if (!this.id && /^\/p /i.test(text)) {
       this.chat.push({
         name: this.hero.name,

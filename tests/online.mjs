@@ -64,7 +64,8 @@ try {
   }
   assert.equal(manifest.totalBytes, total)
   console.log('Verified production assets', { count: paths.length, total, compressed })
-  const ridge = process.argv.includes('--ridge')
+  const dock = process.argv.includes('--dock'),
+    ridge = dock || process.argv.includes('--ridge')
   const widths = ridge ? [1280, 844, 390] : [1280, 844]
   for (const width of widths) {
     const mobile = width !== 1280,
@@ -281,6 +282,102 @@ try {
         await page.waitForFunction((n) => document.querySelector('#zone').textContent === n, area.name)
         await page.waitForTimeout(1600)
         assert.ok((await page.isHidden('#quest')) && (await page.isHidden('#foldQuest')))
+        if (dock) {
+          await page.waitForFunction(() => Number(document.querySelector('#online').textContent) > 0)
+          await page.keyboard.press('j')
+          await page.locator('[data-claim="accept:0"]').click()
+          await page.locator('[data-claim="report:0"]').waitFor()
+          await snap('dispatch')
+          for (const tab of ['Daily', 'Weekly', 'Monthly']) {
+            await click('[data-cycle="' + tab + '"]')
+            await page.locator('.contracts time').filter({ hasText: 'UTC reset' }).waitFor()
+            assert.ok(
+              await page.locator('.cycles').evaluate((el) => {
+                const box = el.getBoundingClientRect(),
+                  panel = el.closest('#panel').getBoundingClientRect()
+                return (
+                  box.left >= panel.left &&
+                  box.right <= panel.right &&
+                  box.top >= panel.top &&
+                  box.bottom <= panel.bottom
+                )
+              }),
+            )
+            await snap(tab)
+          }
+          await page.keyboard.press('Escape')
+          await page.evaluate(() =>
+            Object.assign(window.fixtureHero(), { riding: 3, mounts: [3], lootGold: 10, collect: false }),
+          )
+          await page.waitForSelector('#mountBar button')
+          await page.evaluate(() => {
+            // Hold the pickup prompt open during the measurement even with auto-collect enabled.
+            const loot = document.querySelector('#take')
+            Object.defineProperty(loot, 'hidden', { get: () => false, set: () => {} })
+            loot.removeAttribute('hidden')
+          })
+          await snap('mounted')
+          const rects = await page.evaluate(() =>
+            ['take', 'mountBar', 'ride']
+              .map((id) => document.getElementById(id).getBoundingClientRect().toJSON())
+              .filter((b) => b.height),
+          )
+          assert.equal(rects.length, mobile ? 2 : 3)
+          rects.forEach((b, i) => {
+            assert.ok(b.left >= 0 && b.right <= width && b.bottom <= page.viewportSize().height)
+            if (i) assert.ok(rects[i - 1].bottom + 7 <= b.top, JSON.stringify(rects))
+          })
+          const hud = await page.locator('#menuKey').boundingBox()
+          for (const [delta, limit] of [
+            [-8000, 3.3],
+            [8000, 18],
+          ]) {
+            assert.ok(
+              await page.evaluate(
+                (deltaY) =>
+                  !document
+                    .querySelector('#world')
+                    .dispatchEvent(new WheelEvent('wheel', { ctrlKey: true, deltaY, cancelable: true })),
+                delta,
+              ),
+            )
+            await page.waitForFunction((n) => Math.abs(window.orbit - n) < 0.08, limit)
+            assert.equal(await page.evaluate(() => visualViewport.scale), 1)
+            assert.deepEqual(await page.locator('#menuKey').boundingBox(), hud)
+          }
+          if (mobile) {
+            const session = await page.context().newCDPSession(page)
+            const y = page.viewportSize().height * 0.55
+            for (const [type, span] of [
+              ['touchStart', 12],
+              ['touchMove', 65],
+              ['touchMove', 100],
+              ['touchEnd', 0],
+            ]) {
+              await session.send('Input.dispatchTouchEvent', {
+                type,
+                touchPoints: span
+                  ? [
+                      { x: width / 2 - span, y, id: 0 },
+                      { x: width / 2 + span, y, id: 1 },
+                    ]
+                  : [],
+              })
+            }
+            await session.detach()
+            await page.waitForFunction(() => window.orbit < 6)
+            assert.equal(await page.evaluate(() => visualViewport.scale), 1)
+            assert.deepEqual(await page.locator('#menuKey').boundingBox(), hud)
+          }
+          assert.deepEqual(errors, [])
+          console.log(
+            'Dock, zoom and journal passed',
+            width,
+            rects.map((r) => [r.y, r.bottom]),
+          )
+          await page.close()
+          continue
+        }
         await snap('ridge')
         for (const [w, h] of [
           [1280, 720],
@@ -310,15 +407,37 @@ try {
         const before = visits.filter((p) => p.endsWith('/realm')).length
         await page.keyboard.press('z')
         await page.waitForSelector('#assist.running')
-        await page.waitForTimeout(6000)
+        if (process.argv.includes('--profile')) {
+          const samples = []
+          for (let i = 0; i < 4; i++) {
+            await page.waitForTimeout(5000)
+            samples.push(
+              await page.evaluate(() => [
+                window.renderStats.calls,
+                window.renderStats.triangles,
+                performance.memory.usedJSHeapSize,
+                window.gpu.Buffer,
+              ]),
+            )
+          }
+          console.log(
+            'PROFILE',
+            width,
+            JSON.stringify(samples),
+            await page.evaluate(() => {
+              const f = window.framesSeen.slice().sort((a, b) => a - b)
+              return [f[Math.floor(f.length * 0.95)], f.at(-1)]
+            }),
+          )
+        } else await page.waitForTimeout(6000)
         const fps = await page.evaluate(() =>
           Math.round((1000 * window.framesSeen.length) / window.framesSeen.reduce((a, b) => a + b, 0)),
         )
         const calls = visits.filter((p) => p.endsWith('/realm')).length - before
         console.log(area.name, { width, fps, calls, errors })
         await snap('ridge-combat')
-        assert.ok(fps >= 59, 'Expected 60 Hz combat rendering')
-        assert.equal(calls, 0)
+        assert.ok(process.argv.includes('--profile') || fps >= 59, 'Expected 60 Hz combat rendering')
+        if (!process.argv.includes('--profile')) assert.equal(calls, 0)
         assert.deepEqual(errors, [])
         await page.close()
         continue
@@ -719,6 +838,8 @@ try {
       await desktop.locator('#incoming [data-op=accept]').click()
       await page.bringToFront()
       await page.locator('#party').getByText('Kaelen', { exact: false }).waitFor()
+      for (const client of [desktop, page])
+        await client.waitForFunction(() => document.querySelector('#online').textContent === '2')
       await desktop.locator('#party').getByText('guest7', { exact: false }).waitFor()
       await click('#network [data-op=close]')
       await click('#talk')

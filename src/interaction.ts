@@ -1,13 +1,15 @@
+import { npc, patrolNames, playerTarget } from './entities.ts'
 import * as T from 'three'
 import { spawn, starter, type Motion } from './game.ts'
 import { BOUND, clamp, distance, floorAt, type Point } from './world/land.ts'
 import type { Link } from './link.ts'
 
-export const adventurers = ['Mira', 'Bram'].map((name, i) => {
+export const adventurers = patrolNames.map((name, i) => {
   const x = i ? 8.4 : -8.7,
     z = i ? 3.2 : 2
   return {
     ...spawn('guide' + i, { ...starter(name), level: i ? 6 : 4, blade: i + 1 }),
+    ...npc,
     x,
     z,
     y: floorAt(x, z),
@@ -114,6 +116,10 @@ export function interaction(
       return id
     }
     const friend = nearest(new Map([...others].map(([id, o]) => [id, o.root])))
+    if (friend && !link.state.heroes.some((h) => h.id === friend && playerTarget(h))) {
+      link.selected = ''
+      return ''
+    }
     link.selected = friend || nearest(enemies)
     if (!link.selected) {
       const npc = nearest(npcs)
@@ -124,8 +130,7 @@ export function interaction(
   }
   function target() {
     return (
-      link.state.heroes.find((h) => h.id === link.selected) ??
-      adventurers.find((h) => h.id === link.selected) ??
+      link.state.heroes.find((h) => playerTarget(h) && h.id === link.selected) ??
       link.state.foes.find((m) => m.id === link.selected && m.hp)
     )
   }

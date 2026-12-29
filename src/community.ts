@@ -3,7 +3,7 @@ export type Reply = 'accept' | 'decline' | 'cancel' | 'timeout'
 export type SocialCommand =
   | { type: Kind; to: string }
   | { type: 'party_invite_response' | 'friend_request_response'; id: string; reply: Reply }
-  | { type: 'manage'; op: 'kick' | 'leave' | 'disband' | 'remove' | 'simulate'; to: string }
+  | { type: 'manage'; op: 'kick' | 'leave' | 'disband' | 'remove'; to: string }
 export type Request = {
   role?: string
   id: string
@@ -26,8 +26,6 @@ export type Roster = {
   online: string[]
 }
 export const emptyRoster = (): Roster => ({ pending: [], party: [], friends: [], online: [] })
-const bots = ['Mira', 'Bram']
-const bot = (name: string) => bots.includes(name)
 export class Community {
   people = new Map<string, Member>()
   friends = new Map<string, Set<string>>()
@@ -48,7 +46,7 @@ export class Community {
     const friends = [...(this.friends.get(name) ?? [])]
     return {
       friends,
-      online: friends.filter((n) => bot(n) || this.people.has(n)),
+      online: friends.filter((n) => this.people.has(n)),
       pending: [...this.pending.values()].filter((r) => r.from === name || r.to === name),
       party: (this.parties.get(name) ?? []).map((n) => {
         const p = this.people.get(n)
@@ -59,23 +57,21 @@ export class Community {
               level: p.level,
               maxHealth: 'growth' in p ? derived(p as Hero).hp : undefined,
             }
-          : { name: n, hp: n === 'Mira' ? 180 : 220, level: n === 'Mira' ? 4 : 6 }
+          : { name: n, hp: 0, level: 0 }
       }),
     }
   }
   private group(list: string[]) {
-    for (const n of list)
-      if (!bot(n)) {
-        if (list.length < 2) this.parties.delete(n)
-        else this.parties.set(n, list)
-      }
+    for (const n of list) {
+      if (list.length < 2) this.parties.delete(n)
+      else this.parties.set(n, list)
+    }
   }
   private pair(a: string, b: string, add: boolean) {
     for (const [x, y] of [
       [a, b],
       [b, a],
     ]) {
-      if (bot(x)) continue
       const set = this.friends.get(x) ?? new Set<string>()
       if (add) set.add(y)
       else set.delete(y)
@@ -89,7 +85,7 @@ export class Community {
         ? 'party_invite_response'
         : 'friend_request_response'
       : r.kind
-    for (const n of [r.from, r.to]) if (!bot(n)) this.emit(n, { type, request: r, reply })
+    for (const n of [r.from, r.to]) this.emit(n, { type, request: r, reply })
   }
   private finish(r: Request, reply: Reply) {
     this.pending.delete(r.id)
@@ -106,7 +102,6 @@ export class Community {
   tick(now = Date.now()) {
     for (const r of this.pending.values()) {
       if (now >= r.expires) this.finish(r, 'timeout')
-      else if (bot(r.to) && now >= r.expires - 28000) this.finish(r, 'accept')
     }
   }
   leave(name: string) {
@@ -129,7 +124,7 @@ export class Community {
       return
     }
     if (typeof c.to !== 'string') return
-    if (c.type === 'manage' && c.op !== 'simulate') {
+    if (c.type === 'manage') {
       if (c.op === 'remove') return this.pair(name, c.to, false)
       const party = this.parties.get(name)
       if (!party || (c.op !== 'leave' && party[0] !== name)) return
@@ -143,10 +138,10 @@ export class Community {
       this.group(party.filter((n) => n !== who))
       return
     }
-    const from = c.type === 'manage' ? 'Bram' : name,
-      to = c.type === 'manage' ? name : c.to
-    const kind = c.type === 'manage' ? 'friend_request' : c.type
-    if (from === to || (!bot(to) && !this.people.has(to))) return
+    const from = name,
+      to = c.to,
+      kind = c.type
+    if (from === to || !this.people.has(to)) return
     if (kind === 'friend_request' && (this.friends.get(from)?.has(to) || this.friends.get(to)?.has(from)))
       return
     const party = this.parties.get(from)

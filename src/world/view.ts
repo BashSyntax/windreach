@@ -314,6 +314,10 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
     sign.position.set(side * 22, 30.7, 0)
     scene.add(sign)
   }
+  const landmarks = [...town, ...portals],
+    frustum = new T.Frustum(),
+    vp = new T.Matrix4(),
+    bounds = new T.Sphere(new T.Vector3(), 6)
   for (const p of [
     ...adventurers,
     ...[...town, ...portals].map((n, i) => ({
@@ -413,7 +417,7 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
     renderer.setPixelRatio(
       Math.min(
         window.devicePixelRatio,
-        2,
+        matchMedia('(pointer:coarse)').matches ? 1.5 : 2,
         Math.sqrt((matchMedia('(pointer:coarse)').matches ? 970000 : 2800000) / (w * h)),
       ) * input.quality,
     )
@@ -522,9 +526,14 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
         rig.dispose()
         rigs.delete(id)
       }
-    for (const [id, o] of npcs)
-      o.visible = distance([...town, ...portals][Number(id.at(-1))], link.hero) < 43
+    for (const [id, o] of npcs) o.visible = distance(landmarks[Number(id.at(-1))], link.hero) < 43
+    frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
     for (const m of foes) {
+      const range = (m.x - link.hero.x) ** 2 + (m.z - link.hero.z) ** 2
+      if (range > 52 ** 2) continue
+      bounds.center.set(m.x, m.y + 2, m.z)
+      if (range > 18 ** 2 && !m.boss && !m.special && !m.warning && !frustum.intersectsSphere(bounds))
+        continue
       if (m.alert && m.hp) {
         let sign = alerts[alertIndex++]
         if (!sign) {
@@ -550,7 +559,7 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
         warning.material.opacity = 0.85 + 0.15 * Math.sin(t * 18)
         fill.material.opacity = 0.16 + 0.34 * (1 - m.warning / (m.boss ? 1.25 : 0.45))
       }
-      if (distance(m, link.hero) > 52 || (!m.hp && m.wait < (m.boss ? 55 : 18) - deathTime)) continue
+      if (!m.hp && m.wait < (m.boss ? 55 : 18) - deathTime) continue
       let rig = rigs.get(m.id)
       if (!rig) {
         if (!m.hp) continue
@@ -561,6 +570,7 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
       }
       const { mesh } = rig
       mesh.visible = true
+      mesh.castShadow = range < 32 ** 2
       if (m.hp) enemies.set(m.id, mesh)
       const beforeX = mesh.position.x,
         beforeZ = mesh.position.z
@@ -674,7 +684,7 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
     for (let j = 0; j < adventurers.length; j++) {
       const a = adventurers[j],
         o = pickable.get(a.id)?.root
-      if (o) {
+      if (o?.visible) {
         a.z = 1.75 + 3.5 * Math.cos(t * 0.29 + j * 2)
         a.x = (j ? 9 : -9) + Math.sin(t * 0.29 + j * 2) * 1.8
         o.position.set(a.x, a.y + Math.abs(Math.sin(5 * t)) * 0.048, a.z)
@@ -731,13 +741,16 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
     const raid = link.state.encounters?.room?.raid
     const pitch = input.pitch + flight * 0.158 + (p.room ? 0.16 : 0)
     const zoom = input.zoom * (camera.aspect < 1 ? 1.18 + flight * 0.37 : 1)
-    const goal =
+    const goal = clamp(
       (7.25 +
         (raid ? 15 : p.room ? 6 : 0) +
         flight * 10 +
         impulse * 4 +
         (1 - flight) * clamp((48 - distance(p, nest)) / 9) * 4) *
-      zoom
+        zoom,
+      3.3,
+      18,
+    )
     const offset = arm - goal,
       decay = Math.exp(-11 * dt),
       c = velocity + 11 * offset
@@ -764,6 +777,7 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
         camera.position.y = look.y + (ground + 0.44 - look.y) / u
       }
     }
+    terrainUpdate.clip(look, camera.position)
     vfx.shake(shakePoint)
     camera.position.add(shakePoint)
     camera.lookAt(look)
@@ -773,7 +787,13 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
     camera.fov = mix(camera.fov, fov, ease(dt, 4))
     camera.updateProjectionMatrix()
     light.update(camera, point, t)
+    if (import.meta.env.VITE_PLAYTEST === 'true') {
+      renderer.info.autoReset = false
+      renderer.info.reset()
+    }
     vfx.composer.render(dt)
+    if (import.meta.env.VITE_PLAYTEST === 'true')
+      Object.assign(window, { renderStats: renderer.info.render, orbit: arm })
     if (import.meta.env.VITE_PLAYTEST === 'true')
       renderer.domElement.dataset.peers = JSON.stringify(
         [...others.values()].map(({ root }) => {

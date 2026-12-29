@@ -1,3 +1,4 @@
+import { presentPlayers, characterId, playerTarget } from '../entities.ts'
 import type { RealtimeChannel } from '@supabase/supabase-js'
 import { roles, validName } from '../classes.ts'
 import { derived } from '../progression.ts'
@@ -8,6 +9,7 @@ import {
   profile,
   still,
   type Effect,
+  type Motion,
   type Hero,
   type Command,
   type ServerMessage,
@@ -145,8 +147,8 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
   private register(meta: ReturnType<typeof presence>) {
     const key = meta?.charId
     if (
-      !key ||
-      typeof key !== 'string' ||
+      !characterId(key) ||
+      !playerTarget(meta) ||
       key === this.id ||
       !validName(meta.nickname) ||
       typeof meta.zone !== 'string'
@@ -237,10 +239,10 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
     }))
     const sync = () => {
       const prior = this.seen
-      this.seen = new Set()
-      for (const entries of Object.values(main.presenceState<ReturnType<typeof presence>>())) {
+      const state = main.presenceState<ReturnType<typeof presence>>()
+      this.seen = presentPlayers(state)
+      for (const entries of Object.values(state)) {
         for (const meta of entries) {
-          this.seen.add(meta.charId)
           this.register(meta)
         }
       }
@@ -557,7 +559,7 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
         this.realm.inputs.set(this.id, m)
         this.realm.step(0.025)
         const prev = this.runs.at(-1)
-        if (prev && !acts.length && JSON.stringify(prev[1]) === JSON.stringify(m)) prev[0]++
+        if (prev && !acts.length && sameMotion(prev[1], m)) prev[0]++
         else this.runs.push([1, { ...m }, acts])
         this.steps++
       }
@@ -587,7 +589,7 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
           return { ...f, ...o }
         })
       for (const [key, at] of this.beats) if (now - at > 20000) this.forget(key)
-      this.online = this.remotes.size + 1
+      this.online = this.available ? this.seen.size : 0
       for (const other of this.remotes.values())
         if (other.room === h.room) {
           this.samples.get(other.id)?.sample(now, other)
@@ -620,9 +622,6 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
       frame.events.push(...this.effects.splice(0))
       this.receive({ type: 'state', tick: ++this.tick, ack: this.seq, data: frame })
       if (this.available && this.main) {
-        const meta = presence(h),
-          key = JSON.stringify(meta)
-
         if (
           this.cadence.due(
             now,
@@ -638,7 +637,7 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
             event: 'move',
             payload: {
               id: h.id,
-              meta,
+              meta: presence(h),
               hp: h.hp,
               p: wire(h, Date.now()),
               effects: this.outgoing.splice(0),
@@ -660,19 +659,24 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
             },
           })
         }
-        if (key !== this.presenceKey || now >= this.pingAt) {
-          if (key !== this.presenceKey)
-            void this.main.send({
-              type: 'broadcast',
-              event: 'avatar_update',
-              payload: { id: h.id, meta: { ...meta, position: wire(h, Date.now()) } },
+        if (now >= this.refreshPresence) {
+          this.refreshPresence = now + 250
+          const meta = presence(h),
+            key = JSON.stringify(meta)
+          if (key !== this.presenceKey || now >= this.pingAt) {
+            if (key !== this.presenceKey)
+              void this.main.send({
+                type: 'broadcast',
+                event: 'avatar_update',
+                payload: { id: h.id, meta: { ...meta, position: wire(h, Date.now()) } },
+              })
+            this.presenceKey = key
+            this.pingAt = now + 15000
+            void this.main.track({ ...meta, position: wire(h, Date.now()) }).then((res) => {
+              if (res === 'ok') this.ping = Math.round(performance.now() - now)
+              else this.pingAt = Math.min(this.pingAt, performance.now() + 2000)
             })
-          this.presenceKey = key
-          this.pingAt = now + 15000
-          void this.main.track({ ...meta, position: wire(h, Date.now()) }).then((res) => {
-            if (res === 'ok') this.ping = Math.round(performance.now() - now)
-            else this.pingAt = Math.min(this.pingAt, performance.now() + 2000)
-          })
+          }
         }
       }
     }
@@ -683,6 +687,7 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
     )
       void this.poll()
   }
+  private refreshPresence = 0
   private outgoing: Effect[] = []
   private checkpointProgress = ''
   private progress(h: Hero) {
@@ -696,6 +701,9 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
       h.level,
       h.patrols,
       h.patrolActive,
+      h.journal?.stage,
+      h.journal?.count,
+      h.journal?.accepted,
     ].join('/')
   }
   private input(): Input {
@@ -718,7 +726,8 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
     if (this.hero) input.auto = JSON.parse(localStorage['assist:' + this.id] || '{}')
     return input
   }
-  private post(body: object, keepalive: boolean) {
+  private async post(body: object, keepalive: boolean) {
+    if (!keepalive) await new Promise<void>((resolve) => setTimeout(resolve, 0))
     const data = JSON.stringify(body)
     // Browsers reject keepalive request bodies over 64 KiB, even for
     // visibility changes where the tab remains alive.
@@ -745,6 +754,7 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
       const pending = (this.pending ??= this.input())
       const closing = this.force || document.hidden
       this.force = false
+
       const response = await this.post(pending, closing)
       if (this.stopped) return
       if (response.status === 410) {
@@ -867,4 +877,17 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
     for (const finish of this.outbox.values()) finish('Disconnected')
     this.samples.clear()
   }
+}
+
+function sameMotion(a: Motion, b: Motion) {
+  return (
+    a.x === b.x &&
+    a.z === b.z &&
+    a.yaw === b.yaw &&
+    a.face === b.face &&
+    a.pitch === b.pitch &&
+    a.lift === b.lift &&
+    a.manual === b.manual &&
+    a.fast === b.fast
+  )
 }

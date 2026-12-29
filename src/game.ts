@@ -307,6 +307,7 @@ export const canFight = (p: Hero) =>
 export const maxHP = (lv: number) => 120 + 20 * (lv - 1)
 export const needed = (lv: number) => 100 * lv
 export type Profile = ReturnType<typeof initialStable> & {
+  journal?: Journal
   patrols?: number
   patrolActive?: boolean
   straps?: number
@@ -361,6 +362,7 @@ export const starter = (name = 'Kael'): Profile => ({
 export type Body = Point & { y: number; yaw: number; hp: number; id: string }
 export type Hero = Body &
   Profile & {
+    entityKind: 'player'
     validatingQuest?: boolean
     remoteMaxHP?: number
     room: string
@@ -410,6 +412,7 @@ export type Motion = {
 }
 export const still = (): Motion => ({ x: 0, z: 0, yaw: 0, lift: 0, fast: false })
 export type Foe = Body & {
+  entityKind: 'monster'
   kind: string
   level: number
   max: number
@@ -434,7 +437,9 @@ export type Foe = Body & {
   cd: number
 }
 export type Node = Point & { id: string; wait: number }
+import { report, claim, record, creditStory, reconcileJournal, type Journal } from './journal.ts'
 export const extras = [
+  'journal',
   ...RPG.actions,
   ...stableActions,
   'mountSkill',
@@ -501,6 +506,7 @@ export type Command =
   | { type: 'chat'; text: string; key?: string }
 export const spawn = (id: string, p: Profile): Hero => ({
   ...p,
+  entityKind: 'player',
   id,
   ...arrival,
   y: floorAt(arrival.x, arrival.z),
@@ -574,7 +580,7 @@ export const profile = (p: Hero): Profile =>
   ({
     ...Object.fromEntries(savedKeys.map((k) => [k, p[k]])),
     ...Object.fromEntries(
-      ['straps', 'trail', 'sky', 'patrols', 'patrolActive']
+      ['straps', 'trail', 'sky', 'patrols', 'patrolActive', 'journal']
         .filter((k) => p[k as keyof Profile] !== undefined)
         .map((k) => [k, p[k as keyof Profile]]),
     ),
@@ -734,6 +740,7 @@ export class Realm {
         x,
         z,
         level,
+        entityKind: 'monster',
         kind: wild ? (wild.elite ? 'Elite · ' : '') + wild.name : kinds[level],
         max,
         hp: max,
@@ -795,6 +802,7 @@ export class Realm {
     if ([...this.heroes.values()].some((h) => distance(h, p) < 2.5)) Object.assign(p, this.freeSpot(p))
     this.heroes.set(id, p)
     this.inputs.set(id, still())
+    reconcileJournal(p)
     if (reconcile) this.reconcile(p)
     return p
   }
@@ -907,6 +915,10 @@ export class Realm {
       RPG.addGear(p, 1, 4, 0, true)
     }
     p.lootArmor = false
+    if (p.lootGold) {
+      record(p, 'pickup')
+      record(p, 'gold', p.lootGold)
+    }
     p.gold += p.lootGold
     p.potions += p.lootPotions
     if (p.quest === 5) this.reconcile(p)
@@ -953,7 +965,12 @@ export class Realm {
     this.heroes = new Map(s.heroes.map((h) => [h.id, h]))
     this.inputs = new Map(s.inputs)
     this.time = s.time
+    for (const h of this.heroes.values()) {
+      h.entityKind = 'player'
+      reconcileJournal(h)
+    }
     this.foes = s.foes
+    for (const m of this.foes) m.entityKind = 'monster'
     this.nodes = s.nodes
     this.assists = new Map(s.assists.map(([k, v]) => [k, new Set(v)]))
     for (const [id, v] of s.rush) this.rushHits.set(this.heroes.get(id)!, new Set(v))
@@ -1085,6 +1102,10 @@ export class Realm {
         const ally = this.heroes.get(id)
         if (!ally || distance(ally, m) > 48) continue
         const wild = species[m.level]
+        record(ally, 'kills')
+        if (wild?.elite || m.boss) record(ally, 'elites')
+        if (wild && m.level === 30) record(ally, 'archon')
+        if (wild) creditStory(ally, m.level)
         this.award(ally, wild ? m.level * (wild.elite ? 16 : 5) : m.boss ? 170 : 24, 0)
         RPG.spoils(ally, m.boss ? 7 : m.level)
         mountLoot(ally, m.level, (text) => this.message(ally, text))
@@ -1172,6 +1193,16 @@ export class Realm {
     if (k === 'manualLoot' || k === 'autoLoot') {
       p.collect = k === 'autoLoot'
       if (p.collect) this.collect(p)
+      return
+    }
+    if (k === 'journal') {
+      const chapter = report(p, lock),
+        reward = chapter ?? claim(p, lock)
+      if (reward) {
+        if (chapter && species[chapter.target]?.elite)
+          RPG.addGear(p, 0, chapter.level, chapter.level === 30 ? 4 : chapter.level === 24 ? 3 : 2)
+        this.award(p, reward.xp, reward.gold)
+      }
       return
     }
     if (k === 'acceptPatrol') {
@@ -1266,6 +1297,7 @@ export class Realm {
         (a) => !a.wait && distance(p, a) < 4 && Math.abs(p.y - floorAt(a.x, a.z)) < 5,
       )
       if (!node) return this.message(p, 'Move closer to a crystal')
+      record(p, 'gather')
       node.wait = 30
       p.crystals++
       this.message(p, '+1 Aether crystal')
@@ -1642,6 +1674,8 @@ export class Realm {
     for (const p of this.heroes.values()) {
       if (actor && p.id !== actor) continue
       if (p.downed) continue
+      if (Math.floor(this.time) !== Math.floor(this.time - dt)) reconcileJournal(p)
+      if (p.journal?.accepted) creditStory(p, 0)
       p.grace = Math.max(0, p.grace - dt)
       const direct = this.inputs.get(p.id)!
       move(
@@ -1719,9 +1753,9 @@ export class Realm {
           })
         continue
       }
-      // Sleeping ridge packs do not participate in distant separation scans.
+      // Sleeping packs do not participate in distant separation scans.
       if (
-        species[m.level] &&
+        !m.boss &&
         !m.aggroTargetId &&
         !m.evading &&
         m.hp === m.max &&
@@ -1731,7 +1765,7 @@ export class Realm {
       ) {
         let nearby = false
         for (const h of this.heroes.values())
-          if (distance(m, h) < 52) {
+          if ((m.x - h.x) ** 2 + (m.z - h.z) ** 2 < 60 * 60) {
             nearby = true
             break
           }
