@@ -181,7 +181,7 @@ export const quests = [
     count: 6,
     xp: 650,
     goal: ironwood,
-    reward: '8 greater potions · Epic cloak · Battle Ram · Royal Seal',
+    reward: '8 greater potions · Epic cloak · Obsidian War-Bear · Royal Seal',
   },
   {
     name: 'Trial of Titan’s Sanctum',
@@ -223,7 +223,7 @@ export function questFor(p: Profile, index = p.quest) {
                 ? 'Return to the Stable Master'
                 : 'Talk to the Stable Master',
           mode === 'straps' ? meadow : town[2],
-          'Meadow Pony · C',
+          'Meadow Strider · C',
         )
       if (mode === 'ride')
         return step(
@@ -634,6 +634,8 @@ export const kinds = [
   'Sanctum Titan',
 ]
 const health = [0, 405, 475, 550, 640, 710, 815, 1850]
+const surgeMotion: Motion = { ...still(), z: 1, fast: true }
+const rushSkill = (id: number) => id === 0 || id === 1 || id === 2 || id === 4 || id === 10 || id === 13
 export function move(p: Hero, input: Motion, dt: number) {
   if (!Number.isFinite(dt) || dt <= 0) return
   if (
@@ -643,9 +645,16 @@ export function move(p: Hero, input: Motion, dt: number) {
     !Number.isFinite(input.lift)
   )
     input = still()
-  const surge = p.castTime > 1.48 && [0, 1, 2, 4].includes(p.castMount)
-  if (surge) input = { ...still(), yaw: p.yaw, z: 1, fast: true }
-  const { x, z, yaw, lift, fast } = input
+  const surge =
+    p.castTime > 1.48 &&
+    (rushSkill(p.castMount) ||
+      p.castMount === 11 ||
+      p.castMount === 12 ||
+      p.castMount === 3 ||
+      p.castMount === 14)
+  if (surge) input = surgeMotion
+  const { x, z, lift, fast } = input
+  const yaw = surge ? p.yaw : input.yaw
   if (input.manual || input.lift > 0) {
     p.facingLock = p.dash = p.charge = p.leap = 0
     if (p.speed > 16 && !p.flying) p.speed = 10
@@ -672,21 +681,24 @@ export function move(p: Hero, input: Motion, dt: number) {
   const jumping = p.crouch > 0 && p.crouch <= dt
   p.crouch = Math.max(0, p.crouch - dt)
   const pitch = z > 0 && Number.isFinite(input.pitch) ? input.pitch! : 0
-  const climb = lift || -pitch
+  const climb = surge && p.castMount === 3 ? 0.8 : surge && p.castMount === 13 ? -0.68 : lift || -pitch
   const charge = p.flying ? clamp((fast ? 0.8 : 0) + Math.max(0, -climb) * 0.72) : 0
   p.energy += (charge - p.energy) * (1 - Math.exp(-dt * (charge > p.energy ? 2.9 : climb > 0 ? 2.2 : 1.35)))
   const multiplier = p.riding < 0 ? 1 : 1 + mounts[p.riding].speed / 100
+  const walkingFlyer = (p.riding === 6 || p.riding === 11) && p.y <= floor + 1.93 && !fast && climb <= 0
   const speed = dash
     ? p.flying
       ? 54
       : 28
-    : p.flying
-      ? (19.7 + 24 * p.energy) * (p.riding < 0 ? 1 : multiplier / 1.85)
-      : floor < 0
-        ? 4
-        : fast
-          ? 10 * multiplier
-          : (6.3 + Math.min(2, p.growth.stats[1] * 0.025)) * multiplier
+    : walkingFlyer
+      ? 7.5
+      : p.flying
+        ? (19.7 + 24 * p.energy) * (p.riding < 0 ? 1 : multiplier / 1.85)
+        : floor < 0
+          ? 4
+          : fast
+            ? 10 * multiplier
+            : (6.3 + Math.min(2, p.growth.stats[1] * 0.025)) * multiplier
   // Brake into reversals and accelerate out, keeping thrust on the nose.
   const independent = !p.flying && !dash && len > 0 && (input.manual || input.face !== undefined)
   const alignment = independent ? 1 : Math.max(0, Math.cos(desired - p.yaw))
@@ -926,13 +938,13 @@ export class Realm {
       this.message(p, unlock(p, 5))
     }
     if (p.growth.legacy && index === 3 && !p.mounts.some((i) => i >= 6))
-      this.message(p, 'Trial Storm Gryphon lent for scouting · F')
+      this.message(p, 'Trial Stormwing Griffin lent for scouting · F')
     if (index === 4 && p.riding === 6 && !p.mounts.includes(6)) {
       p.flying = false
       p.riding = -1
       p.vy = 0
       p.speed = 0
-      this.message(p, 'Scouting complete · Trial gryphon returned')
+      this.message(p, 'Scouting complete · Trial griffin returned')
     }
     this.award(p, q.xp, index === 0 ? (p.growth.legacy ? 35 : 0) : 15)
     reconcileLevels(p)
@@ -1052,7 +1064,7 @@ export class Realm {
     if (id === 9 || id === 11 || !mountSkills[p.riding]?.includes(id)) return
     const channel = id === 5 || id === 7
     const impact = id === 6 ? 1.21 : id === 3 ? 1.73 : id === 8 ? 1.86 : 1.58
-    const rush = id <= 2 || id === 4
+    const rush = rushSkill(id)
     const hits = rush ? this.rushHits.get(p) : undefined
     if (rush) {
       if (old <= 1.48) return
@@ -1223,7 +1235,7 @@ export class Realm {
       const slot = +lock,
         id = mountSkills[p.riding]?.[slot]
       if (id === undefined || p.mountCD[slot] > 0 || p.castTime > 0 || !p.mounts.includes(p.riding)) return
-      if (id <= 2 || id === 4) {
+      if (rushSkill(id)) {
         const prior = this.rushHits.get(p)
         if (prior) prior.clear()
         else this.rushHits.set(p, new Set())
@@ -1232,10 +1244,7 @@ export class Realm {
       p.castMount = id
       p.castTime = 2
       if (id === 9 || id === 14) p.radiance = id === 9 ? 3 : 6
-      if (id === 11) {
-        p.vy = 9
-        p.dash = 0.32
-      }
+      if (id === 12) p.dash = 0.24
       if (id === 8) p.radiance = 8
       this.message(p, signatures[id].name)
       return
@@ -1382,7 +1391,7 @@ export class Realm {
     const rank = RPG.abilityRank(p, k)
     if (RPG.active.includes(k) && !rank) return this.message(p, 'Unlock in Skills [K]')
     if (k === 0 && p.riding === 6 && !p.mounts.includes(6))
-      return this.message(p, 'Trial Storm Gryphon · Scouting only')
+      return this.message(p, 'Trial Stormwing Griffin · Scouting only')
     if (k === 6 && p.riding < 0 && !p.flying && rideChoice(p) < 0)
       return this.message(
         p,

@@ -308,13 +308,13 @@ const fieldNotes: Record<string, [string, string, number[], string]> = {
     '1–3',
     'Sunlit grasslands',
     [1, 2, 3],
-    'Gather crystals · Bridle straps, Novice Seals, Plains Stag',
+    'Gather crystals · Bridle straps, Novice Seals, Mossback Horn-Scarab',
   ],
   'Ironwood Plains': [
     '4–9',
     'Windblown frontier',
     [4, 5, 6],
-    'Gather crystals · Refined Iron, Novice & Royal Seals, Dragon Shards, cores, Dire Frostwolf, Storm Gryphon',
+    'Gather crystals · Refined Iron, Novice & Royal Seals, Dragon Shards, cores, Frostveil Direwolf, Stormwing Griffin',
   ],
   'Titan’s Sanctum': [
     '7+',

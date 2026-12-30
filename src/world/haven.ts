@@ -9,7 +9,16 @@ const slate = 0x49506a,
   oak = 0xa96239,
   roof = 0x244963
 const rng = () => random(146)
-function districts(root: T.Group) {
+function districts(root: T.Group, obstacles: T.Box3[]) {
+  function occluder(x: number, z: number, width: number, depth: number, height: number) {
+    const y = root.position.y
+    obstacles.push(
+      new T.Box3(
+        new T.Vector3(x - width / 2, y, z - depth / 2),
+        new T.Vector3(x + width / 2, y + height, z + depth / 2),
+      ),
+    )
+  }
   const b = new Batch(),
     lights = new Batch(),
     flowers = new Batch(),
@@ -19,6 +28,7 @@ function districts(root: T.Group) {
     for (const sign of [-1, 1]) {
       const x = side * 22,
         z = sign * 5
+      occluder(x, z, 3.2, 3.2, 9.8)
       box(x, 3.6, z, 2.6, 7.2, 2.6, slate)
       for (const h of [0.35, 1, 5.6, 7.3]) box(x, h, z, 3.2, 0.46, 3.2, h === 1 ? gold : marble)
       for (let i = 1; i <= 3; i++) box(x, 5.1 + i * 0.55, z - sign * i, 2.5, 0.57, 2.5, 0x898398)
@@ -29,6 +39,7 @@ function districts(root: T.Group) {
         const cx = side * (row ? 21 : 13),
           cz = sign * (row ? 13 : 21),
           height = 5 + row * 1.5
+        occluder(cx, cz, 7.5, 6.4, height + 2.9)
         box(cx, height / 2, cz, 7, height, 6, 0xe6cca0)
         for (const dy of [0.45, 3, height]) box(cx, dy, cz, 7.4, 0.34, 6.4, timber)
         for (const dx of [-3.45, 0, 3.45])
@@ -253,11 +264,11 @@ export class Bird {
   }
 }
 
-export function haven(scene: T.Scene) {
+export function haven(scene: T.Scene, obstacles: T.Box3[] = []) {
   const root = new T.Group()
   scene.add(root)
   root.position.y = 23.75
-  const blooms = districts(root)
+  const blooms = districts(root, obstacles)
   const masonry = new Batch()
   function band(radius: number, y: number, w: number, h: number, c: number, count = 8) {
     for (let j = 0; j < count; j++) {

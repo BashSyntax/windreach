@@ -3,6 +3,7 @@
 import { build, preview } from 'vite'
 import { chromium } from 'playwright'
 import { database, alice, bob } from './postgres.ts'
+import { verifyMounts } from './mountShowcase.mjs'
 import { regions } from '../src/world/frontier.ts'
 import { mail } from '../server/whispers.ts'
 import { advance } from '../server/online.ts'
@@ -64,12 +65,19 @@ try {
   }
   assert.equal(manifest.totalBytes, total)
   console.log('Verified production assets', { count: paths.length, total, compressed })
+  const mountsOnly = process.argv.includes('--mounts')
   const hunt = process.argv.includes('--hunt')
   const mastery = process.argv.includes('--mastery')
   const continuity = process.argv.includes('--continuity')
   const dock = process.argv.includes('--dock'),
     ridge = continuity || dock || process.argv.includes('--ridge')
-  const widths = continuity || mastery ? [1280] : ridge ? [1280, 844, 390] : [1280, 844]
+  const widths = mountsOnly
+    ? [390, 844, 1280]
+    : continuity || mastery
+      ? [1280]
+      : ridge
+        ? [1280, 844, 390]
+        : [1280, 844]
   for (const width of widths) {
     const mobile = width !== 1280,
       area = ridge ? regions[widths.indexOf(width)] : undefined,
@@ -196,6 +204,18 @@ try {
             assert.equal(await page.evaluate(() => window.spawnFrames.length), 0)
             assert.ok(await page.isVisible('#accountGate'))
           }
+          if (mountsOnly && body.seq === 1 && !seeded) {
+            seeded = true
+            await db.query(
+              `update characters set level=30,active_mount_id='0',world_pos='{"x":30,"z":0}',progress=progress||'{"bridle":2,"patrols":1,"orbs":4}' where id=$1`,
+              [body.id],
+            )
+            await db.query(
+              "insert into character_mounts(character_id,mount_id,rarity) select $1,i::text,'C' from generate_series(0,12) i",
+              [body.id],
+            )
+            await db.query('update character_quests set quest_id=7 where character_id=$1', [body.id])
+          }
           if (hunt && body.seq === 1 && !seeded) {
             seeded = true
             await db.query(
@@ -320,6 +340,11 @@ try {
       await click('#begin')
       await page.waitForFunction((n) => document.getElementById('name')?.textContent.includes(n), name)
       if (await page.isVisible('#enterFull')) await click('#enterFull button:last-child')
+      if (mountsOnly) {
+        await verifyMounts(page, visits, errors)
+        await page.close()
+        continue
+      }
       if (hunt) {
         await page.waitForFunction(() =>
           document.querySelector('#qname').textContent.includes('Tracks in the snow'),

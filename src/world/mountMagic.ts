@@ -88,11 +88,11 @@ export function mountMagic(parent: T.Object3D) {
         }
       } else {
         const phase = Math.max(0, (elapsed - (id === 6 ? 0.72 : 0)) / (id === 6 ? 1.28 : 2))
-        const radius = (mini ? 4.2 : id >= 6 ? 11 : 5.5) * Math.sqrt(phase)
+        const radius = (mini ? 4.2 : id === 2 ? 8 : id >= 6 ? 11 : 5.5) * Math.sqrt(phase)
         ring.visible = phase > 0
         ring.rotation.x = Math.PI / 2
         ring.scale.setScalar(radius)
-        ring.position.y = mini ? 0.15 : id >= 4 ? -1.65 : 0.2
+        ring.position.y = mini ? 0.15 : (id >= 3 && id <= 8) || id >= 12 ? -1.65 : 0.2
         dome.visible = id === 8
         dome.position.copy(ring.position)
         dome.scale.setScalar(radius)
@@ -104,8 +104,8 @@ export function mountMagic(parent: T.Object3D) {
             r * Math.cos(a),
             ring.position.y + Math.sin(f * 3.14) * (id === 8 ? radius : 0.95),
             r * Math.sin(a) + (id < 3 || id === 4 ? f * 5 : 0),
-            0.105 * (1 - f) * u.strength.value,
-            j % 3 ? skill.color : 0xffdf98,
+            (id === 2 ? 0.29 : 0.105) * (1 - f) * u.strength.value,
+            j % 3 ? skill.color : id === 2 ? 0x735444 : 0xffdf98,
             2,
           )
         }

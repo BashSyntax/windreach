@@ -12,6 +12,7 @@
     "playtest": "npm run build && node tests/browser.mjs && node tests/warrior.mjs && node tests/flight.mjs && node tests/peers.mjs && node tests/plains.mjs && node tests/navigation.mjs",
     "playtest:astral": "node tests/astral.mjs",
     "playtest:ascension": "npm run build && node tests/ascension.mjs",
+    "playtest:mounts": "node tests/online.mjs --mounts",
     "playtest:online": "node tests/online.mjs",
     "playtest:endgame": "npm run build && node tests/endgame.mjs",
     "playtest:field": "npm run build && node tests/field.mjs",

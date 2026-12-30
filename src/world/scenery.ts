@@ -418,16 +418,18 @@ function paving(x: number, z: number) {
 }
 export function landscape(scene: T.Scene) {
   scene.add(landmarks())
-  const obstacles: T.Box3[] = []
+  const havenObstacles: T.Box3[] = [],
+    obstacles: T.Box3[] = []
   const updateRidge = ridgeScenery(scene, obstacles)
   const ray = new T.Ray(),
     hit = new T.Vector3()
   function clip(from: T.Vector3, to: T.Vector3) {
-    if (from.x < 165 || from.x > 340) return
+    const inHaven = Math.abs(from.x) < 46 && Math.abs(from.z) < 46
+    if (!inHaven && (from.x < 165 || from.x > 340)) return
     ray.origin.copy(from)
     ray.direction.subVectors(to, from).normalize()
     let length = from.distanceTo(to)
-    for (const box of obstacles) {
+    for (const box of inHaven ? havenObstacles : obstacles) {
       if (box.min.z > from.z + 20 || box.max.z < from.z - 20 || box.containsPoint(from)) continue
       if (ray.intersectBox(box, hit)) length = Math.min(length, Math.max(0.6, hit.distanceTo(from) - 0.35))
     }
@@ -557,7 +559,7 @@ export function landscape(scene: T.Scene) {
       const start = performance.now()
       while (jobs.length && performance.now() - start < 1.8) work()
     },
-    { clip, prepare },
+    { clip, prepare, havenObstacles },
   )
 }
 

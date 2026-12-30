@@ -67,15 +67,19 @@ Run `npm run playtest:field` to check the menu, quest approach, ranged casts and
 
 ## Stables
 
-New heroes start on foot. After the Forge tutorial, visit the Stable Master, collect three straps from meadow beasts and return for the Meadow Pony. If you already have a **Novice Mount Box**, open it in **B**. Any owned mount unlocks the three ground checkpoints. Use **V** to filter the collection or summon a mount. Use **Menu → Summon** for the forge and seal shop near the Stable Master. War Preparations awards a Gilded Battle Ram and a Royal Seal. If you have no flyer during Wings Over Windreach, **F** calls a trial gryphon until scouting ends.
+New heroes start on foot. After the Forge tutorial, visit the Stable Master, collect three straps from meadow beasts and return for the Meadow Strider. If you already have a **Novice Mount Box**, open it in **B**. Any owned mount unlocks the three ground checkpoints. Use **V** to filter the collection or summon a mount. Use **Menu → Summon** for the forge and seal shop near the Stable Master. War Preparations awards an Obsidian War-Bear and a Royal Seal. If you have no flyer during Wings Over Windreach, **F** calls a trial griffin until scouting ends.
 
-| Tier | Mounts and speed bonuses |
-| --- | --- |
-| C · ground | Meadow Pony +35%, Timber Boar +38%, Plains Stag +40% |
-| B · ground | Dire Frostwolf +50%, Armored Warhorse +52%, Gilded Battle Ram +54% |
-| A · flying | Storm Gryphon +65%, Shadow Phoenix +70%, Embercrest Roc +73% |
-| S · flying | Skywing Obsidian Dragon +85%, Aurelion Solar Dragon +90%, Runestone Drake +92% |
-| M · flying | Celestial Starforged Wyrm +98% |
+The **Astral Mount Orb** banner contains eleven mounts. Each entry keeps its original numeric save ID. Skywing and Aurelion remain available from the Titan and the forge, and owners can still equip them in the collection.
+
+| Banner tier | Ground | Flying |
+| --- | --- | --- |
+| Common · 52% | Meadow Strider +35%, Ironwood Tuskboar +38% | — |
+| Rare · 30% | Mossback Horn-Scarab +40%, Frostveil Direwolf +50% | — |
+| Epic · 13% | Embercrag Magma-Salamander +52%, Obsidian War-Bear +54% | Arcane Grimoire-Skiff +73% |
+| Legendary · 4.2% | — | Stormwing Sovereign Griffin +65%, Emberfang Wyvern +92% |
+| Mythic · 0.8% | — | Sovereign Astral Phoenix +70%, Celestial Starforged Dragon +98% |
+
+Seals and forge recipes use the original grades. C covers Strider, Tuskboar and Scarab. B covers Direwolf, Salamander and War-Bear. A covers Griffin and Phoenix. S covers Skywing and Aurelion.
 
 | Seal | Price | C | B | A | S |
 | --- | --- | --- | --- | --- | --- |
@@ -85,29 +89,29 @@ New heroes start on foot. After the Forge tutorial, visit the Stable Master, col
 
 At level 3, **Menu → Summon** lets you use Astral Mount Orbs. Buy one from the Quartermaster for 500 gold. Eastern dispatches and Daily claims award one each, Weekly awards two and Monthly awards three. Field elites and the Titan have a 20% drop chance.
 
-Orbs draw from all 13 mounts. Each mount is equally likely within its tier. Common, Rare, Epic, Legendary and Mythic have base rates of 52%, 30%, 13%, 4.2% and 0.8%. Duplicate mounts from orbs convert to 50, 100, 200, 350 or 450 gold according to the mount’s tier. After nine pulls below Epic or 49 below Legendary, the next pull guarantees at least that tier. Seals retain the original ten-mount roster and do not affect these counters. Run `npm run playtest:astral` for the three-size Chrome regression test.
+Each mount is equally likely within its tier. Common, Rare, Epic, Legendary and Mythic have base rates of 52%, 30%, 13%, 4.2% and 0.8%. Duplicate mounts from orbs convert to 50, 100, 200, 350 or 450 gold according to the mount’s tier. After nine pulls below Epic or 49 below Legendary, the next pull guarantees at least that tier. Seals do not affect these counters. Run `npm run playtest:mounts` to exercise collection, Summon, riding, HUD spacing and Mythic casts in Chrome at three viewport sizes. Screenshots go to `playtest/`.
 
-Drag any mount in **V** to rotate it, including mounts you have yet to unlock. Try Idle / Run, Preview Flight on A, S or M mounts, or a named skill. Ride any owned mount to use **G**. Dragons also have **T**. The trial gryphon only offers transportation. Use **Shift + G** to gather crystals while riding.
+Drag any mount in **V** to rotate it, including mounts you have yet to unlock. Try Idle / Run, Preview Flight on flying mounts, or a named skill. Ride any owned mount to use **G**. Skywing and Aurelion also have **T**. The trial griffin only offers transportation. Use **Shift + G** to gather crystals while riding.
 
 | Mount | G | T |
 | --- | --- | --- |
-| Meadow Pony | Meadow Sprint | — |
-| Timber Boar | Tusk Bash | — |
-| Plains Stag | Nimble Leap | — |
-| Dire Frostwolf | Frost Dash | — |
-| Armored Warhorse | Cavalry Charge | — |
-| Gilded Battle Ram | Horn Trample | — |
-| Storm Gryphon | Tempest Gust | — |
-| Shadow Phoenix | Cinder Wings | — |
+| Meadow Strider | Feather Sprint | — |
+| Ironwood Tuskboar | Tusk Ram | — |
+| Mossback Horn-Scarab | Beetle Surge | — |
+| Frostveil Direwolf | Frost Pounce | — |
+| Embercrag Magma-Salamander | Magma Trail | — |
+| Obsidian War-Bear | Quake Stomp | — |
+| Arcane Grimoire-Skiff | Aether Blink | — |
+| Stormwing Sovereign Griffin | Gale Glide | — |
+| Emberfang Wyvern | Cinder Swoop | — |
+| Celestial Starforged Dragon | Starlight Soar | — |
+| Sovereign Astral Phoenix | Supernova Dash | — |
 | Skywing Obsidian Dragon | Obsidian Firebreath | Cataclysm Dive |
 | Aurelion Solar Dragon | Solar Flare Breath | Radiant Roar |
-| Embercrest Roc | Ash Cyclone | — |
-| Runestone Drake | Rune Pulse | — |
-| Celestial Starforged Wyrm | Prismatic Nova | — |
 
 ### Crafting at the Stable Master
 
-Every attempt spends the full recipe, even on failure. Chances are fixed. S mounts require two confirmations. Duplicates from loot or seals give 3, 6, 12 or 30 Mount Shards by rank.
+Every attempt spends the full recipe, even on failure. Chances are fixed. Skywing and Aurelion require two confirmations. Duplicates from loot or seals give 3, 6, 12 or 30 Mount Shards by seal grade.
 
 | Mount | Gold | Mount Shards | Dragon Shards | Starlight | Refined Iron | Ancient Dragon Cores | Success |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -117,7 +121,7 @@ Every attempt spends the full recipe, even on failure. Chances are fixed. S moun
 | Skywing | 5,000 | 0 | 30 | 15 | 20 | 3 | 15% |
 | Aurelion | 7,500 | 0 | 30 | 15 | 20 | 3 | 10% |
 
-From level 3, non-boss kills have a 9% Novice Seal chance and a 0.8% regional mount chance (Stag or Frostwolf). Ironhide elites grant one Dragon Shard with independent chances for a Core (1.2%), Royal Seal (12%) and Gryphon (0.5%). The Titan grants four Dragon Shards, independently rolls for a Core (14%), then rolls for Solar (0.1%), Obsidian (0.2%), Phoenix (2.5%), Ancient Seal (6.2%) or no extra mount reward (91%).
+From level 3, non-boss kills have a 9% Novice Seal chance and a 0.8% regional mount chance (Scarab or Direwolf). Ironhide elites grant one Dragon Shard with independent chances for a Core (1.2%), Royal Seal (12%) and Griffin (0.5%). The Titan grants four Dragon Shards, independently rolls for a Core (14%), then rolls for Solar (0.1%), Obsidian (0.2%), Phoenix (2.5%), Ancient Seal (6.2%) or no extra mount reward (91%).
 
 ## First ride
 
@@ -125,7 +129,7 @@ Click the **quest card** or open **J → Auto-Quest** to travel to the current o
 
 - Town routes stop about three blocks in front of the NPC and open the conversation or shop.
 - Guided hunts use your Auto-Assist preferences. When the quota is met, hunting stops and the realm awards the quest immediately. Click **Return to Elder Kael** for a debrief or use **J → Auto-Quest** to continue directly.
-- Accept the flight lesson at the Stable Master. **F** or the tracker selects an owned flyer or a borrowed Storm Gryphon. Climb to Y 64 and pass through the four numbered rings east of Haven. Click the tracker for a debrief or **J → Auto-Quest** for the next objective.
+- Accept the flight lesson at the Stable Master. **F** or the tracker selects an owned flyer or a borrowed Stormwing Sovereign Griffin. Climb to Y 64 and pass through the four numbered rings east of Haven. Click the tracker for a debrief or **J → Auto-Quest** for the next objective.
 - The Trial route stops in front of the arch facing the Titan, with Auto off. Walk in when ready.
 
 You arrive south of the fountain. Click the tracker to find Elder Kael in the north, the Quartermaster to the east, the Blacksmith to the west or the Stable Master in the south as quests unlock.

@@ -1,7 +1,7 @@
 import { WebSocket } from 'ws'
 import { DatabaseSync } from 'node:sqlite'
 import { starter } from '../src/game.ts'
-import { preview } from 'vite'
+import { build, preview } from 'vite'
 import { chromium } from 'playwright'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -10,7 +10,10 @@ import assert from 'node:assert/strict'
 mkdirSync('playtest', { recursive: true })
 
 const tmp = (process.env.REALM_DIR = mkdtempSync(join(tmpdir(), 'wind-progression-')))
-const server = await preview({ preview: { host: '127.0.0.1', port: 4363 } })
+process.env.VITE_BACKEND_MODE = 'local'
+const outDir = join(tmp, 'dist')
+await build({ build: { outDir } })
+const server = await preview({ build: { outDir }, preview: { host: '127.0.0.1', port: 4363 } })
 const browser = await chromium.launch({ channel: 'chrome' })
 try {
   const db = new DatabaseSync(join(tmp, 'characters.sqlite'))
@@ -166,13 +169,13 @@ try {
       assert.match(await page.locator('.recipe').innerText(), /Ancient Dragon Cores/)
       await snap('craft')
       await key('v')
-      for (const i of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]) {
+      for (const i of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]) {
         await click('[data-mount="' + i + '"]')
         assert.equal(await page.locator('[data-demo=flight]').isDisabled(), i < 6)
-        assert.equal(await page.locator('.exhibit button[data-demo]').count(), i < 8 ? 4 : 5)
+        assert.equal(await page.locator('.exhibit button[data-demo]').count(), i === 8 || i === 9 ? 5 : 4)
         if (i >= 3) await click('.exhibit button.primary')
         if (i === 9) assert.ok(await page.locator('[data-demo="8"]').isVisible())
-        if (i === 0) assert.match(await page.locator('.exhibit').innerText(), /Meadow Sprint/)
+        if (i === 0) assert.match(await page.locator('.exhibit').innerText(), /Feather Sprint/)
       }
       let previous
       for (let j = 0; j < 4; j++) {

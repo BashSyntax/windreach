@@ -938,6 +938,19 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
         this.realm.inputs.set(this.id, still())
         this.join(server.room)
       } else {
+        // Ride in the collection is a server command. Unlike F it has no
+        // predicted movement to carry the new mount into the local simulation.
+        if (pending.commands.some((c) => c.type === 'act' && c.action === 'summon')) {
+          const local = this.hero!
+          const { riding, flying, castMount, castTime, radiance } = server
+          Object.assign(local, { riding, flying, castMount, castTime, radiance })
+          local.cds[6] = server.cds[6]
+          if (flying) {
+            local.y = server.y
+            local.vy = server.vy
+            local.speed = server.speed
+          }
+        }
         if (!ahead) {
           const local = this.hero!
           if (local.awaitingTrail && server.trail !== 3) {

@@ -1078,7 +1078,10 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     set(
       'grit',
       h.radiance
-        ? 'Radiant Roar · ' + Math.ceil(h.radiance) + 's'
+        ? (signatures[mountSkills[h.riding]?.[h.riding === 9 ? 1 : 0]]?.name ?? 'Boost') +
+            ' · ' +
+            Math.ceil(h.radiance) +
+            's'
         : h.roar
           ? skills[4].name + ' · ' + Math.ceil(h.roar) + 's'
           : '',
@@ -1225,7 +1228,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
           h.flying
             ? h.riding === 6 && !h.mounts.includes(6)
               ? 'Scouting only'
-              : h.riding < 8
+              : h.riding < 8 || h.riding === 10
                 ? 'Aerial strike'
                 : 'Dragon breath'
             : skills[0].name,

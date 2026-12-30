@@ -33,6 +33,8 @@ Buka SQL Editor → New query di proyek staging. Tempel isi lengkap masing-masin
 
 8. [008_checkpoint_equipment.sql](supabase/migrations/008_checkpoint_equipment.sql) memperbaiki konflik perlengkapan saat menyimpan. Jalankan sebelum deploy fungsi realm dan klien baru.
 9. [009_astral_mounts.sql](supabase/migrations/009_astral_mounts.sql) mengizinkan ID tunggangan 10–12 dan menambahkan nilai awal Orb serta penghitung jaminan. Jika 001–008 sudah terpasang, jalankan 009 sebelum memperbarui fungsi realm dan klien.
+10. [010_quest_claims.sql](supabase/migrations/010_quest_claims.sql) melindungi progres quest yang sudah diklaim dari checkpoint lama.
+11. [011_mount_archetypes.sql](supabase/migrations/011_mount_archetypes.sql) menyelaraskan rarity koleksi dan penulisan dari RPC lama tanpa mengubah ID, waktu unlock, atau pilihan mount aktif. Sesudah migrasi, perbarui fungsi `realm` dan klien bersama agar tabel Orb dan skill sama.
 
 Biarkan hanya skema API yang diperlukan terekspos. Jangan masukkan `wind_private` ke Exposed schemas. Cek hasil dengan query ini. Query pertama harus kosong. Query kedua harus menghasilkan lima nilai `false`.
 
@@ -102,7 +104,7 @@ Gunakan dua akun berbeda. Hubungkan PC melalui Wi-Fi dan ponsel melalui seluler.
 - [ ] Bind email, verifikasi, tetapkan password, lalu masuk di perangkat kedua. Cek nama, kelas, CP, posisi dan inventaris. Tab lama yang kehilangan sesi harus kembali ke roster.
 - [ ] Uji dua akun di Haven. Ketuk avatar, lalu periksa Social → Online. Kirim pesan dari ponsel dengan Enter dan Send. Terima permintaan pertemanan dan undangan grup.
 - [ ] Tawarkan emas dan satu barang. Setelah kedua pihak mengunci dan satu pihak mengonfirmasi, ubah nilai emas. Pastikan kedua kunci hilang. Kunci dan konfirmasi ulang, lalu periksa kedua inventaris dan dua entri audit dengan kunci transaksi yang sama.
-- [ ] Temui Elder Kael, buka Active 1 lalu Passive melalui kartu quest. Kumpulkan tiga tali kekang, ambil Meadow Pony dan lintasi tiga gerbang. Setelah Ironwood dan level 5, temui Stable Master dan lintasi tiga cincin. Pastikan tunggangan pinjaman dikembalikan.
+- [ ] Temui Elder Kael, buka Active 1 lalu Passive melalui kartu quest. Kumpulkan tiga tali kekang, ambil Meadow Strider dan lintasi tiga gerbang. Setelah Ironwood dan level 5, temui Stable Master dan lintasi empat cincin. Pastikan tunggangan pinjaman dikembalikan.
 - [ ] Periksa hadiah quest. Di Blacksmith lakukan +1. Periksa satu pengurangan material dan satu entri audit. Uji konfirmasi risiko dengan akun staging.
 - [ ] Periksa Settings untuk status, jumlah online dan waktu respons. Bergerak, naik mount, kirim chat dan `/w Nama pesan`. Akun ketiga tidak boleh menerima whisper.
 - [ ] Coba permintaan teman dan undangan party. Tolak sekali, kemudian terima. Pada Lv 5+, lakukan ready check, pindah host dengan menutup tab pemimpin dan tuntaskan Vault. Periksa satu pemenang loot.
@@ -120,6 +122,22 @@ Pada roster tujuan klik **Import Local Character**, isi nickname dan kode transf
 
 Checkpoint rutin dikirim setiap 25 detik (sekitar 2,4 POST/menit per pemain), ditambah login, aksi ekonomi, progres penting, perubahan grup dan penyimpanan saat keluar. Posisi, animasi dan chat menggunakan Realtime. Ping mengukur respons Presence setiap 15 detik. Server memvalidasi rangkaian input dengan batas waktu dan menyimpan perubahan monster per karakter. Vault dan Ignis punya checkpoint per instance. Undangan dan ready check menggunakan koordinasi sosial.
 
+### Update mount dari migrasi 010 ke 011
+
+Jika migrasi 001–010 sudah terpasang, periksa proyek Supabase yang ditautkan, cabang `main` dan keluaran `git status`. Jalankan dari root repo. Jalankan `npm run playtest:mounts` untuk menguji tiga ukuran layar dengan Chrome lokal tanpa memakai karakter produksi.
+
+```sh
+npm test && \
+npm run build && \
+npx supabase db query --remote --file supabase/migrations/011_mount_archetypes.sql && \
+npx supabase functions deploy realm && \
+git add DEPLOY.md README.md package.json src tests supabase/migrations/011_mount_archetypes.sql && \
+git commit -m "Build eleven distinct mounts and align Summon rates, riding and saved rarities" && \
+git push origin main
+```
+
+Setelah Vercel selesai, buka ulang game. Periksa 11 entri Rates / Info dan tombol Ride dari koleksi. Pastikan pemain yang memiliki Skywing atau Aurelion tetap dapat menungganginya setelah memuat ulang halaman.
+
 ### Upgrade server yang sudah memakai 001 sampai 004
 
 Cadangkan database dan pastikan sesi lama sudah menyimpan progres. Jika baru memakai 001 dan 002, jalankan 003 terlebih dahulu. Jika 004 belum terpasang, jalankan 004 sebelum 005. Dari root repo, periksa `supabase/.temp/project-ref`, akun GitHub BashSyntax dan `git status`. Perintah berikut memakai proyek Supabase yang sudah ditautkan dan cabang main yang terhubung ke Vercel. Jalankan satu per satu dan lanjutkan hanya jika berhasil.
@@ -130,13 +148,15 @@ npx supabase db query --remote --file supabase/migrations/006_patrol.sql
 npx supabase db query --remote --file supabase/migrations/007_party_mail.sql
 npx supabase db query --remote --file supabase/migrations/008_checkpoint_equipment.sql
 npx supabase db query --remote --file supabase/migrations/009_astral_mounts.sql
+npx supabase db query --remote --file supabase/migrations/010_quest_claims.sql
+npx supabase db query --remote --file supabase/migrations/011_mount_archetypes.sql
 npx supabase functions deploy realm
-git add DEPLOY.md README.md CAMPAIGN-AUDIT.md server src tests supabase/migrations/006_patrol.sql supabase/migrations/007_party_mail.sql supabase/migrations/008_checkpoint_equipment.sql supabase/migrations/009_astral_mounts.sql
-git commit -m "Fix equipment checkpoints and restore saved characters before rendering"
+git add DEPLOY.md README.md package.json server src tests supabase/migrations/006_patrol.sql supabase/migrations/007_party_mail.sql supabase/migrations/008_checkpoint_equipment.sql supabase/migrations/009_astral_mounts.sql supabase/migrations/010_quest_claims.sql supabase/migrations/011_mount_archetypes.sql
+git commit -m "Build eleven distinct mounts and align Summon rates, riding and saved rarities"
 git push origin main
 ```
 
-Lewati 005 jika sudah terpasang. Sebagai alternatif, jalankan berkas SQL berurutan di SQL Editor. Verifikasi hak akses pada bagian 2. Penawaran dikirim lewat aksi pemain dan pemberitahuan Realtime pribadi. Tidak ada polling berkala untuk transaksi.
+Lewati migrasi yang sudah terpasang. Sebagai alternatif, jalankan berkas SQL berurutan di SQL Editor. Verifikasi hak akses pada bagian 2. Penawaran dikirim lewat aksi pemain dan pemberitahuan Realtime pribadi. Tidak ada polling berkala untuk transaksi.
 
 Tunggu deployment Vercel selesai atau gunakan `npx vercel --prod` untuk deployment manual. Wajib muat ulang tab lama karena format input Edge berubah. Ulangi pemeriksaan bagian 6. Di Chrome Network filter `/functions/v1/realm`, pastikan tidak ada polling saat bergerak dan ada satu checkpoint setelah sekitar 25 detik. Periksa header OPTIONS `Access-Control-Max-Age: 86400`. Pantau CPU Edge, waktu tunggu lock, laju Realtime dan latensi p95 dengan beberapa kelompok di staging sebelum rilis publik.
 

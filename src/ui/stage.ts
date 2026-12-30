@@ -1,6 +1,6 @@
 import * as T from 'three'
-import { dragon } from '../world/models.ts'
-import { groundMount } from '../world/mountModels.ts'
+import { legacyDragon } from '../world/models.ts'
+import { buildMount } from '../mounts/builders/index.ts'
 import { mountMagic } from '../world/mountMagic.ts'
 import { disposeTree } from '../world/mesh.ts'
 import { signatures } from '../mounts.ts'
@@ -11,7 +11,7 @@ export function stage(signal: AbortSignal) {
     camera = new T.OrthographicCamera(-6, 6, 4, -4, 0.1, 100)
   const rig = new T.Group(),
     magic = mountMagic(rig)
-  const models = new Map<number, ReturnType<typeof dragon> | ReturnType<typeof groundMount>>()
+  const models = new Map<number, ReturnType<typeof legacyDragon> | ReturnType<typeof buildMount>>()
   const sun = new T.DirectionalLight(0xffedd1, 2.6),
     flare = new T.PointLight(0xff3300, 0, 10)
   sun.position.set(-4, 8, 5)
@@ -54,7 +54,23 @@ export function stage(signal: AbortSignal) {
     seals.setMatrixAt(j, mark.matrix)
   }
   scene.add(sky, dais, trim, seals)
-  let phase = 0
+  const pedestals = [1.5, 1.6, 1.86, 1.72, 1.94, 2, 2.25, 2.65, 4.4, 4.4, 2.15, 2.54, 3.05]
+  const bounds = new T.Box3(),
+    box = new T.Box3(),
+    view = new T.Matrix4()
+  camera.position.set(0, 6, 24)
+  camera.lookAt(0, 0, 0)
+  camera.updateMatrixWorld()
+  function measure(node: T.Object3D) {
+    if (!(node instanceof T.Mesh) || node instanceof T.InstancedMesh) return
+    if (!node.geometry.boundingBox) node.geometry.computeBoundingBox()
+    view.multiplyMatrices(camera.matrixWorldInverse, node.matrixWorld)
+    bounds.union(box.copy(node.geometry.boundingBox!).applyMatrix4(view))
+  }
+  let phase = 0,
+    dragging = false,
+    resume = 0,
+    framing = 0
   let id = -1,
     frame = 0,
     yaw = 2.34,
@@ -67,6 +83,11 @@ export function stage(signal: AbortSignal) {
   canvas.onpointerdown = (e) => {
     canvas.setPointerCapture(e.pointerId)
     last = e.clientX
+    dragging = true
+  }
+  canvas.onlostpointercapture = () => {
+    dragging = false
+    resume = performance.now() / 1000 + 1.6
   }
   canvas.onpointermove = (e) => {
     if (canvas.hasPointerCapture(e.pointerId)) {
@@ -88,30 +109,29 @@ export function stage(signal: AbortSignal) {
     if (!w || !h) return
     if (canvas.width !== w * 2 || canvas.height !== h * 2) renderer.setSize(w * 2, h * 2, false)
     const model = models.get(id)!,
-      air = 'jaw' in model,
+      air = id >= 6,
       elapsed = t - start
     if (elapsed >= 2) skill = -1
-    const casting = skill >= 0,
-      breath = skill === 5 || skill === 7 || skill === 3
+    const casting = skill >= 0
+    if (!dragging && t > resume) yaw += dt * 0.33
     rig.rotation.y = yaw
-    const size = air ? 4.4 : 1.55
+    const size = pedestals[id]
     dais.scale.set(size, 1, size)
     trim.scale.setScalar(size)
     seals.scale.setScalar(size)
     seals.rotation.y = t * 0.13
     sky.position.y = Math.sin(t * 0.31) * 0.35
-    const half = Math.max(
-      air ? (flight ? 6.3 : 5.35) : 1.82,
-      ((air ? (breath ? 11 : 8.7) : casting ? 5 : 2.9) * h) / w,
-    )
-    camera.left = -(camera.right = (half * w) / h)
-    camera.bottom = -(camera.top = half)
-    camera.updateProjectionMatrix()
-    const center = breath ? -2.7 * Math.sin(yaw) : 0,
-      cy = air ? (flight ? 4.05 : 2.52) : 1.29
-    camera.position.set(center, cy + 5, 24)
-    camera.lookAt(center, cy, 0)
-    if (air) {
+    if ('archetypeId' in model) {
+      model.animate(
+        t,
+        run || casting || flight ? 16 : 0,
+        dt,
+        flight ? 0.42 * Math.sin(2 * t) : 0,
+        flight ? 1 : 0,
+        casting,
+      )
+      model.root.position.y = flight ? 0.91 : 0
+    } else {
       phase += dt * (flight || casting ? 1.6 : run ? 1.25 : 0.48)
       model.animate(phase, flight ? 0 : casting ? 0.12 : 0.61, flight ? 0.58 * Math.sin(t * 2) : 0)
       model.root.position.y =
@@ -120,7 +140,24 @@ export function stage(signal: AbortSignal) {
         (skill === 6 ? 1.24 * Math.cos(Math.min(1, elapsed / 0.75) * Math.PI) : 0)
       model.root.rotation.z = flight ? 0.17 * Math.sin(t * 2) : 0
       model.root.rotation.x = casting ? (skill === 6 ? -0.32 : 0.13) * Math.sin(elapsed * 1.57) : 0
-    } else model.animate(t, run || casting ? 10 : 0, dt)
+    }
+    // Fit the animated silhouette in camera space, independent of particle extent.
+    rig.updateMatrixWorld(true)
+    bounds.makeEmpty()
+    model.root.traverseVisible(measure)
+    const left = Math.min(bounds.min.x, -size * 1.1),
+      right = Math.max(bounds.max.x, size * 1.1)
+    const bottom = Math.min(bounds.min.y, -size * 0.27 - 0.26),
+      top = bounds.max.y
+    const target = Math.max((top - bottom) * 0.56, ((right - left) * 0.55 * h) / w)
+    framing = Math.max(target, framing + (target - framing) * (1 - Math.exp(-dt * 2.4)))
+    const cx = (left + right) * 0.5,
+      cy = (bottom + top) * 0.5
+    camera.left = cx - (framing * w) / h
+    camera.right = cx + (framing * w) / h
+    camera.top = cy + framing
+    camera.bottom = cy - framing
+    camera.updateProjectionMatrix()
     magic.update(
       skill,
       elapsed,
@@ -141,6 +178,14 @@ export function stage(signal: AbortSignal) {
     'abort',
     () => {
       cancelAnimationFrame(frame)
+      for (const model of models.values()) {
+        if ('dispose' in model) model.dispose()
+        else {
+          model.root.removeFromParent()
+          disposeTree(model.root)
+        }
+      }
+      models.clear()
       disposeTree(scene, true)
       renderer.dispose()
       renderer.forceContextLoss()
@@ -149,17 +194,18 @@ export function stage(signal: AbortSignal) {
   )
   return {
     mount(el: Element, i: number) {
-      if (id !== i) {
+      if (id !== i || el.id === 'prize') {
+        models.get(id)?.root.removeFromParent()
         id = i
         run = flight = false
         skill = -1
         yaw = 2.34
+        framing = 0
         if (!models.has(i)) {
-          const m = i >= 6 ? dragon(i) : groundMount(i)
+          const m = i === 8 || i === 9 ? legacyDragon(i) : buildMount(i)
           models.set(i, m)
-          rig.add(m.root)
         }
-        models.forEach((m, k) => (m.root.visible = k === id))
+        rig.add(models.get(i)!.root)
       }
       el.append(canvas)
       if (!frame) frame = requestAnimationFrame(draw)

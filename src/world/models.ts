@@ -1,3 +1,4 @@
+import { buildMount, builders } from '../mounts/builders/index.ts'
 import { forgeShape, weaponAura, lengths } from './weapon.ts'
 import type { Gear } from '../progression.ts'
 import { socket, saddles } from './saddle.ts'
@@ -31,6 +32,9 @@ export function knight(role: Role = 'Warrior') {
     elbows: T.Mesh[] = []
   const r = random(876)
   body.scale.setScalar(0.064)
+  // Keep the seat of the trousers flat against the saddle as the upper body leans.
+  const seatedHip = bone(hips, (b) => b.box(0, 10.5625, 0, 7.8, 3, 5.4, navy))
+  seatedHip.visible = false
   const legs: T.Mesh[] = [],
     arms: T.Mesh[] = []
   for (const s of [-1, 1]) {
@@ -380,6 +384,7 @@ export function knight(role: Role = 'Warrior') {
     stage: number,
     seatId = -1,
     enhancement = 0,
+    riderPose: (typeof saddles)[number]['riderPose'] = 'straddle',
   ) {
     const k = 1 - Math.exp(-14 * dt)
     const old = stride
@@ -537,6 +542,7 @@ export function knight(role: Role = 'Warrior') {
       m.rotation.z = (i ? 0 : -0.13) + 0.04 * Math.cos(t * 3 - i * 0.6) - turn * 0.13
     })
     const seat = saddles[seatId]
+    seatedHip.visible = !!seat && riderPose !== 'stand_surf'
     holster.visible = !!seat
     blade.visible = !seat
     if (left) left.visible = !seat
@@ -546,7 +552,10 @@ export function knight(role: Role = 'Warrior') {
     if (seat) {
       body.scale.y = 0.064
       body.rotation.set(0, 0, 0)
-      body.position.y = -0.58
+      const surfing = riderPose === 'stand_surf',
+        throne = riderPose === 'throne_sit'
+      // The bent front and rear knees put both boot soles on the page.
+      body.position.y = surfing ? -0.064 * (11.81 - 5.9 * Math.cos(0.19) - 5.86) : -0.58
       hips.rotation.y = 0
       torso.rotation.set(-seat.tilt, 0, 0)
       // Pivot the lean around the belt, never the rider's feet.
@@ -557,17 +566,28 @@ export function knight(role: Role = 'Warrior') {
       for (let j = 0; j < 2; j++) {
         const side = j ? 1 : -1,
           leg = legs[j]
+        leg.position.z = surfing ? side * 3.7 : 0
+        if (surfing) {
+          leg.position.x = side * 4.6
+          leg.rotation.set(0.19, 0, 0)
+          leg.scale.y = knees[j].parent!.scale.y = 1
+          knees[j].rotation.set(-0.19, 0, 0)
+          arms[j].rotation.set(0.32 + side * 0.26, 0, side * (1.05 + turn * 0.26 * side))
+          elbows[j].rotation.x = 0.24
+          continue
+        }
         leg.position.x = side * 3.8
         leg.rotation.set(1.52, 0, side * seat.legSpreadAngle)
         leg.scale.y = (seat.width + 0.178 - 0.243) / (0.064 * 5.9 * Math.sin(seat.legSpreadAngle))
         knees[j].parent!.scale.y = 1 / leg.scale.y
         knees[j].quaternion.copy(leg.quaternion).invert()
-        arms[j].rotation.set(1.05, 0, side * 0.19)
-        elbows[j].rotation.x = 0.28
+        arms[j].rotation.set(throne ? 1.16 : 1.05, 0, side * (throne ? 0.38 : 0.19))
+        elbows[j].rotation.x = throne ? 0.55 : 0.28
       }
     } else {
       torso.position.set(0, 0, 0)
       for (let j = 0; j < 2; j++) {
+        legs[j].position.z = 0
         legs[j].position.x = (j ? 1 : -1) * 2.42
         legs[j].scale.y = 1
         knees[j].parent!.scale.y = 1
@@ -592,7 +612,11 @@ export function knight(role: Role = 'Warrior') {
     glitter: aura.glitter,
     offhand,
     hips,
+    seatedHip,
     torso,
+    head,
+    arms,
+    elbows,
     legs,
     knees,
     holster,
@@ -600,17 +624,32 @@ export function knight(role: Role = 'Warrior') {
   }
 }
 export function dragon(id = -1) {
+  if (!builders[id]) return legacyDragon(id)
+  const model = buildMount(id)
+  return {
+    ...model,
+    animate(
+      t: number,
+      boost = 0,
+      turn = 0,
+      _pose?: FlightPose,
+      speed = boost * 16,
+      dt = 1 / 60,
+      air = 0,
+      cast = false,
+    ) {
+      model.animate(t, speed, dt, turn, air, cast)
+    },
+  }
+}
+
+// Skywing, Aurelion and the ambient Haven dragon predate the Astral Mount Orb.
+export function legacyDragon(id = -1) {
   const root = new T.Group(),
     frame = part(root)
-  const bird = id === 6 || id === 7 || id === 10
   const [blue, ridge, black, ice] = (
     {
-      6: [0xf5ede1, 0x53709f, 0x212b50, 0x67eeff],
-      7: [0x311737, 0xad1836, 0x1e1127, 0xff7220],
       8: [0x22192e, 0x4f213e, 0x140e22, 0xff2240],
-      10: [0xf08c37, 0x7c2538, 0x2a1522, 0xffeb85],
-      11: [0x176664, 0x52c6b0, 0x142944, 0xafffe1],
-      12: [0x482a77, 0xd83075, 0x211438, 0x63ffff],
       9: [0xfff7dd, 0xe49b31, 0x944221, 0xffec57],
     } as Record<number, number[]>
   )[id] ?? [0x193554, 0x325b81, 0x102038, 0x4dd4ed]
@@ -628,7 +667,7 @@ export function dragon(id = -1) {
   })
   const spine: T.Mesh[] = []
   let base: T.Object3D = frame
-  for (let i = 0; i < (bird ? 3 : 6); i++) {
+  for (let i = 0; i < 6; i++) {
     const segment = bone(
       base,
       (b) => {
@@ -647,46 +686,27 @@ export function dragon(id = -1) {
   const head = bone(
     base,
     (b) => {
-      if (id === 10)
-        for (let j = -1; j <= 1; j++)
-          b.box(j * 0.25, 0.68, 0.19, 0.16, 0.72 - Math.abs(j) * 0.25, 0.25, ice)
-      if (id === 11)
-        for (const side of [-1, 1])
-          for (let j = 0; j < 3; j++)
-            b.box(side * (0.6 + j * 0.18), 0.4 + j * 0.22, 0.25, 0.24, 0.38, 0.23, j === 1 ? gold : ice)
-      if (id === 12)
-        for (let j = 0; j < 16; j++)
-          b.box(
-            Math.sin((j * Math.PI) / 8) * 1.14,
-            1 + Math.cos((j * Math.PI) / 8) * 1.14,
-            0.67,
-            0.19,
-            0.19,
-            0.2,
-            [ice, gold, 0xff3679, 0xba87ff][j % 4],
-          )
+      if (id === 9)
+        for (let j = 0; j < 16; j++) {
+          const a = (j * Math.PI) / 8
+          b.box(Math.sin(a) * 1.34, 0.52 + Math.cos(a) * 1.34, 0.61, 0.21, 0.21, 0.22, j % 2 ? gold : ice)
+        }
       b.box(0, 0, 0, 1.18, 0.93, 1.24, blue)
       b.box(0, -0.18, -0.75, 0.88, 0.58, 0.93, ridge)
       b.box(0, -0.49, -0.59, 0.86, 0.16, 1.29, sun)
       for (const s of [-1, 1]) {
         b.box(s * 0.57, 0.05, -0.29, 0.12, 0.21, 0.42, ice)
         b.box(s * 0.59, 0.23, -0.25, 0.17, 0.18, 0.68, ridge)
-        if (bird) {
-          b.box(0, -0.16, -1.13, 0.58, 0.43, 0.54, gold)
-          b.box(0, -0.36, -1.39, 0.38, 0.27, 0.16, sun)
-          for (let j = 0; j < 4; j++)
-            b.box(s * 0.34, 0.4 + j * 0.12, 0.28 + j * 0.21, 0.21, 0.24, 0.47, j % 2 ? ice : ridge)
-        } else
-          for (let j = 0; j < (id === 9 ? 7 : 5); j++)
-            b.box(
-              s * (0.42 + j * 0.093),
-              0.42 + 0.132 * j,
-              0.22 + j * 0.223,
-              0.32 - j * 0.045,
-              0.34 - j * 0.022,
-              0.53,
-              j < 2 ? gold : sun,
-            )
+        for (let j = 0; j < (id === 9 ? 7 : 5); j++)
+          b.box(
+            s * (0.42 + j * 0.093),
+            0.42 + 0.132 * j,
+            0.22 + j * 0.223,
+            0.32 - j * 0.045,
+            0.34 - j * 0.022,
+            0.53,
+            j < 2 ? gold : sun,
+          )
       }
     },
     0,
@@ -695,15 +715,15 @@ export function dragon(id = -1) {
   )
   const tail: T.Mesh[] = []
   let parent: T.Object3D = frame
-  for (let i = 0; i < (bird ? 6 : 12); i++) {
+  for (let i = 0; i < 12; i++) {
     const w = 1.12 - i * 0.083
     const seg = bone(
       parent,
       (b) => {
         b.box(0, 0, 0.23, w, w * 0.86, 0.55, i % 2 === 0 ? blue : ridge)
-        if (bird)
+        if (id === 9 && i >= 8)
           for (const s of [-1, 1])
-            b.box(s * i * 0.14, 0, 0.65, 0.46, 0.15, id === 7 ? 2.25 : 1.3, i % 2 ? ice : ridge)
+            b.box(s * 0.17 * (i - 7), 0.04, 0.43, 0.27, 0.14, 1.1, i % 2 ? ice : gold)
         b.box(0, w * 0.52, 0.27, 0.138, w * 0.58, 0.21, ice)
         if (i === 11) b.box(0, 0, 0.55, 0.55, 0.17, 0.76, 0x16bac9)
       },
@@ -729,13 +749,6 @@ export function dragon(id = -1) {
         b.box(s * j * 0.33, j * 0.147, -j * 0.081, 0.54, 0.42, 0.52, j === 5 ? gold : blue)
     })
     const wing = new Batch()
-    if (bird)
-      for (let j = 0; j < 17; j++) {
-        const x = j * 0.32,
-          length = 4.7 - x * x * 0.105
-        wing.box(s * x, -1 + j * 0.034, length * 0.52, 0.36, 0.16, length, j % 2 ? blue : ridge)
-        wing.box(s * x, -1 + j * 0.034, length, 0.32, 0.14, 0.47, j % 3 ? ridge : ice)
-      }
     const tips: V[] = [
       [0, -1, 3.03],
       [s * 1.74, -1.32, 4],

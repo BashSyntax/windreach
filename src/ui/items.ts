@@ -120,7 +120,7 @@ export function inventory(h: Hero, allStacks = false) {
     'Ironwood metal for +5 and +6.',
     'Titan crystal for +7 through +10.',
     'Temper a weapon or brew a potion.',
-    'Contains a Meadow Pony.',
+    'Contains a Meadow Strider.',
   ]
   counts.forEach((qty, i) => {
     if (qty || allStacks)

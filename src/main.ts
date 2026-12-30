@@ -48,7 +48,8 @@ timer.connect(document)
 const controller = new AbortController()
 const { signal } = controller
 const ui = hud(link, view, signal)
-if (import.meta.env.VITE_PLAYTEST === 'true') Object.assign(window, { fixtureHero: () => link.hero })
+if (import.meta.env.VITE_PLAYTEST === 'true')
+  Object.assign(window, { fixtureHero: () => link.hero, fixtureCamera: view.input })
 // Some mobile browsers synthesize a click after a short drag below
 // their native pan threshold. Leave scrolling entirely to the browser.
 let swipe: { id: number; y: number; dragged: boolean } | undefined

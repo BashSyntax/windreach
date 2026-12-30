@@ -7,7 +7,7 @@ import {
   rarities,
   tierOf,
   rates,
-  pools,
+  bannerPools as pools,
   seals,
   odds,
   ranks,
@@ -27,13 +27,13 @@ export function collection(h: Hero, filter: string, full: boolean, index = 8, co
   const intro =
     h.bridle === 2 && lesson(h) !== 'pilot' && !loan
       ? ''
-      : `<h3>First Bridle · ${h.level < 3 ? 'Level 3' : !h.bridle ? 'Talk to the Stable Master' : h.bridle === 1 ? (h.straps === 3 ? 'Return for your pony' : 'Meadow straps ' + (h.straps ?? 0) + '/3') : 'Complete ✓'}</h3>
- ${lesson(h) === 'pilot' || loan ? '<p>Your Meadow Pony is a swift ground mount. Epic and higher mounts can take to the skies. ' + (h.mounts.some((i) => i >= 6) ? 'Use your own flyer.' : 'Take this temporary Trial Storm Gryphon to master aerial flight!') + '</p>' : ''}
- ${loan ? '<p>Trial Storm Gryphon · F to fly until scouting ends</p>' : ''}
+      : `<h3>First Bridle · ${h.level < 3 ? 'Level 3' : !h.bridle ? 'Talk to the Stable Master' : h.bridle === 1 ? (h.straps === 3 ? 'Return for your Strider' : 'Meadow straps ' + (h.straps ?? 0) + '/3') : 'Complete ✓'}</h3>
+ ${lesson(h) === 'pilot' || loan ? '<p>Your Meadow Strider is a swift ground mount. Winged and levitating mounts can take to the skies. ' + (h.mounts.some((i) => i >= 6) ? 'Use your own flyer.' : 'Take this temporary Trial Stormwing Griffin to master aerial flight!') + '</p>' : ''}
+ ${loan ? '<p>Trial Stormwing Griffin · F to fly until scouting ends</p>' : ''}
  ${lesson(h) === 'straps' ? '<button data-route="bridle">Gather bridle straps</button>' : ''}
  ${!near ? '<button data-route="stable">Navigate to Stable Master</button>' : !h.bridle ? action('stable', 'Accept First Bridle') : ''}
 `
-  const pulls = ` ${h.boxes ? action('openBox', 'Open Novice Mount Box · Meadow Pony') : ''}
+  const pulls = ` ${h.boxes ? action('openBox', 'Open Novice Mount Box · Meadow Strider') : ''}
  <div class="sealRow">${seals.map((name, i) => (h.seals[i] ? action('seal', 'Open ' + name + ' Seal ×' + h.seals[i], i) : '')).join('')}</div>`
   if (!full && !hub)
     return (
@@ -56,14 +56,14 @@ ${lesson(h) || !h.mounts.length ? intro : ''}</section>
 <div class="sealRow">${skills.map((id, j) => `<button data-demo="${id}" title="${signatures[id].desc}">${j ? 'T' : 'G'} · ${signatures[id].name}<small>${signatures[id].desc} · ${signatures[id].cd}s</small></button>`).join('') || '<p>No Active Skill (Basic Mount)</p>'}</div>
 ${owned ? (h.riding >= 0 ? '<button id="unride">Dismount</button>' : (h.equipped === index ? 'Equipped' : action('equip', 'Equip', index)) + `<button data-ride="summon" data-index="${index}">Ride now</button>`) : 'Locked · ' + m.source}
 </section></div>`
-  return `<section class="orbBanner"><div class="orbGem" aria-hidden="true">✧</div><small>✦ ALL ${mounts.length} MOUNTS ✦</small><h3>Astral Mount Orb ×${h.orbs}</h3>
+  return `<section class="orbBanner"><div class="orbGem" aria-hidden="true">✧</div><small>✦ ALL ${pools.flat().length} MOUNTS ✦</small><h3>Astral Mount Orb ×${h.orbs}</h3>
 <p>Epic+ in ${10 - h.epicPity} pulls · Legendary+ in ${50 - h.legendPity}</p>
 <button id="rates">Rates / Info</button><button class="primary" data-stable="orb" data-index="0" ${!h.orbs || h.level < 3 ? 'disabled' : ''}>Summon 1×</button>
 <p>Earn from dispatches, contracts and elites · 500 gold at the Quartermaster${h.level < 3 ? ' · Unlocks at Lv 3' : ''}</p>
 <dialog id="rateInfo"><button id="closeRates">Close</button><h3>Astral rates</h3>
 ${pools.map((ids, t) => `<h4 style="color:${colors[t]}">${rarities[t]} · ${rates[t].toFixed(1)}%</h4>${ids.map((i) => '<p>' + mounts[i].name + ' · ' + rates[t] + '% ÷ ' + ids.length + ' ≈ ' + (rates[t] / ids.length).toFixed(4) + '%</p>').join('')}`).join('')}
 <p>After 9 misses, lower rolls upgrade to Epic. After 49, lower rolls upgrade to Legendary. Each counter resets on its tier or higher. Duplicates grant 50 / 100 / 200 / 350 / 450 gold by tier.</p></dialog></section>
-<button data-tab="stable">View collection</button><h3>Boxes & seals</h3>${!near ? '<button data-route="stable">Navigate to Stable Master</button>' : ''}${pulls}<h3>Seal odds</h3>
+<button data-tab="stable">View collection</button><h3>Boxes & seals</h3>${!near ? '<button data-route="stable">Navigate to Stable Master</button>' : ''}${pulls}<h3>Seal odds</h3><p>Seal grades follow forge recipes. C includes Strider, Tuskboar and Scarab. B includes Direwolf, Salamander and War-Bear. A includes Griffin and Phoenix.</p>
 ${seals.map((name, i) => `<p>${name} · ${odds[i].map((v, j) => (v ? ranks[j] + ' ' + v + '%' : '')).join(' ')}${near ? action(i === 2 ? 'craftSeal' : 'buySeal', i === 2 ? 'Craft · 8 Dragon Shards' : 'Buy · ' + sealPrices[i] + ' gold', i) : ''}</p>`).join('')}
 
 <h3>Mount forge</h3><div class="sealRow">${mounts

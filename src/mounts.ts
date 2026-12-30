@@ -2,40 +2,137 @@ import { claimed, completeOnce } from './questState.ts'
 import type { Hero, Profile } from './game.ts'
 import { town, distance } from './world/land.ts'
 
+// Seal and crafting grades are permanent economy keys, independent of banner rarity.
 export const mounts = [
-  { name: 'Meadow Pony', rank: 'C', speed: 35, source: 'First Bridle', cost: 45 },
-  { name: 'Timber Boar', rank: 'C', speed: 38, source: 'Stable Master', cost: 60 },
-  { name: 'Plains Stag', rank: 'C', speed: 40, source: 'Meadow beasts', cost: 85 },
-  { name: 'Dire Frostwolf', rank: 'B', speed: 50, source: 'Ironwood hunts' },
-  { name: 'Armored Warhorse', rank: 'B', speed: 52, source: 'Stable Master', cost: 325 },
-  { name: 'Gilded Battle Ram', rank: 'B', speed: 54, source: 'War Preparations' },
-  { name: 'Storm Gryphon', rank: 'A', speed: 65, source: 'Ironhide elites' },
-  { name: 'Shadow Phoenix', rank: 'A', speed: 70, source: 'Titan trophy' },
-  { name: 'Skywing Obsidian Dragon', rank: 'S', speed: 85, source: 'Titan · Dragon forge' },
-  { name: 'Aurelion Solar Dragon', rank: 'S', speed: 90, source: 'Titan · Dragon forge' },
+  {
+    archetypeId: 'meadow_strider',
+    name: 'Meadow Strider',
+    rank: 'C',
+    speed: 35,
+    source: 'First Bridle',
+    cost: 45,
+  },
+  {
+    archetypeId: 'ironwood_tuskboar',
+    name: 'Ironwood Tuskboar',
+    rank: 'C',
+    speed: 38,
+    source: 'Stable Master',
+    cost: 60,
+  },
+  {
+    archetypeId: 'mossback_scarab',
+    name: 'Mossback Horn-Scarab',
+    rank: 'C',
+    speed: 40,
+    source: 'Meadow beasts',
+    cost: 85,
+  },
+  {
+    archetypeId: 'frostveil_direwolf',
+    name: 'Frostveil Direwolf',
+    rank: 'B',
+    speed: 50,
+    source: 'Ironwood hunts',
+  },
+  {
+    archetypeId: 'embercrag_salamander',
+    name: 'Embercrag Magma-Salamander',
+    rank: 'B',
+    speed: 52,
+    source: 'Stable Master',
+    cost: 325,
+  },
+  {
+    archetypeId: 'obsidian_warbear',
+    name: 'Obsidian War-Bear',
+    rank: 'B',
+    speed: 54,
+    source: 'War Preparations',
+  },
+  {
+    archetypeId: 'stormwing_griffin',
+    name: 'Stormwing Sovereign Griffin',
+    rank: 'A',
+    speed: 65,
+    source: 'Ironhide elites',
+  },
+  {
+    archetypeId: 'astral_phoenix',
+    name: 'Sovereign Astral Phoenix',
+    rank: 'A',
+    speed: 70,
+    source: 'Titan trophy',
+  },
+  {
+    archetypeId: 'skywing',
+    name: 'Skywing Obsidian Dragon',
+    rank: 'S',
+    speed: 85,
+    source: 'Titan · Dragon forge',
+  },
+  {
+    archetypeId: 'aurelion',
+    name: 'Aurelion Solar Dragon',
+    rank: 'S',
+    speed: 90,
+    source: 'Titan · Dragon forge',
+  },
 ] as const
 // Fixed legacy seal pool. Numeric IDs are permanent save keys.
-export const roster = [
+const legacyGrades = [
   ...mounts,
-  { name: 'Embercrest Roc', rank: 'A', speed: 73, source: 'Astral Mount Orb' },
-  { name: 'Runestone Drake', rank: 'S', speed: 92, source: 'Astral Mount Orb' },
-  { name: 'Celestial Starforged Wyrm', rank: 'M', speed: 98, source: 'Astral Mount Orb' },
+  {
+    archetypeId: 'arcane_grimoire',
+    name: 'Arcane Grimoire-Skiff',
+    rank: 'A',
+    speed: 73,
+    source: 'Astral Mount Orb',
+  },
+  {
+    archetypeId: 'emberfang_wyvern',
+    name: 'Emberfang Wyvern',
+    rank: 'S',
+    speed: 92,
+    source: 'Astral Mount Orb',
+  },
+  {
+    archetypeId: 'celestial_dragon',
+    name: 'Celestial Starforged Dragon',
+    rank: 'M',
+    speed: 98,
+    source: 'Astral Mount Orb',
+  },
 ] as const
 export const rarities = ['Common', 'Rare', 'Epic', 'Legendary', 'Mythic']
 export const colors = ['#ceffeb', '#509fff', '#b581ff', '#ffc244', '#ff4067']
 export const rates = [52, 30, 13, 4.2, 0.8]
-export const tierOf = (i: number) => 'CBASM'.indexOf(roster[i].rank)
-export const pools = rates.map((_, t) => roster.map((_, i) => i).filter((i) => tierOf(i) === t))
-export function rollOrb(p: Profile, roll = Math.random(), choice = Math.random()) {
+const grades = 'CBASM'
+// Keep the original slot groups for legacy grades and seal rewards.
+export const pools = rates.map((_, t) => legacyGrades.flatMap((m, i) => (m.rank === grades[t] ? [i] : [])))
+export const bannerPools = [
+  [0, 1],
+  [2, 3],
+  [4, 5, 10],
+  [6, 11],
+  [7, 12],
+]
+export const roster = legacyGrades.map((m, i) => {
+  const tier = bannerPools.findIndex((ids) => ids.includes(i))
+  return { ...m, rank: tier < 0 ? m.rank : grades[tier] }
+})
+export const tierOf = (i: number) => grades.indexOf(roster[i].rank)
+export function rollOrb(p: Profile, roll = Math.random(), choice?: number) {
   const floor = p.legendPity >= 49 ? 3 : p.epicPity >= 9 ? 2 : 0
   let weight = 0
-  const tier = Math.max(
-    floor,
-    rates.findIndex((v) => (weight += v) > roll * 100),
-  )
+  const natural = rates.findIndex((v) => (weight += v) > roll * 100)
+  const tier = Math.max(floor, natural)
   p.epicPity = tier >= 2 ? 0 : p.epicPity + 1
   p.legendPity = tier >= 3 ? 0 : p.legendPity + 1
-  return pools[tier][Math.floor(choice * pools[tier].length)]
+  // A uniform draw within its interval remains uniform when pity lifts its tier.
+  const offset = choice ?? 1 - (weight - roll * 100) / rates[natural]
+  const pool = bannerPools[tier]
+  return pool[Math.min(pool.length - 1, Math.max(0, Math.floor(offset * pool.length)))]
 }
 export const seals = ['Novice', 'Royal', 'Ancient Dragon']
 export const odds = [
@@ -105,7 +202,7 @@ export const shardCost = (i: number) => [12, 30, 65, 0][ranks.indexOf(mounts[i].
 export const atStable = (p: Hero) => !p.flying && distance(p, town[2]) < 5.6
 export function unlock(p: Profile, i: number) {
   if (p.mounts.includes(i)) {
-    const count = [3, 6, 12, 30, 60][tierOf(i)]
+    const count = [3, 6, 12, 30, 60][grades.indexOf(legacyGrades[i].rank)]
     p.shards += count
     return roster[i].name + ' duplicate · +' + count + ' Mount Shards'
   }
@@ -156,7 +253,7 @@ export function stableAction(p: Hero, action: StableAction, index: number) {
       p.cds[6] = 0
       if (!p.flying) p.riding = -1
       return (
-        (p.mounts.some((i) => i >= 6) ? 'Flying mount ready' : 'Trial Storm Gryphon equipped') +
+        (p.mounts.some((i) => i >= 6) ? 'Flying mount ready' : 'Trial Stormwing Griffin equipped') +
         ' · F then Space'
       )
     }
@@ -201,7 +298,7 @@ export function mountLoot(p: Hero, level: number, notify: (text: string) => void
     p.straps = (p.straps ?? 0) + 1
     notify(
       p.straps === 3
-        ? 'Return to the Stable Master for your Meadow Pony'
+        ? 'Return to the Stable Master for your Meadow Strider'
         : 'Meadow Bridle Strap · ' + p.straps + '/3',
     )
   } else if (p.bridle === 1 && level <= 3 && p.straps !== 3 && completeOnce(p, 'bridle')) {
@@ -256,21 +353,26 @@ export function mountLoot(p: Hero, level: number, notify: (text: string) => void
 }
 
 export const signatures = [
-  { name: 'Frost Dash', cd: 9, color: 0x74eeff, desc: 'Dash and chill nearby beasts.' },
-  { name: 'Cavalry Charge', cd: 10, color: 0xffbe53, desc: 'Rush forward and stagger foes.' },
-  { name: 'Horn Trample', cd: 12, color: 0xff9239, desc: 'Trample and stun nearby foes.' },
-  { name: 'Tempest Gust', cd: 10, color: 0x85efff, desc: 'Blast a cone of wind to push foes back.' },
-  { name: 'Cinder Wings', cd: 11, color: 0xff491e, desc: 'Surge forward in a ring of flame.' },
+  { name: 'Frost Pounce', cd: 9, color: 0x68eaff, desc: 'Lunge forward and chill nearby beasts.' },
+  { name: 'Magma Trail', cd: 10, color: 0xff5324, desc: 'Blaze forward, staggering foes in your wake.' },
+  { name: 'Quake Stomp', cd: 12, color: 0xebaa66, desc: 'Surge forward with a stunning shockwave.' },
+  { name: 'Gale Glide', cd: 10, color: 0xffdb62, desc: 'Rise on a gale and push enemies back.' },
+  { name: 'Supernova Dash', cd: 11, color: 0xff70db, desc: 'Dash through foes in cosmic fire.' },
   { name: 'Obsidian Firebreath', cd: 12, color: 0xff2512, desc: 'Channel a searing cone for 2 seconds.' },
   { name: 'Cataclysm Dive', cd: 18, color: 0xff5318, desc: 'Dive and strike in a wide shockwave.' },
   { name: 'Solar Flare Breath', cd: 12, color: 0xffbf31, desc: 'Channel a piercing beam for 2 seconds.' },
   { name: 'Radiant Roar', cd: 22, color: 0xffdf62, desc: 'Radiate light. +25% speed and power for 8s.' },
-  { name: 'Meadow Sprint', cd: 9, color: 0xaaffbb, desc: 'Gain speed and power for 3s.' },
-  { name: 'Tusk Bash', cd: 10, color: 0xff9955, desc: 'Bash and stun nearby foes.' },
-  { name: 'Nimble Leap', cd: 8, color: 0xccff77, desc: 'Leap forward to escape.' },
-  { name: 'Ash Cyclone', cd: 12, color: 0xff6700, desc: 'Scorch foes within 10m.' },
-  { name: 'Rune Pulse', cd: 15, color: 0x77ffcf, desc: 'Slow foes within 14m.' },
-  { name: 'Prismatic Nova', cd: 19, color: 0xff3377, desc: 'Burst in a 16m radius and empower for 6s.' },
+  { name: 'Feather Sprint', cd: 9, color: 0xffe176, desc: 'Gain speed and power for 3 seconds.' },
+  { name: 'Tusk Ram', cd: 10, color: 0xc48655, desc: 'Charge forward and stun targets.' },
+  { name: 'Beetle Surge', cd: 8, color: 0xffb838, desc: 'Open the wing cases and surge ahead.' },
+  { name: 'Aether Blink', cd: 12, color: 0xb073ff, desc: 'Blink forward in a burst of violet runes.' },
+  { name: 'Cinder Swoop', cd: 15, color: 0xff632a, desc: 'Swoop low and slow nearby enemies.' },
+  {
+    name: 'Starlight Soar',
+    cd: 19,
+    color: 0x79faff,
+    desc: 'Glide at high speed with 6 seconds of starlight.',
+  },
 ]
 export const mountSkills: number[][] = [
   [9],

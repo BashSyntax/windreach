@@ -46,7 +46,7 @@ function rider(role: Hero['role']) {
     skill = 0,
     dodge = 0
   const poseState = new FlightPose()
-  const state = { step: 0, pose: poseState }
+  const state = { step: 0, pose: poseState, focus: 2.44 }
   const trail = new T.Mesh(
     new T.PlaneGeometry(1, 1, 1, 12),
     new T.ShaderMaterial({
@@ -79,20 +79,29 @@ function rider(role: Hero['role']) {
       root.add(model.root)
     if (p.flying && p.riding !== airId) {
       root.remove(mount.root)
-      disposeTree(mount.root)
+      if ('dispose' in mount) mount.dispose()
+      else disposeTree(mount.root)
       mount = dragon((airId = p.riding))
-      mount.root.position.y = -1
+      mount.root.position.y = 'archetypeId' in mount ? -1.9 : -1
       root.add(mount.root)
     }
     const riding = p.riding >= 0 && !p.flying
     if (riding && groundId !== p.riding) {
       if (ground) {
         root.remove(ground.root)
-        disposeTree(ground.root)
+        ground.dispose()
       }
       ground = groundMount((groundId = p.riding))
       root.add(ground.root)
     }
+    // Flyers already carry a 1.9-unit clearance in their simulation origin.
+    state.focus = p.flying
+      ? 'seatHeight' in mount
+        ? mount.seatHeight - (mount.riderPose === 'stand_surf' ? 1.32 : 2.21)
+        : 2.77
+      : riding
+        ? ground!.seatHeight - 0.6
+        : 2.44
     const anchor = p.flying ? mount.saddleSocket : riding ? ground!.saddleSocket : root
     if (model.root.parent !== anchor) anchor.add(model.root)
     seat = mix(seat, riding ? 1 : 0, ease(dt, 14))
@@ -126,6 +135,7 @@ function rider(role: Hero['role']) {
       stage,
       p.riding,
       p.growth.gear.find((g) => g.slot === 0 && g.worn)?.plus ?? 0,
+      p.flying ? ('riderPose' in mount ? mount.riderPose : 'straddle') : ground?.riderPose,
     )
     model.dress(p.growth.gear)
     const geom = trail.geometry,
@@ -174,11 +184,25 @@ function rider(role: Hero['role']) {
     if (secondary) secondary.material.uniforms.tone.value.copy(trail.material.uniforms.tone.value)
     mount.root.visible = p.flying || blend > 0.01
     mount.root.scale.setScalar(p.flying ? 1 : blend)
-    if (mount.root.visible) mount.animate(t, poseState.boost, bank, poseState)
+    if (mount.root.visible)
+      mount.animate(
+        t,
+        poseState.boost,
+        bank,
+        poseState,
+        p.speed,
+        dt,
+        clamp(p.y - floorAt(p.x, p.z) - 1.9),
+        p.castTime > 0,
+      )
     if (ground) {
       ground.root.visible = riding || seat > 0.01
       ground.root.scale.setScalar(riding ? 1 : seat)
-      if (ground.root.visible && ground.animate(t, p.speed, dt)) state.step = groundId === 3 ? 4 : 1
+      if (
+        ground.root.visible &&
+        ground.animate(t, p.speed, dt, bank, Math.min(1, Math.abs(p.vy) / 4), p.castTime > 0)
+      )
+        state.step = groundId === 3 ? 4 : 1
     }
     magic.update(p.castMount, 2 - p.castTime, t, mount.jaw, undefined, false, p.radiance > 0)
     return blend
@@ -257,7 +281,7 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
   const eliteLabels = new Map<number, T.Sprite>()
   const alerts: T.Sprite[] = []
   const arena = arenas(scene)
-  const plaza = haven(scene)
+  const plaza = haven(scene, terrainUpdate.havenObstacles)
   const nearby: Hero[] = []
   const ambience = { water: 0, flutter: false }
   const local = rider(link.hero.role),
@@ -404,6 +428,7 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
   const vfx = effects(scene, camera, renderer, local.model.root)
   const rigs = new Map<string, ReturnType<typeof creature>>()
   let flight = 0,
+    focus = 2.44,
     t = 0,
     arm = 7.25,
     velocity = 0,
@@ -758,7 +783,8 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
     arm = goal + (offset + c * dt) * decay
     velocity = (velocity - c * 11 * dt) * decay
     const length = arm
-    look.set(point.x, point.y + (raid ? 7.6 : 2.44) + flight * 0.33, point.z)
+    focus = mix(focus, local.state.focus, ease(dt, 12))
+    look.set(point.x, point.y + (raid ? 7.6 : focus), point.z)
     camera.position.set(
       point.x - Math.sin(yaw) * length,
       look.y + Math.tan(pitch) * length,
