@@ -37,3 +37,36 @@ A checkpoint reply covers only the submitted input journal. New objective progre
 ## Reproduction
 
 Run `npm test`, `npm run build`, `deno check --config supabase/functions/realm/deno.json supabase/functions/realm/index.ts` and `npm run playtest:online`. The campaign tests replay a fresh Warrior's inputs locally and through the Edge transaction with embedded PostgreSQL and fixed randomness. Chrome uses the production SDK with a simulated Auth and Realtime gateway, desktop and emulated mobile landscape. It seeds equipment and a later stable checkpoint to exercise retroactive credit and flight. See [deployment instructions](DEPLOY.md) for migration order. After deploying, repeat the two-account whisper test on the hosted gateway, including a reconnect and a blocked recipient.
+
+## Quest lifecycle audit
+
+Baseline `3d704eb` has 37 playable entries including two level gates. Saddle Up and Ground Mount Mastery are two names for the same lesson. Aerial Flight Trial uses the Wings reward slot. Legacy Readiness, Steel Mastery and arch scouting share their campaign positions with their replacements. Opening a consumable box, casting a mount skill and spending an orb are inventory actions.
+
+### Findings
+
+| Area | Reproduction or finding | Resolution |
+| --- | --- | --- |
+| Ground lesson | In the baseline, `src/mounts.ts:83–87` selected ride whenever the character had a mount, the cursor was 3 or 4 and trail was below three. In `src/game.ts:1741–1751` reaching the last marker paid unconditionally. A save with sky 0 and trail 1 could therefore replay a paid lesson. | Check a permanent saddle-up ID, reconstruct missing completion from downstream evidence and guard the final award. |
+| Online prediction | `src/backend/realtime.ts:640–665` ran the same payout locally before replay. At lines 917–934 a different server counter could undo it, and omitted optional fields survived the partial assignment. The server also merged optional fields into existing heroes in `server/online.ts:141–143`. | Online ground training waits at marker three for the server. On disagreement it uses the validated position and mount. Replacing a profile clears omitted quest fields. |
+| Campaign, lessons and zones | Campaign cursor and story stage were the only history for most rewards. Ground mastery had no separate history row. The stable could keep displaying its completed introduction. | Permanent IDs guard awards and rebuild stale cursors without paying. The Main history includes completed lessons. A pending box can still be opened. |
+| Patrol | No automatic repeat reproduced. A completed lap already retired the tracker and required Kael for another lap. | Preserve first campaign handoff and explicitly accepted repeats. Verify another lap can start only at the NPC after retirement. |
+| Periodic contracts | The old inequality check at `src/journal.ts:36` reset a cycle on a backward clock change. Closed counters continued to advance. | Only a newer UTC key starts a cycle. Stale tickets fail. Shared counters advance while at least one dependent objective is open. Claimed cards keep last priority and HUD pins clear. |
+| Database | Migration 009 already saved arbitrary profile keys. Version checks rejected stale versions, but a regressed payload with the current version could overwrite claim history. | Migration 010 rejects the whole transaction if permanent IDs, story stage, lap count, cycle keys or same-cycle claims regress. No separate reward write is needed. |
+
+The three ordered road markers drive the ground objective. Jump, gallop, mount skills, dismount, zone transitions and the idle checkpoint do not clear it. A mount or seal alone cannot prove completion. A partial trail without a claim, Ironwood kill credit, started flight trial or later campaign progress is preserved. No affected production character was inspected, so the exact event that damaged any individual save remains unknown.
+
+### Registry coverage
+
+| Cadence | IDs | Entries tested |
+| --- | --- | --- |
+| one_time | awakening, meadow, forge, ironwood, flight, war, titan | Adventurer’s Awakening, Verdant Meadow Hunt, Art of the Forge, Frontier of Ironwood Plains, Wings Over Windreach, War Preparations, Trial of Titan’s Sanctum |
+| one_time | bridle, saddle-up, prepare-flight, prepare-titan | First Bridle, Ground Mount Mastery, Prepare for flight, Prepare for Titan’s Sanctum |
+| one_time | zone:0–3 | Beyond the last pine, Tracks in the snow, Icebound sentries, Silence the avalanche |
+| one_time | zone:4–7 | Through the ash veil, Ambush on the basalt road, Heart of the caldera, Quench the furnace |
+| one_time | zone:8–11 | Stairway to twilight, The waking stones, Wings over the abyss, The last constellation |
+| repeatable_manual | patrol | Frontier Patrol |
+| daily | Daily:0–3 | Thin the packs, Salvage run, Crystal survey, Coin purse |
+| weekly | Weekly:0–4 | Frontier sweep, Elite hunter, Caravan fund, Dedicated Adventurer I, Dedicated Adventurer II |
+| monthly | Monthly:0–3 | Defender of Haven, Break the siege, Realm Veteran, Grand Conqueror |
+
+Run `npm test` for the per-entry simulation, duplicate attempts, 25.5 seconds of mount and zone ticks, PostgreSQL persistence, hydration and rollover checks. The test database runs migrations 001–010 twice. The campaign and journal integration tests also exercise combat and scouting. Run `node tests/online.mjs --mastery` for desktop Chrome against an isolated gateway, the production client build, the realm transaction and PGlite. This fixture uses a disposable character.
