@@ -214,7 +214,7 @@ export function questFor(p: Profile, index = p.quest) {
       ) => ({ ...q, name, task, goal, reward, xp, count: 1 })
       if (mode === 'stable' || mode === 'straps' || mode === 'box')
         return step(
-          'First Bridle · Earn Your Mount',
+          mode === 'box' ? 'Open your Novice Mount Box' : 'First Bridle · Earn Your Mount',
           mode === 'box'
             ? 'Inventory [B] → Use Novice Mount Box'
             : mode === 'straps'
@@ -308,6 +308,7 @@ export const maxHP = (lv: number) => 120 + 20 * (lv - 1)
 export const needed = (lv: number) => 100 * lv
 export type Profile = ReturnType<typeof initialStable> & {
   journal?: Journal
+  claimedQuestIds?: string[]
   patrols?: number
   patrolActive?: boolean
   straps?: number
@@ -363,6 +364,7 @@ export type Body = Point & { y: number; yaw: number; hp: number; id: string }
 export type Hero = Body &
   Profile & {
     entityKind: 'player'
+    awaitingTrail?: boolean
     validatingQuest?: boolean
     remoteMaxHP?: number
     room: string
@@ -437,7 +439,26 @@ export type Foe = Body & {
   cd: number
 }
 export type Node = Point & { id: string; wait: number }
-import { report, claim, record, creditStory, reconcileJournal, type Journal } from './journal.ts'
+import {
+  campaignIds,
+  claimed,
+  completeOnce,
+  reconcileClaims,
+  reconcileLevels,
+  milestones,
+  storyId,
+} from './questState.ts'
+import {
+  stories,
+  periods,
+  tasks,
+  report,
+  claim,
+  record,
+  creditStory,
+  reconcileJournal,
+  type Journal,
+} from './journal.ts'
 export const extras = [
   'journal',
   ...RPG.actions,
@@ -576,13 +597,26 @@ export function migrate(data: Partial<Profile>): Profile {
   )
   return p
 }
+const optionalKeys = [
+  'claimedQuestIds',
+  'straps',
+  'trail',
+  'sky',
+  'patrols',
+  'patrolActive',
+  'journal',
+] as const
+export function replaceProfile(h: Hero, save: Profile) {
+  for (const key of optionalKeys) if (save[key] === undefined) delete h[key]
+  Object.assign(h, save)
+}
 const savedKeys = Object.keys(starter()) as (keyof Profile)[]
 export const profile = (p: Hero): Profile => {
   RPG.sanitizeEquipment(p)
   return {
     ...Object.fromEntries(savedKeys.map((k) => [k, p[k]])),
     ...Object.fromEntries(
-      ['straps', 'trail', 'sky', 'patrols', 'patrolActive', 'journal']
+      optionalKeys
         .filter((k) => p[k as keyof Profile] !== undefined)
         .map((k) => [k, p[k as keyof Profile]]),
     ),
@@ -733,6 +767,7 @@ export class Realm {
   events: Effect[] = []
   assists = new Map<string, Set<string>>()
   time = 0
+  predicting = false
   constructor() {
     const monster = (x: number, z: number, level: number) => {
       if (level !== 7 && !huntingGround({ x, z })) return
@@ -829,10 +864,13 @@ export class Realm {
       p.hp = RPG.derived(p).hp
       p.mp = RPG.derived(p).mana
       this.message(p, 'Level ' + p.level + ' reached! +5 stat points · Status [C]')
-      if (p.level === 3) this.message(p, 'First Bridle unlocked · Visit the Stable Master with V')
+      reconcileLevels(p)
+      if (p.level === 3 && !claimed(p, 'bridle'))
+        this.message(p, 'First Bridle unlocked · Visit the Stable Master with V')
     }
   }
   reconcile(p: Hero) {
+    reconcileClaims(p, stories.length)
     if (p.quest === 7) {
       if (patrolComplete(p)) p.progress = 0
       else if (p.progress >= quests[7].count) this.advance(p, 7)
@@ -858,9 +896,12 @@ export class Realm {
   advance(p: Hero, index: number) {
     if (p.quest !== index || patrolComplete(p)) return
     if (lesson(p) && !(index === 4 && lesson(p) === 'fly' && p.sky === skyRings.length)) return
+    const id = campaignIds[index]
+    if (id && claimed(p, id)) return
     const q = questFor(p)
     if (++p.progress < q.count) return
     p.progress = 0
+    if (id) completeOnce(p, id)
     if (index === 7) {
       p.patrols = (p.patrols ?? 0) + 1
       p.patrolActive = false
@@ -894,6 +935,7 @@ export class Realm {
       this.message(p, 'Scouting complete · Trial gryphon returned')
     }
     this.award(p, q.xp, index === 0 ? (p.growth.legacy ? 35 : 0) : 15)
+    reconcileLevels(p)
     if (!index && !p.growth.legacy) this.message(p, '✦ Awakening complete · Active and Passive unlocked!')
     this.message(p, q.reward)
     this.message(p, q.name + ' complete')
@@ -964,7 +1006,7 @@ export class Realm {
       cooldown: e.cooldown,
     }
   }
-  restore(s: ReturnType<Realm['checkpoint']>) {
+  restore(s: ReturnType<Realm['checkpoint']>, reconcile = true) {
     this.heroes = new Map(s.heroes.map((h) => [h.id, h]))
     this.inputs = new Map(s.inputs)
     this.time = s.time
@@ -975,6 +1017,7 @@ export class Realm {
       h.legendPity ??= 0
       h.entityKind = 'player'
       reconcileJournal(h)
+      if (reconcile) reconcileClaims(h, stories.length)
     }
     this.foes = s.foes
     for (const m of this.foes) m.entityKind = 'monster'
@@ -1246,7 +1289,7 @@ export class Realm {
       if (p.flying || distance(p, town[npc]) > 5.6) return this.message(p, 'Approach ' + town[npc].name)
       if (k === 'elder' || k === 'merchant') {
         if (!p.growth.legacy && !p.quest && !npc) {
-          if (!p.progress) {
+          if (!p.progress && completeOnce(p, 'elder-gift')) {
             p.progress = 1
             p.gold += 35
             p.potions += 10
@@ -1741,8 +1784,12 @@ export class Realm {
       if (!p.room && lesson(p) === 'ride' && p.riding >= 0) {
         p.trail ??= 0
         if (distance(p, trail[p.trail]) <= 5.75) {
-          p.trail++
-          if (p.trail === 3) {
+          // Only the replaying authority can confirm the final marker. A rejected
+          // prediction must never display a payout or advance the tracker.
+          if (this.predicting && p.trail === trail.length - 1) p.awaitingTrail = true
+          else p.trail++
+          if (p.trail === trail.length && completeOnce(p, 'saddle-up')) {
+            reconcileLevels(p)
             p.seals[0]++
             this.award(p, 60, 40)
             this.message(p, 'Saddle Up complete · Novice Seal earned')
@@ -1991,3 +2038,33 @@ export class Realm {
   }
 }
 export const crystalsAt = (n: Point) => Math.max(0, terrain(n.x, n.z))
+
+export function questRegistry() {
+  return [
+    ...quests.map((_, index) => ({
+      id: index === 7 ? 'patrol' : campaignIds[index],
+      name: questFor(starter(), index).name,
+      index,
+      cadence: index === 7 ? ('repeatable_manual' as const) : ('one_time' as const),
+      kind: 'campaign' as const,
+    })),
+    ...milestones.map((m) => ({ ...m, kind: 'milestone' as const, cadence: 'one_time' as const })),
+    ...stories.map((s, index) => ({
+      id: storyId(index),
+      name: s.name,
+      index,
+      kind: 'zone' as const,
+      cadence: 'one_time' as const,
+    })),
+    ...periods.flatMap((period) =>
+      tasks(period, 1).map(([name], index) => ({
+        id: period + ':' + index,
+        name,
+        index,
+        period,
+        kind: 'cycle' as const,
+        cadence: ({ Daily: 'daily', Weekly: 'weekly', Monthly: 'monthly' } as const)[period],
+      })),
+    ),
+  ]
+}

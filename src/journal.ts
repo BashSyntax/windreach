@@ -1,6 +1,7 @@
 import type { Profile, Hero } from './game.ts'
 import { regions, species, regionAt, frontierPacks } from './world/frontier.ts'
 
+import { claimed, completeOnce, storyId } from './questState.ts'
 export const periods = ['Daily', 'Weekly', 'Monthly'] as const
 export type Period = (typeof periods)[number]
 type Counter = 'kills' | 'gold' | 'elites' | 'pickup' | 'gather' | 'daily' | 'weekly' | 'archon'
@@ -33,7 +34,7 @@ export function reconcileJournal(p: Profile, now = Date.now()) {
   const j = (p.journal ??= { stage: 0, count: 0, accepted: false } as Journal)
   for (const period of periods) {
     const key = cycles[period].key
-    if (j[period]?.key !== key) j[period] = { key, level: p.level, counts: {}, claimed: [] }
+    if (!j[period] || j[period].key < key) j[period] = { key, level: p.level, counts: {}, claimed: [] }
   }
   return j
 }
@@ -78,7 +79,17 @@ export function record(p: Profile, key: Counter, n = 1, now = Date.now()) {
   if (n <= 0) return
   const j = reconcileJournal(p, now)
   for (const k of periods) {
-    const c = j[k].counts
+    const cycle = j[k]
+    if (cycle.key !== cycles[k].key) continue
+    // Counters are shared by milestones. Keep counting only while a consumer is open.
+    if (
+      !tasks(k, cycle.level).some(
+        ([, event], i) =>
+          !cycle.claimed.includes(i) && (event === key || (key === 'archon' && k === 'Monthly' && i === 3)),
+      )
+    )
+      continue
+    const c = cycle.counts
     c[key] = (c[key] ?? 0) + n
   }
 }
@@ -90,11 +101,12 @@ export function claim(p: Profile, id: string, now = Date.now()) {
   const j = reconcileJournal(p, now)
   for (const k of periods) {
     const c = j[k]
+    if (c.key !== cycles[k].key) continue
     const index = tasks(k, c.level).findIndex((_, i) => id === k + ':' + c.key + ':' + i)
     if (!ready(c, k, index)) continue
     c.claimed.push(index)
-    if (k === 'Daily') j.Weekly.counts.daily = (j.Weekly.counts.daily ?? 0) + 1
-    if (k === 'Weekly') j.Monthly.counts.weekly = (j.Monthly.counts.weekly ?? 0) + 1
+    if (k === 'Daily') record(p, 'daily', 1, now)
+    if (k === 'Weekly') record(p, 'weekly', 1, now)
     return payout(k, c.level)
   }
 }
@@ -178,7 +190,7 @@ export const stories = chapters.map(([name, level, target, total], i) => {
 })
 export function creditStory(h: Hero, level: number) {
   const j = h.journal
-  if (!j?.accepted || h.room) return
+  if (!j?.accepted || h.room || claimed(h, storyId(j.stage))) return
   const s = stories[j.stage]
   if (!s || level !== s.target || h.level < s.level || regionAt(h.x, h.z) !== s.region) return
   if (!level && Math.hypot(h.x - s.region.x, h.z - s.region.z) > 9) return
@@ -187,12 +199,13 @@ export function creditStory(h: Hero, level: number) {
 export function report(p: Profile, id: string) {
   const j = reconcileJournal(p),
     s = stories[j.stage]
-  if (!s || p.level < s.level) return
+  if (!s || p.level < s.level || claimed(p, storyId(j.stage))) return
   if (!j.accepted && id === 'accept:' + j.stage) {
     j.accepted = true
     return
   }
   if (!j.accepted || id !== 'report:' + j.stage || j.count < s.total) return
+  completeOnce(p, storyId(j.stage))
   j.stage++
   j.count = 0
   j.accepted = false

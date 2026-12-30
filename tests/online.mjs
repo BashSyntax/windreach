@@ -64,10 +64,11 @@ try {
   }
   assert.equal(manifest.totalBytes, total)
   console.log('Verified production assets', { count: paths.length, total, compressed })
+  const mastery = process.argv.includes('--mastery')
   const continuity = process.argv.includes('--continuity')
   const dock = process.argv.includes('--dock'),
     ridge = continuity || dock || process.argv.includes('--ridge')
-  const widths = continuity ? [1280] : ridge ? [1280, 844, 390] : [1280, 844]
+  const widths = continuity || mastery ? [1280] : ridge ? [1280, 844, 390] : [1280, 844]
   for (const width of widths) {
     const mobile = width !== 1280,
       area = ridge ? regions[widths.indexOf(width)] : undefined,
@@ -187,6 +188,18 @@ try {
             assert.equal(await page.evaluate(() => window.spawnFrames.length), 0)
             assert.ok(await page.isVisible('#accountGate'))
           }
+          if (mastery && body.seq === 1 && !seeded) {
+            seeded = true
+            await db.query(
+              `update characters set level=5, active_mount_id='0',progress=progress||'{"bridle":2}' where id=$1`,
+              [body.id],
+            )
+            await db.query(
+              "insert into character_mounts(character_id,mount_id,rarity) values ($1,'0','C')",
+              [body.id],
+            )
+            await db.query('update character_quests set quest_id=3 where character_id=$1', [body.id])
+          }
           if (area && body.seq === 1 && !seeded) {
             seeded = true
             await db.query(
@@ -287,6 +300,71 @@ try {
       await click('#begin')
       await page.waitForFunction((n) => document.getElementById('name')?.textContent.includes(n), name)
       if (await page.isVisible('#enterFull')) await click('#enterFull button:last-child')
+      if (mastery) {
+        const quest = async (text) =>
+          page.waitForFunction((t) => document.querySelector('#qname')?.textContent.includes(t), text)
+        const saved = async () =>
+          (
+            await db.query(
+              "select xp,gold,currencies->'mount_seals' seals,progress->'claimedQuestIds' ids,progress->'trail' trail from characters where nickname=$1",
+              [name],
+            )
+          ).rows[0]
+        await quest('Saddle Up')
+        const before = await saved()
+        await click('#quest')
+        await quest('Ironwood')
+        await page.waitForFunction(() => !window.fixtureHero().validatingQuest)
+        await page.waitForTimeout(1800)
+        const paid = await saved()
+        assert.equal(+paid.gold, +before.gold + 40)
+        assert.equal(+paid.xp, +before.xp + 60)
+        assert.equal(paid.seals[0], before.seals[0] + 1)
+        assert.equal(paid.trail, 3)
+        assert.equal(paid.ids.filter((x) => x === 'saddle-up').length, 1)
+        assert.equal(await page.innerText('#zone'), 'Verdant Meadow')
+        for (const mounted of [false, true]) {
+          await page.waitForFunction(() => window.fixtureHero().cds[6] <= 0)
+          await page.keyboard.press('f')
+          await page.waitForFunction((v) => window.fixtureHero().riding >= 0 === v, mounted)
+          await quest('Ironwood')
+        }
+        await page.keyboard.press('Enter')
+        await page.fill('#entry', '/unstuck')
+        await page.keyboard.press('Enter')
+        await page.waitForFunction(() => document.querySelector('#zone').textContent === 'Sanctuary Haven')
+        const idleStart = Date.now()
+        const checkpoint = page.waitForResponse(
+          (r) => Date.now() - idleStart >= 24000 && r.url().endsWith('/realm') && r.status() === 200,
+          {
+            timeout: 35000,
+          },
+        )
+        await page.waitForTimeout(26000)
+        await checkpoint
+        await quest('Ironwood')
+        assert.deepEqual(await saved(), paid)
+        await page.reload()
+        await quest('Ironwood')
+        await page.waitForTimeout(1500)
+        assert.deepEqual(await saved(), paid)
+        assert.deepEqual(errors, [])
+        await snap('mastery-reloaded')
+        if (await page.isVisible('#enterFull')) await click('#enterFull button:last-child')
+        await click('#questLog')
+        const history = page.locator('.history article').filter({ hasText: 'Saddle Up' })
+        await history.waitFor()
+        assert.match(await history.innerText(), /Claimed ✓/)
+        assert.equal(
+          await page.locator('article[data-priority="1"]').filter({ hasText: 'Saddle Up' }).count(),
+          0,
+        )
+        await snap('mastery-history')
+        assert.deepEqual(errors, [])
+        console.log('Ground mastery survived remount, zone, checkpoint and reload', paid, errors)
+        await page.close()
+        continue
+      }
       if (area) {
         await page.waitForFunction((n) => document.querySelector('#zone').textContent === n, area.name)
         await page.waitForTimeout(1600)

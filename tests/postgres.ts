@@ -26,6 +26,7 @@ export async function database() {
       '007_party_mail',
       '008_checkpoint_equipment',
       '009_astral_mounts',
+      '010_quest_claims',
     ]) {
       await db.exec(readFileSync('supabase/migrations/' + file + '.sql', 'utf8'))
     }

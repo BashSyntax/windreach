@@ -3,6 +3,7 @@ import { negotiate, type Deal } from '../src/trade.ts'
 // Runs exclusively inside an authenticated Postgres transaction in the Edge Function.
 import {
   Realm,
+  replaceProfile,
   profile,
   starter,
   still,
@@ -139,7 +140,7 @@ export function restorePosition(h: Hero, pos: Saved['position'] | null) {
   h.downed = false
 }
 function apply(h: Hero, save: Saved) {
-  Object.assign(h, starter(), save.profile)
+  replaceProfile(h, { ...starter(), ...save.profile })
   sanitizeEquipment(h)
   h.armor = !!worn(h, 1)
   h.cloak = !!worn(h, 3)
@@ -307,7 +308,8 @@ export async function advance(q: Query, uid: string, input: Input, clock?: numbe
       }
     }
   }
-  realm.restore(base)
+  // Measure repairs against the stored snapshot so they reach persist even on idle reconnect.
+  realm.restore(base, false)
   const enc = realm.encounters
   enc.party = (name) => hub.parties.get(name) ?? [name]
   const list = () => [...realm.heroes.values()]
@@ -378,7 +380,7 @@ export async function advance(q: Query, uid: string, input: Input, clock?: numbe
   if (!me || seq < client.seq || seq > client.seq + 1) throw Error('Stale save version')
   const duplicate = seq === client.seq
   const before = new Map(list().map((h) => [h.id, json(profile(h))]))
-  realm.reconcile(me)
+  for (const h of list()) realm.reconcile(h)
   const friends = await q(
     `select a.nickname a,b.nickname b,s.status from public.social_relations s join public.characters a on a.id=s.requester_char_id join public.characters b on b.id=s.target_char_id where s.status in ('friends','blocked') and (a.id=$1 or b.id=$1)`,
     [id],

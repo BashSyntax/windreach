@@ -5,6 +5,7 @@ import { roles, validName } from '../classes.ts'
 import { derived, sanitizeEquipment } from '../progression.ts'
 import {
   Realm,
+  replaceProfile,
   starter,
   spawn,
   profile,
@@ -637,7 +638,7 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
       if (this.steps < 1250) this.time += dt
       const level = h.level,
         patrols = h.patrols,
-        trail = h.trail,
+        awaitingTrail = h.awaitingTrail,
         straps = h.straps,
         quest = h.quest,
         room = this.realm.encounters.room(h),
@@ -658,7 +659,7 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
       if (
         h.quest !== quest ||
         h.patrols !== patrols ||
-        (h.trail === 3 && trail !== 3) ||
+        (h.awaitingTrail && !awaitingTrail) ||
         (h.straps === 3 && straps !== 3)
       ) {
         h.validatingQuest = true
@@ -797,12 +798,14 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
       h.quest,
       h.progress,
       h.trail,
+      h.awaitingTrail,
       h.straps,
       h.sky,
       h.bridle,
       h.level,
       h.patrols,
       h.patrolActive,
+      h.claimedQuestIds,
       h.journal?.stage,
       h.journal?.count,
       h.journal?.accepted,
@@ -921,6 +924,7 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
       const ahead = !transition && this.steps > 0 && this.progress(this.hero!) !== this.checkpointProgress
       if (transition) {
         this.realm = new Realm()
+        this.realm.predicting = true
         sanitizeEquipment(server)
         this.hero = server
         this.realm.heroes.set(this.id, server)
@@ -928,7 +932,20 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
         this.join(server.room)
       } else {
         if (!ahead) {
-          Object.assign(this.hero!, profile(server))
+          const local = this.hero!
+          if (local.awaitingTrail && server.trail !== 3) {
+            // Resume navigation from the last position validated by the server.
+            const { x, y, z, riding, flying, speed, vy } = server
+            Object.assign(local, { x, y, z, riding, flying, speed, vy })
+          }
+          if (local.awaitingTrail && server.trail === 3 && !pending.commands.length)
+            this.effects.push(
+              ...reply.frame.events.filter(
+                (e) => e.actor === this.id && e.message?.startsWith('Saddle Up complete'),
+              ),
+            )
+          local.awaitingTrail = false
+          replaceProfile(local, profile(server))
           this.hero!.validatingQuest = false
         } else this.urgent = true
       }

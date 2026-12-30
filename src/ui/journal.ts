@@ -3,6 +3,7 @@ import type { QuestNavigator } from '../questNavigator.ts'
 import { calendar, periods, ready, stories, tasks, payout, type Period, type Journal } from '../journal.ts'
 import { quests, questFor, patrolComplete, type Hero } from '../game.ts'
 
+import { milestones, claimed } from '../questState.ts'
 const verbs = {
   kills: 'Foes defeated',
   gold: 'Gold looted',
@@ -57,6 +58,7 @@ export function book(host: HTMLElement, nav: QuestNavigator) {
       h.quest,
       h.progress,
       h.bridle,
+      h.claimedQuestIds,
       h.trail,
       h.sky,
       h.straps,
@@ -88,6 +90,7 @@ export function book(host: HTMLElement, nav: QuestNavigator) {
  <button data-tab="map">View world map</button></article>`
       history.innerHTML = [
         ...quests.slice(0, h.quest + Number(done)).map((_, i) => questFor(h, i)),
+        ...milestones.filter((m) => claimed(h, m.id)),
         ...stories.slice(0, j.stage),
       ]
         .map(

@@ -1,3 +1,4 @@
+import { claimed, completeOnce } from './questState.ts'
 import type { Hero, Profile } from './game.ts'
 import { town, distance } from './world/land.ts'
 
@@ -80,11 +81,13 @@ export function rollSeal(tier: number, roll = Math.random(), choice = Math.rando
 export const trail = [30, 43, 56].map((x) => ({ x, z: 0 }))
 export const skyRings = [62, 89, 116, 143].map((x) => ({ x, y: 64, z: 0 }))
 export function lesson(p: Profile) {
-  if (!p.growth.legacy && p.quest === 6 && p.level < 7) return 'titanLevel'
+  if (!p.growth.legacy && p.quest === 6 && p.level < 7 && !claimed(p, 'prepare-titan')) return 'titanLevel'
   if (p.growth.legacy || p.quest < 3 || p.quest > 4) return
-  if (!p.mounts.length) return p.boxes ? 'box' : p.bridle === 1 && (p.straps ?? 0) < 3 ? 'straps' : 'stable'
-  if ((p.trail ?? 0) < 3) return 'ride'
-  if (p.quest === 4) return p.level < 5 ? 'level' : p.sky === undefined ? 'pilot' : 'fly'
+  if (!p.mounts.length && !claimed(p, 'saddle-up'))
+    return p.boxes ? 'box' : p.bridle === 1 && (p.straps ?? 0) < 3 ? 'straps' : 'stable'
+  if ((p.trail ?? 0) < 3 && !claimed(p, 'saddle-up')) return 'ride'
+  if (p.quest === 4 && !claimed(p, 'flight'))
+    return p.level < 5 && !claimed(p, 'prepare-flight') ? 'level' : p.sky === undefined ? 'pilot' : 'fly'
 }
 export const flyingMount = (p: Profile) =>
   p.equipped >= 6
@@ -157,7 +160,9 @@ export function stableAction(p: Hero, action: StableAction, index: number) {
         ' · F then Space'
       )
     }
+    if (claimed(p, 'bridle')) return 'Welcome to the stables'
     if (lesson(p) === 'stable' && (p.straps ?? 0) >= 3) {
+      completeOnce(p, 'bridle')
       p.bridle = 2
       return unlock(p, 0)
     }
@@ -199,7 +204,7 @@ export function mountLoot(p: Hero, level: number, notify: (text: string) => void
         ? 'Return to the Stable Master for your Meadow Pony'
         : 'Meadow Bridle Strap · ' + p.straps + '/3',
     )
-  } else if (p.bridle === 1 && level <= 3 && p.straps !== 3) {
+  } else if (p.bridle === 1 && level <= 3 && p.straps !== 3 && completeOnce(p, 'bridle')) {
     p.bridle = 2
     p.boxes++
     notify('First Bridle complete · Open your Novice Mount Box in Inventory')
