@@ -75,10 +75,10 @@ for (const i of [6, 7, 8, 9])
     assert.match(craft(p, i, 0), /Unavailable/)
     assert.equal(p.gold, amounts[0])
   })
-test('All ten mounts expose only their own skills with per-slot cooldowns and dismount cancellation', () => {
+test('All thirteen mounts expose only their own skills with per-slot cooldowns and dismount cancellation', () => {
   assert.deepEqual(
     mountSkills.map((s) => s.length),
-    [0, 0, 0, 1, 1, 1, 1, 1, 2, 2],
+    [1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 1, 1, 1],
   )
   assert.equal(new Set(mountSkills.flat()).size, signatures.length)
   for (const [i, slots] of mountSkills.entries()) {

@@ -1,5 +1,7 @@
+import { town } from '../world/land.ts'
+import type { QuestNavigator } from '../questNavigator.ts'
 import { calendar, periods, ready, stories, tasks, payout, type Period, type Journal } from '../journal.ts'
-import type { Hero } from '../game.ts'
+import { quests, questFor, patrolComplete, type Hero } from '../game.ts'
 
 const verbs = {
   kills: 'Foes defeated',
@@ -14,7 +16,7 @@ const verbs = {
 export function claimable(j: Journal) {
   return periods.reduce((n, k) => n + tasks(k, j[k].level).filter((_, i) => ready(j[k], k, i)).length, 0)
 }
-export function book(host: HTMLElement) {
+export function book(host: HTMLElement, nav: QuestNavigator) {
   const main = document.createElement('section')
   main.append(...host.childNodes)
   host.innerHTML =
@@ -22,6 +24,9 @@ export function book(host: HTMLElement) {
     ['Main', ...periods].map((k) => '<button data-cycle="' + k + '">' + k + '</button>').join('') +
     '</div><section class="contracts"></section>'
   host.append(main)
+  const history = document.createElement('section')
+  history.className = 'history contracts'
+  host.append(history)
   const cards = host.querySelector<HTMLElement>('.contracts')!
   let lastSecond = -1
   let tab: Period | 'Main' = 'Main',
@@ -49,6 +54,13 @@ export function book(host: HTMLElement) {
     const mark = [
       tab,
       h.level,
+      h.quest,
+      h.progress,
+      h.bridle,
+      h.trail,
+      h.sky,
+      h.straps,
+      h.patrolActive,
       j.stage,
       j.accepted,
       j.count,
@@ -58,14 +70,40 @@ export function book(host: HTMLElement) {
     key = mark
     lastSecond = -1
     main.hidden = tab !== 'Main'
+    history.hidden = tab !== 'Main'
     for (const b of host.querySelectorAll<HTMLButtonElement>('[data-cycle]'))
       b.setAttribute('aria-pressed', String(b.dataset.cycle === tab))
     if (tab === 'Main') {
       const s = stories[j.stage]
-      cards.innerHTML = s
-        ? `<h3>Eastern campaign · ${j.stage + 1}/12</h3><article><strong>Lv ${s.level} · ${s.name}</strong><p>Elder Kael · ${s.region.name}</p><p>${s.dispatch}</p><p>${s.task} · ${j.count}/${s.total}</p><small>${s.xp} XP · ${s.gold} Gold · ${s.stars} Starlight Crystals${j.stage % 4 === 3 ? ' · Weapon' : ''}</small>
- <button data-claim="${j.accepted ? 'report' : 'accept'}:${j.stage}" ${h.level < s.level || (j.accepted && j.count < s.total) ? 'disabled' : ''}>${h.level < s.level ? 'Unlocks at level ' + s.level : j.accepted ? 'Report to Elder Kael' : 'Accept dispatch'}</button></article>`
+      const done = patrolComplete(h)
+      const report = !!s && j.accepted && j.count >= s.total
+      const q = questFor(h)
+      const journey = done
+        ? ''
+        : `<article data-priority="1"><strong>${q.name}</strong>
+ <p>${q.task} · ${h.progress}/${q.count}</p><progress value="${h.progress}" max="${q.count}"></progress>
+ <small>+${q.xp} XP · ${q.reward}</small><button data-route="objective">Auto-Quest</button>
+ ${h.quest === 5 ? '<button data-route="shop">Visit Quartermaster</button>' : ''}
+ ${nav.report === h.quest ? '<button data-route="default">Return to ' + town[nav.reportNpc].name + '</button>' : ''}
+ <button data-tab="map">View world map</button></article>`
+      history.innerHTML = [
+        ...quests.slice(0, h.quest + Number(done)).map((_, i) => questFor(h, i)),
+        ...stories.slice(0, j.stage),
+      ]
+        .map(
+          (q) =>
+            '<article data-priority="2">' +
+            q.name +
+            (q.name === 'Frontier Patrol' ? ' · Completed' : '') +
+            ' · Claimed ✓</article>',
+        )
+        .join('')
+      const dispatch = s
+        ? `<h3>Eastern campaign · ${j.stage + 1}/12</h3><article data-priority="${report ? 0 : 1}"><strong>Lv ${s.level} · ${s.name}</strong><p>Elder Kael · ${s.region.name}</p><p>${s.dispatch}</p><p>${s.task} · ${j.count}/${s.total}</p><progress value="${j.count}" max="${s.total}"></progress><small>1 Orb · ${s.xp} XP · ${s.gold} Gold · ${s.stars} Starlight Crystals${j.stage % 4 === 3 ? ' · Weapon' : ''}</small>
+ ${!report && h.level >= s.level ? '<button data-go="story">Auto-Quest</button>' : ''}
+ <button data-claim="${j.accepted ? 'report' : 'accept'}:${j.stage}" ${h.level < s.level || (j.accepted && j.count < s.total) ? 'disabled' : ''}>${h.level < s.level ? 'Unlocks at level ' + s.level : j.accepted ? 'Claim · Report to Elder Kael' : 'Accept dispatch'}</button></article>`
         : '<h3>Eastern campaign · Completed</h3>'
+      cards.innerHTML = report || j.accepted ? dispatch + journey : journey + dispatch
     } else {
       const k = tab,
         c = j[k],
@@ -77,9 +115,17 @@ export function book(host: HTMLElement) {
         c.key +
         '</h3><time></time>' +
         tasks(k, c.level)
-          .map(([name, event, n], i) => {
+          .map(([name, event, n], i) => ({
+            name,
+            event,
+            n,
+            i,
+            priority: c.claimed.includes(i) ? 2 : ready(c, k, i) ? 0 : 1,
+          }))
+          .sort((a, b) => a.priority - b.priority)
+          .map(({ name, event, n, i, priority }) => {
             const count = Math.min(n, c.counts[event] ?? 0)
-            return `<article><strong>${name}</strong><p>${verbs[event]} · ${count}/${n}${k === 'Monthly' && i === 3 ? ' · Starforged Archon ' + (c.counts.archon ? '1' : '0') + '/1' : ''}</p><progress value="${count}" max="${n}"></progress><small>${r.xp} XP · ${r.gold} Gold</small><button data-claim="${k}:${c.key}:${i}" ${ready(c, k, i) ? '' : 'disabled'}>${c.claimed.includes(i) ? 'Claimed' : 'Claim'}</button></article>`
+            return `<article data-priority="${priority}"><strong>${name}</strong><p>${verbs[event]} · ${count}/${n}${k === 'Monthly' && i === 3 ? ' · Starforged Archon ' + (c.counts.archon ? '1' : '0') + '/1' : ''}</p><progress value="${count}" max="${n}"></progress><small>${r.xp} XP · ${r.gold} Gold · ${periods.indexOf(k) + 1} Orb(s)</small>${priority === 2 ? '<b>Claimed ✓</b>' : priority === 1 ? `<button data-go="${k}:${i}">Auto-Quest</button>` : `<button data-claim="${k}:${c.key}:${i}">Claim</button>`}</article>`
           })
           .join('')
     }

@@ -260,7 +260,7 @@ window.addEventListener(
       link.act(i, selected)
     }
     if (e.code === 'KeyG' || e.code === 'KeyT') {
-      if (!e.shiftKey && link.hero.riding >= 3 && link.hero.mounts.includes(link.hero.riding))
+      if (!e.shiftKey && link.hero.riding >= 0 && link.hero.mounts.includes(link.hero.riding))
         link.act('mountSkill', e.code === 'KeyG' ? '0' : '1')
       else if (e.code === 'KeyG') link.act('gather')
     }

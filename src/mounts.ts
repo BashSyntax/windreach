@@ -13,6 +13,29 @@ export const mounts = [
   { name: 'Skywing Obsidian Dragon', rank: 'S', speed: 85, source: 'Titan · Dragon forge' },
   { name: 'Aurelion Solar Dragon', rank: 'S', speed: 90, source: 'Titan · Dragon forge' },
 ] as const
+// Fixed legacy seal pool. Numeric IDs are permanent save keys.
+export const roster = [
+  ...mounts,
+  { name: 'Embercrest Roc', rank: 'A', speed: 73, source: 'Astral Mount Orb' },
+  { name: 'Runestone Drake', rank: 'S', speed: 92, source: 'Astral Mount Orb' },
+  { name: 'Celestial Starforged Wyrm', rank: 'M', speed: 98, source: 'Astral Mount Orb' },
+] as const
+export const rarities = ['Common', 'Rare', 'Epic', 'Legendary', 'Mythic']
+export const colors = ['#ceffeb', '#509fff', '#b581ff', '#ffc244', '#ff4067']
+export const rates = [52, 30, 13, 4.2, 0.8]
+export const tierOf = (i: number) => 'CBASM'.indexOf(roster[i].rank)
+export const pools = rates.map((_, t) => roster.map((_, i) => i).filter((i) => tierOf(i) === t))
+export function rollOrb(p: Profile, roll = Math.random(), choice = Math.random()) {
+  const floor = p.legendPity >= 49 ? 3 : p.epicPity >= 9 ? 2 : 0
+  let weight = 0
+  const tier = Math.max(
+    floor,
+    rates.findIndex((v) => (weight += v) > roll * 100),
+  )
+  p.epicPity = tier >= 2 ? 0 : p.epicPity + 1
+  p.legendPity = tier >= 3 ? 0 : p.legendPity + 1
+  return pools[tier][Math.floor(choice * pools[tier].length)]
+}
 export const seals = ['Novice', 'Royal', 'Ancient Dragon']
 export const odds = [
   [100, 0, 0, 0],
@@ -24,6 +47,8 @@ export const ranks = ['C', 'B', 'A', 'S']
 export const stableActions = [
   'stable',
   'openBox',
+  'orb',
+  'buyOrb',
   'seal',
   'buySeal',
   'buyMount',
@@ -38,6 +63,9 @@ export const initialStable = () => ({
   equipped: -1,
   bridle: 0,
   boxes: 0,
+  orbs: 0,
+  epicPity: 0,
+  legendPity: 0,
   seals: [0, 0, 0],
   shards: 0,
   dragonShards: 0,
@@ -74,16 +102,34 @@ export const shardCost = (i: number) => [12, 30, 65, 0][ranks.indexOf(mounts[i].
 export const atStable = (p: Hero) => !p.flying && distance(p, town[2]) < 5.6
 export function unlock(p: Profile, i: number) {
   if (p.mounts.includes(i)) {
-    const count = [3, 6, 12, 30][ranks.indexOf(mounts[i].rank)]
+    const count = [3, 6, 12, 30, 60][tierOf(i)]
     p.shards += count
-    return mounts[i].name + ' duplicate · +' + count + ' Mount Shards'
+    return roster[i].name + ' duplicate · +' + count + ' Mount Shards'
   }
   p.mounts.push(i)
   if (p.equipped < 0 || i === 0) p.equipped = i
-  return 'Unlocked · ' + mounts[i].name
+  return 'Unlocked · ' + roster[i].name
 }
 export function stableAction(p: Hero, action: StableAction, index: number) {
   if (p.level < 3) return 'First Bridle unlocks at Level 3'
+  if (action === 'buyOrb') {
+    if (p.flying || distance(p, town[1]) > 5.6) return 'Visit the Quartermaster'
+    if (p.gold < 500) return 'Not enough gold'
+    p.gold -= 500
+    p.orbs++
+    return '+1 Astral Mount Orb'
+  }
+  if (action === 'orb') {
+    if (!(p.orbs > 0)) return 'No Astral Mount Orbs'
+    p.orbs--
+    const i = rollOrb(p)
+    if (p.mounts.includes(i)) {
+      const gold = [50, 100, 200, 350, 450][tierOf(i)]
+      p.gold += gold
+      return roster[i].name + ' duplicate · +' + gold + ' Gold'
+    }
+    return unlock(p, i)
+  }
   if (action === 'openBox' && p.boxes) {
     p.boxes--
     p.equipped = 0
@@ -96,9 +142,9 @@ export function stableAction(p: Hero, action: StableAction, index: number) {
   }
   if (action === 'equip' || action === 'summon') {
     if (!p.mounts.includes(index)) return 'Mount not owned'
-    if (p.riding !== -1) return 'Dismount before changing mounts'
+    if (p.riding !== -1 && action === 'summon') return 'Dismount before changing mounts'
     p.equipped = index
-    return 'Equipped · ' + mounts[index].name
+    return 'Equipped · ' + roster[index].name
   }
   if (!atStable(p)) return 'Visit the Stable Master in Haven'
   if (action === 'stable') {
@@ -214,8 +260,28 @@ export const signatures = [
   { name: 'Cataclysm Dive', cd: 18, color: 0xff5318, desc: 'Dive and strike in a wide shockwave.' },
   { name: 'Solar Flare Breath', cd: 12, color: 0xffbf31, desc: 'Channel a piercing beam for 2 seconds.' },
   { name: 'Radiant Roar', cd: 22, color: 0xffdf62, desc: 'Radiate light. +25% speed and power for 8s.' },
+  { name: 'Meadow Sprint', cd: 9, color: 0xaaffbb, desc: 'Gain speed and power for 3s.' },
+  { name: 'Tusk Bash', cd: 10, color: 0xff9955, desc: 'Bash and stun nearby foes.' },
+  { name: 'Nimble Leap', cd: 8, color: 0xccff77, desc: 'Leap forward to escape.' },
+  { name: 'Ash Cyclone', cd: 12, color: 0xff6700, desc: 'Scorch foes within 10m.' },
+  { name: 'Rune Pulse', cd: 15, color: 0x77ffcf, desc: 'Slow foes within 14m.' },
+  { name: 'Prismatic Nova', cd: 19, color: 0xff3377, desc: 'Burst in a 16m radius and empower for 6s.' },
 ]
-export const mountSkills: number[][] = [[], [], [], [0], [1], [2], [3], [4], [5, 6], [7, 8]]
+export const mountSkills: number[][] = [
+  [9],
+  [10],
+  [11],
+  [0],
+  [1],
+  [2],
+  [3],
+  [4],
+  [5, 6],
+  [7, 8],
+  [12],
+  [13],
+  [14],
+]
 export function mountRecipe(p: Profile, i: number) {
   const rare = i >= 8,
     air = i >= 6

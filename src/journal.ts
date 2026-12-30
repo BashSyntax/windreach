@@ -1,5 +1,5 @@
 import type { Profile, Hero } from './game.ts'
-import { regions, species, regionAt } from './world/frontier.ts'
+import { regions, species, regionAt, frontierPacks } from './world/frontier.ts'
 
 export const periods = ['Daily', 'Weekly', 'Monthly'] as const
 export type Period = (typeof periods)[number]
@@ -126,12 +126,45 @@ const dispatches = [
   'The drakes guard the last approach. Drive them from the plateau.',
   'The star gate is open. Defeat the Archon and seal it with the ember.',
 ]
+const packs = frontierPacks()
+export type ObjectiveTarget = {
+  zoneId: string
+  x: number
+  z: number
+  targetType: 'npc' | 'monster' | 'elite' | 'zone' | 'gather'
+  npcId?: number
+  speciesId?: number
+}
+function objectiveTarget(region: (typeof regions)[number], level: number): ObjectiveTarget {
+  const { x, z } = packs.find((p) => p.level === level) ?? region
+  return {
+    zoneId: region.name,
+    x,
+    z,
+    targetType: level ? (species[level]?.elite ? 'elite' : 'monster') : 'zone',
+    speciesId: level || undefined,
+  }
+}
+export function recurringTarget(j: Journal, k: Period, i: number): ObjectiveTarget {
+  const event = tasks(k, j[k].level)[i][1]
+  if (k === 'Monthly' && i === 3 && !j.Monthly.counts.archon) return objectiveTarget(regions[2], 30)
+  if (event === 'elites') return objectiveTarget(regions[0], 16)
+  if (event === 'gather') return { zoneId: 'Verdant Meadow', x: 60, z: 37, targetType: 'gather' }
+  if (event === 'daily' || event === 'weekly') {
+    const sub = event === 'daily' ? 'Daily' : 'Weekly'
+    const next = tasks(sub, j[sub].level).findIndex((_, n) => !j[sub].claimed.includes(n))
+    if (next >= 0 && !ready(j[sub], sub, next)) return recurringTarget(j, sub, next)
+    return { zoneId: 'Sanctuary Haven', x: 0, z: -14, targetType: 'npc', npcId: 0 }
+  }
+  return { zoneId: 'Verdant Meadow', x: 52, z: -15, targetType: 'monster', speciesId: 1 }
+}
 export const stories = chapters.map(([name, level, target, total], i) => {
   const region = regions[Math.floor(i / 4)]
   const task = target ? 'Defeat ' + species[target]!.name : 'Scout the crossroads in ' + region.name
   const next = chapters[i + 1]?.[1] ?? 31
   return {
     dispatch: dispatches[i],
+    objectiveTarget: objectiveTarget(region, target),
     name,
     task,
     region,

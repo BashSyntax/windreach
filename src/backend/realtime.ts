@@ -1,3 +1,4 @@
+import { roster } from '../mounts.ts'
 import { presentPlayers, characterId, playerTarget } from '../entities.ts'
 import type { RealtimeChannel } from '@supabase/supabase-js'
 import { roles, validName } from '../classes.ts'
@@ -284,7 +285,8 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
         h.armor = h.growth.gear.some((g) => g.slot === 1)
         h.cloak = h.growth.gear.some((g) => g.slot === 3)
         h.charm = h.growth.gear.some((g) => g.slot === 4)
-        h.riding = Number.isInteger(load.mount) && load.mount >= 0 && load.mount < 10 ? load.mount : -1
+        h.riding =
+          Number.isInteger(load.mount) && load.mount >= 0 && load.mount < roster.length ? load.mount : -1
         h.flying = h.riding >= 6
       }
     } else if (!this.outfits.has(key)) {
@@ -310,7 +312,7 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
     ) {
       const v = meta.position
       h.flying = v[5] === 2
-      h.riding = Number.isInteger(v[6]) && v[6] >= 0 && v[6] < 10 ? v[6] : -1
+      h.riding = Number.isInteger(v[6]) && v[6] >= 0 && v[6] < roster.length ? v[6] : -1
       h.hp = ((h.remoteMaxHP ?? derived(h).hp) * Math.max(0, Math.min(100, v[7]))) / 100
       h.x = v[1] / 100
       h.y = v[2] / 100
@@ -371,7 +373,7 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
         history.push(performance.now(), p)
         h.flying = p[5] === 2
         h.speed = p[5] ? 6 : 0
-        h.riding = Number.isInteger(p[6]) && p[6] >= 0 && p[6] <= 9 ? p[6] : -1
+        h.riding = Number.isInteger(p[6]) && p[6] >= 0 && p[6] < roster.length ? p[6] : -1
         h.hp =
           h.remoteMaxHP && Number.isFinite(payload.hp)
             ? Math.max(0, Math.min(h.remoteMaxHP, payload.hp))

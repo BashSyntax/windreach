@@ -315,3 +315,395 @@
   flex-wrap: wrap;
   justify-content: center;
 }
+
+#hud #questLog {
+  pointer-events: auto;
+  border-bottom: 1px solid #eacc88;
+  color: #ffdf92;
+}
+#hud #routePill {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  top: 17%;
+  max-width: 42%;
+  font: 600 12px Inter;
+  border: 1px solid #72e8d998;
+  background: #071a29e8;
+  color: #a3fff0;
+  border-radius: 22px;
+  padding: 7px 14px;
+}
+@media (max-width: 600px) {
+  #hud #routePill {
+    top: 28%;
+    max-width: 84%;
+    width: max-content;
+    font-size: 11px;
+  }
+}
+#hud .contracts [data-priority='0'] {
+  border-color: #fac575;
+}
+#hud .contracts [data-priority='0'] button,
+#hud .orbBanner .primary,
+#hud .atlasKey .primary {
+  background: linear-gradient(#ffe7a7, #e6a444);
+  box-shadow: 0 0 14px #ffbb454a;
+  color: #24172b;
+  font-weight: 750;
+}
+#hud .contracts [data-priority='2'] {
+  color: #a9b7c6;
+  opacity: 0.74;
+}
+#hud .history[hidden],
+#hud .contracts[hidden] {
+  display: none;
+}
+#hud #atlas {
+  cursor: crosshair;
+  max-height: calc(90dvh - 92px);
+  width: auto;
+  max-width: 100%;
+  margin: auto;
+  aspect-ratio: 1;
+}
+#hud .atlasKey {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  height: min(530px, calc(90dvh - 95px));
+  min-width: 0;
+}
+#hud .atlasKey select {
+  font: 600 14px Inter;
+  color: #ffe2a4;
+  background: #15273e;
+  padding: 9px;
+  border-radius: 6px;
+  border: 1px solid #977844;
+}
+#hud .atlasKey #zoneNotes {
+  display: block;
+  overflow: auto;
+  flex: 1;
+  padding: 0 6px;
+  scrollbar-width: thin;
+}
+#zoneNotes h4 {
+  color: #8ed4ff;
+  margin: 12px 0 4px;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+}
+#hud #zoneNotes p {
+  font-size: 13px;
+  margin: 3px 0;
+}
+@media (orientation: portrait) and (max-width: 660px) {
+  #hud .atlasKey {
+    height: 36dvh;
+  }
+  #hud #atlas {
+    max-height: 39dvh;
+  }
+}
+#hud .orbBanner {
+  padding: 22px 8px;
+  text-align: center;
+  border: 1px solid #d9af79;
+  border-radius: 12px;
+  background: radial-gradient(ellipse at 50% -5%, #8752bd, #2a2247 50%, #101525);
+}
+#hud .orbBanner h3 {
+  font: 700 22px Cinzel;
+  color: #ffe19f;
+}
+#hud .summoning .sealRow {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+#hud [data-recipe][aria-pressed='true'] {
+  border-color: #ffc565;
+  color: #ffdd95;
+}
+#rateInfo,
+#ritual {
+  background: #101428;
+  color: white;
+  border: 1px solid var(--glow, #dbb880);
+  border-radius: 16px;
+  text-align: center;
+  max-height: 88dvh;
+  width: min(92vw, 480px);
+  padding: 18px;
+  box-sizing: border-box;
+}
+#rateInfo::backdrop,
+#ritual::backdrop {
+  background: #020415db;
+}
+#ritual button,
+#rateInfo button {
+  border-radius: 8px;
+  background: #263453;
+  color: white;
+  border: 1px solid var(--glow, #c5a065);
+  padding: 10px 15px;
+  cursor: pointer;
+}
+#ritual {
+  min-height: min(390px, 88dvh);
+  color: var(--glow);
+  overflow: hidden;
+  background: radial-gradient(circle, #353365, #090b1a 72%);
+}
+#ritual #skip,
+#ritual #dismiss {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  z-index: 3;
+}
+#ritual section {
+  display: none;
+}
+#ritual.shown {
+  overflow: auto;
+}
+#ritual.shown > :not(section) {
+  display: none;
+}
+#ritual.shown section {
+  display: block;
+  animation: prize 0.36s ease-out;
+}
+#ritual h2 {
+  margin: 7px auto;
+  font: 700 clamp(16px, 3vh, 23px) Cinzel;
+}
+#ritual p,
+#ritual footer {
+  color: white;
+  font: 13px Inter;
+  margin: 9px auto;
+}
+#ritual footer button {
+  margin: 0 4px;
+}
+#prize {
+  height: min(31dvh, 240px);
+}
+#prize canvas {
+  width: 100%;
+  height: 100%;
+}
+#ritual .runes,
+#ritual .wave,
+#ritual .pillar,
+#ritual i {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  pointer-events: none;
+}
+.runes,
+.wave {
+  border-radius: 50%;
+  height: 190px;
+  width: 190px;
+  border: 4px double;
+  box-shadow:
+    0 0 28px,
+    inset 0 0 30px;
+}
+.runes {
+  color: #d3caff;
+  line-height: 190px;
+  animation: charge 0.94s ease-in forwards;
+}
+#ritual i {
+  width: 5px;
+  height: 5px;
+  background: white;
+  box-shadow: 0 0 9px white;
+  animation: converge 0.9s ease-in forwards;
+}
+.wave,
+.pillar {
+  animation: burst 0.6s 0.9s both;
+}
+.pillar {
+  background: linear-gradient(90deg, transparent, var(--glow), white, var(--glow), transparent);
+  width: 23%;
+  animation-name: pillar;
+}
+.mythic .pillar {
+  background: linear-gradient(90deg, transparent, crimson, cyan, white, crimson, transparent);
+}
+#ritual.mythic:not(.shown) {
+  animation: tremor 0.07s 0.95s 7 alternate;
+}
+@keyframes charge {
+  to {
+    transform: rotate(380deg) scale(0.1);
+    opacity: 0;
+  }
+}
+@keyframes converge {
+  from {
+    transform: rotate(var(--angle)) translateX(240px);
+  }
+  to {
+    transform: rotate(var(--angle)) translateX(0);
+    opacity: 0;
+  }
+}
+@keyframes burst {
+  0% {
+    opacity: 0;
+    transform: scale(0.15);
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(3);
+  }
+}
+@keyframes pillar {
+  0%,
+  100% {
+    opacity: 0;
+    transform: scaleX(0.1);
+  }
+  30% {
+    opacity: 1;
+    transform: scaleX(2);
+  }
+}
+@keyframes tremor {
+  from {
+    translate: -5px 2px;
+  }
+  to {
+    translate: 5px -2px;
+  }
+}
+@keyframes prize {
+  from {
+    transform: perspective(550px) rotateY(82deg);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #ritual * {
+    animation: none !important;
+  }
+}
+#quest:before {
+  pointer-events: none;
+}
+#hud #questLog {
+  position: relative;
+  z-index: 1;
+}
+#hud .atlasKey .primary,
+#hud .orbBanner .primary,
+#hud .contracts [data-priority='0'] button {
+  text-shadow: none;
+}
+#hud #zoneNotes strong,
+#hud #zoneNotes .elite {
+  border: 1px solid #ffc24488;
+  border-radius: 5px;
+  padding: 1px 4px;
+  color: #ffe4aa;
+  background: #503a28;
+}
+#hud #zoneNotes .here {
+  background: none;
+  color: #ffe7b1;
+}
+#hud #zoneNotes p {
+  line-height: 1.55;
+}
+#hud:has(#overlay:not([hidden]) :is(.stable, .summoning)) #chat:has(#chatForm[hidden]) {
+  display: none;
+}
+#hud:has(#overlay:not([hidden]) :is(.stable, .summoning)) #notifications {
+  top: auto;
+  bottom: 1%;
+}
+#hud #collection .roost button:is(.primary, [aria-pressed='true']) {
+  text-shadow: none;
+}
+.orbGem {
+  position: relative;
+  display: grid;
+  place-items: center;
+  margin: 4px auto 18px;
+  width: 74px;
+  height: 74px;
+  border-radius: 50%;
+  border: 1px solid #f9daff;
+  font: 54px Georgia;
+  color: #fffce0;
+  text-shadow: 0 0 10px white;
+  background:
+    radial-gradient(circle at 32% 18%, white, transparent 12%),
+    radial-gradient(circle at 58% 64%, #f3c0ff, #a85aff 38%, #362472 66%, #c3fbff);
+  box-shadow:
+    0 0 28px #c78bff,
+    inset 0 -5px 12px #9ef4ff;
+}
+.orbGem:before,
+.orbGem:after {
+  content: '';
+  position: absolute;
+  inset: 15% -34%;
+  border: 1px solid #f5ce8a;
+  border-radius: 50%;
+  transform: rotate(26deg);
+}
+.orbGem:after {
+  transform: rotate(-26deg);
+}
+#hud .orbBanner small {
+  letter-spacing: 0.14em;
+  color: #ffe6b5;
+}
+#hud .orbBanner h3 {
+  margin: 6px 0;
+}
+#hud .summoning .sealRow button {
+  width: auto;
+  flex: auto;
+}
+#hud .summoning [data-recipe] {
+  font-size: 12px;
+  padding: 7px;
+}
+#ritual h2 {
+  padding: 0 30px;
+}
+@media (max-height: 500px) {
+  #hud .orbBanner {
+    padding: 10px;
+  }
+  .orbGem {
+    display: none;
+  }
+  #hud .orbBanner p {
+    margin: 5px 0;
+  }
+  #hud .orbBanner button {
+    width: 46%;
+  }
+  #prize {
+    height: 26dvh;
+  }
+}

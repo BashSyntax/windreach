@@ -244,6 +244,7 @@ export function progressionUI(
       h.blade,
       h.boxes,
       h.seals,
+      h.orbs,
       h.bridle,
       g,
     ])

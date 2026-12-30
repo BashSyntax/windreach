@@ -29,7 +29,7 @@ const road = [
 ]
 const heading = (a: Point, b: Point) => Math.atan2(b.x - a.x, a.z - b.z)
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
-type Mode = 'trail' | 'npc' | 'boss' | 'hunt' | 'scout'
+type Mode = 'travel' | 'trail' | 'npc' | 'boss' | 'hunt' | 'scout'
 type Hooks = {
   mount: () => void
   select: (id: string) => void
@@ -38,7 +38,20 @@ type Hooks = {
 }
 
 // The main road is a chain. Enter and leave on the nearest side of the two flat fields.
-export function route(p: Point, goal: Point) {
+export function route(p: Point, goal: Point): Point[] {
+  if (p.x >= 192 && goal.x < 192 && Math.abs(p.z) > 5) {
+    const bend = { x: 238, z: 0 }
+    return [{ x: 238, z: p.z }, bend, ...route(bend, goal)]
+  }
+  if (goal.x >= 192 && Math.abs(goal.z) > 5 && p.x < 192) {
+    const bend = { x: 238, z: 0 }
+    return [...route(p, bend), bend, { x: 238, z: goal.z }]
+  }
+  if (goal.x >= 192 && p.x >= 192 && Math.abs(goal.z - p.z) > 35)
+    return [
+      { x: 238, z: p.z },
+      { x: 238, z: goal.z },
+    ]
   const sign = Math.sign(goal.x - p.x)
   const nodes = road.filter((n) => (n.x - p.x) * sign > 2 && (goal.x - n.x) * sign > 2)
   if (sign < 0) nodes.reverse()
@@ -64,6 +77,7 @@ export function route(p: Point, goal: Point) {
   return result
 }
 export class QuestNavigator {
+  travelingZone = false
   mode?: Mode
   destination?: Point
   nodes: Point[] = []
@@ -170,12 +184,26 @@ export class QuestNavigator {
     this.airborne =
       this.detour || this.mode === 'scout' || Math.abs(p.z) > 42 || p.x < arch.x - 2 || p.x > 194
   }
+  travel(p: Hero, goal: Point, label: string, zone = false) {
+    this.cancel(p)
+    if (this.auto.enabled) this.auto.toggle(p)
+    this.hooks.select('')
+    this.travelingZone = zone
+    this.mode = 'travel'
+    this.label = label
+    this.destination = goal
+    this.nodes = route(p, goal)
+    this.airborne = this.detour = this.bridle = false
+    this.last = undefined
+    this.wait = this.stalled = 0
+  }
   cancel(p: Hero) {
     if (!this.mode) return
     if (this.auto.enabled) this.auto.toggle(p)
     this.hooks.select('')
     this.target = ''
     this.auto.guidedWait = false
+    this.travelingZone = false
     this.mode = undefined
     this.destination = undefined
     this.nodes = []
@@ -192,12 +220,13 @@ export class QuestNavigator {
       return
     }
     if (
-      (this.bridle && (p.bridle !== 1 || p.straps === 3)) ||
-      p.quest !== this.quest ||
-      (mode === 'hunt' &&
-        !this.bridle &&
-        ((p.quest === 4 && lesson(p) !== 'level') || (p.quest === 6 && lesson(p) !== 'titanLevel'))) ||
-      (!p.quest && this.progress !== p.progress)
+      mode !== 'travel' &&
+      ((this.bridle && (p.bridle !== 1 || p.straps === 3)) ||
+        p.quest !== this.quest ||
+        (mode === 'hunt' &&
+          !this.bridle &&
+          ((p.quest === 4 && lesson(p) !== 'level') || (p.quest === 6 && lesson(p) !== 'titanLevel'))) ||
+        (!p.quest && this.progress !== p.progress))
     ) {
       if (
         mode === 'hunt' &&
@@ -294,6 +323,22 @@ export class QuestNavigator {
       if (!this.nodes.length) this.detour = false
     }
     const d = distance(p, goal)
+    if (
+      p.riding < 0 &&
+      p.level >= 3 &&
+      p.mounts.includes(rideChoice(p)) &&
+      d > 42 &&
+      mode !== 'scout' &&
+      mode !== 'trail' &&
+      !this.detour &&
+      !this.auto.enabled
+    ) {
+      mount()
+    }
+    if (mode === 'travel' && d < 2.6 && !p.flying && p.riding < 0) {
+      this.hooks.announce('Arrived · ' + this.label)
+      return this.cancel(p)
+    }
     m.pitch = 0
     if (mode !== 'trail' && p.riding >= 0 && !p.flying && (mode === 'scout' || d < 10)) {
       mount()

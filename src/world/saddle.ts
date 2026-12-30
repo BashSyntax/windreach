@@ -12,6 +12,9 @@ export const saddles = [
   [0, 0.95, 0.18, 0.21, 1.31, 0.87],
   [0, 0.95, 0.21, 0.235, 1.34, 0.89],
   [0, 0.95, 0.23, 0.215, 1.35, 0.9],
+  [0, 0.95, 0.18, 0.21, 1.31, 0.87],
+  [0, 0.95, 0.21, 0.235, 1.34, 0.89],
+  [0, 0.95, 0.23, 0.215, 1.35, 0.9],
 ].map(([x, y, z, tilt, legSpreadAngle, width]) => ({ x, y, z, tilt, legSpreadAngle, width }))
 export function socket(parent: Object3D, id: number) {
   const { x, y, z } = saddles[id]

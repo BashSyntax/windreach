@@ -1,6 +1,6 @@
 import type { SupabaseStorageProvider } from '../backend/storage.ts'
 import { roles, validName, type Role } from '../classes.ts'
-import { mounts } from '../mounts.ts'
+import { roster as mounts } from '../mounts.ts'
 import { chooseCharacter } from './creation.ts'
 import './account.css'
 

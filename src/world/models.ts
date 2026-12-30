@@ -602,12 +602,15 @@ export function knight(role: Role = 'Warrior') {
 export function dragon(id = -1) {
   const root = new T.Group(),
     frame = part(root)
-  const bird = id === 6 || id === 7
+  const bird = id === 6 || id === 7 || id === 10
   const [blue, ridge, black, ice] = (
     {
       6: [0xf5ede1, 0x53709f, 0x212b50, 0x67eeff],
       7: [0x311737, 0xad1836, 0x1e1127, 0xff7220],
       8: [0x22192e, 0x4f213e, 0x140e22, 0xff2240],
+      10: [0xf08c37, 0x7c2538, 0x2a1522, 0xffeb85],
+      11: [0x176664, 0x52c6b0, 0x142944, 0xafffe1],
+      12: [0x482a77, 0xd83075, 0x211438, 0x63ffff],
       9: [0xfff7dd, 0xe49b31, 0x944221, 0xffec57],
     } as Record<number, number[]>
   )[id] ?? [0x193554, 0x325b81, 0x102038, 0x4dd4ed]
@@ -644,6 +647,24 @@ export function dragon(id = -1) {
   const head = bone(
     base,
     (b) => {
+      if (id === 10)
+        for (let j = -1; j <= 1; j++)
+          b.box(j * 0.25, 0.68, 0.19, 0.16, 0.72 - Math.abs(j) * 0.25, 0.25, ice)
+      if (id === 11)
+        for (const side of [-1, 1])
+          for (let j = 0; j < 3; j++)
+            b.box(side * (0.6 + j * 0.18), 0.4 + j * 0.22, 0.25, 0.24, 0.38, 0.23, j === 1 ? gold : ice)
+      if (id === 12)
+        for (let j = 0; j < 16; j++)
+          b.box(
+            Math.sin((j * Math.PI) / 8) * 1.14,
+            1 + Math.cos((j * Math.PI) / 8) * 1.14,
+            0.67,
+            0.19,
+            0.19,
+            0.2,
+            [ice, gold, 0xff3679, 0xba87ff][j % 4],
+          )
       b.box(0, 0, 0, 1.18, 0.93, 1.24, blue)
       b.box(0, -0.18, -0.75, 0.88, 0.58, 0.93, ridge)
       b.box(0, -0.49, -0.59, 0.86, 0.16, 1.29, sun)

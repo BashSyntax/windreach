@@ -399,7 +399,7 @@ export function progress(p: Hero, action: ProgressAction, args: string) {
     return 'Bag expanded · ' + p.bagCapacity + ' slots'
   }
   if (action === 'lockStack') {
-    if (id < 1 || id > 13) return 'Invalid stack'
+    if (id < 1 || id > 14) return 'Invalid stack'
     g.stackLocks = (g.stackLocks ?? []).filter((k) => k !== id)
     if (n === 1) g.stackLocks.push(id)
     return n === 1 ? 'Stack locked' : 'Stack unlocked'

@@ -23,7 +23,7 @@ At level 10 open **J → Main** to accept Elder Kael’s first eastern dispatch.
 
 **J → Daily, Weekly, Monthly** shows the UTC reset countdown. Claim rewards before midnight UTC, Monday midnight UTC or the first of the next month, respectively. Daily claims count toward Dedicated Adventurer I and II. Weekly claims count toward Realm Veteran and Grand Conqueror. Grand Conqueror also requires a Starforged Archon kill that month. The existing character progress JSON stores these records and claim keys. Deploy the realm function and refresh clients together.
 
-Follow the east road beyond Ironwood Plains. At Frostveil, turn south along the marked causeway. The world map shows recommended levels and gold elite markers.
+Follow the east road beyond Ironwood Plains. At Frostveil, turn south along the marked causeway. Select a zone on **M** to see local NPCs, enemies and resources. **Auto-Travel to Zone** heads to its entry point. Use **Auto-Quest** in **J** to pin an objective. Tap the tracker to travel or claim a finished dispatch, and tap its scroll icon to open the journal. Movement or a tap on the navigation pill cancels the route.
 
 | Region | Level | Hunters and elite |
 | --- | --- | --- |
@@ -67,14 +67,15 @@ Run `npm run playtest:field` to check the menu, quest approach, ranged casts and
 
 ## Stables
 
-New heroes start on foot. After the Forge tutorial, visit the Stable Master, collect three straps from meadow beasts and return for the Meadow Pony. If you already have a **Novice Mount Box**, open it in **B**. Any owned mount unlocks the three ground checkpoints. Use **V** to filter the collection or summon a mount. Shop and craft near the Stable Master. War Preparations awards a Gilded Battle Ram and a Royal Seal. If you have no flyer during Wings Over Windreach, **F** calls a trial gryphon until scouting ends.
+New heroes start on foot. After the Forge tutorial, visit the Stable Master, collect three straps from meadow beasts and return for the Meadow Pony. If you already have a **Novice Mount Box**, open it in **B**. Any owned mount unlocks the three ground checkpoints. Use **V** to filter the collection or summon a mount. Use **Menu → Summon** for the forge and seal shop near the Stable Master. War Preparations awards a Gilded Battle Ram and a Royal Seal. If you have no flyer during Wings Over Windreach, **F** calls a trial gryphon until scouting ends.
 
 | Tier | Mounts and speed bonuses |
 | --- | --- |
 | C · ground | Meadow Pony +35%, Timber Boar +38%, Plains Stag +40% |
 | B · ground | Dire Frostwolf +50%, Armored Warhorse +52%, Gilded Battle Ram +54% |
-| A · flying | Storm Gryphon +65%, Shadow Phoenix +70% |
-| S · flying | Skywing Obsidian Dragon +85%, Aurelion Solar Dragon +90% |
+| A · flying | Storm Gryphon +65%, Shadow Phoenix +70%, Embercrest Roc +73% |
+| S · flying | Skywing Obsidian Dragon +85%, Aurelion Solar Dragon +90%, Runestone Drake +92% |
+| M · flying | Celestial Starforged Wyrm +98% |
 
 | Seal | Price | C | B | A | S |
 | --- | --- | --- | --- | --- | --- |
@@ -82,10 +83,17 @@ New heroes start on foot. After the Forge tutorial, visit the Stable Master, col
 | Royal | 450 gold | — | 100% | — | — |
 | Ancient Dragon | 8 Dragon Shards | — | 70% | 30% | — |
 
-Drag any mount in **V** to rotate it, including mounts you have yet to unlock. Try Idle / Run, Preview Flight on A or S mounts, or a named skill. C mounts have no skills. Ride an owned B, A or S mount to use **G**. Dragons also have **T**. The trial gryphon only offers transportation. Use **Shift + G** to gather crystals while riding.
+At level 3, **Menu → Summon** lets you use Astral Mount Orbs. Buy one from the Quartermaster for 500 gold. Eastern dispatches and Daily claims award one each, Weekly awards two and Monthly awards three. Field elites and the Titan have a 20% drop chance.
+
+Orbs draw from all 13 mounts. Each mount is equally likely within its tier. Common, Rare, Epic, Legendary and Mythic have base rates of 52%, 30%, 13%, 4.2% and 0.8%. Duplicate mounts from orbs convert to 50, 100, 200, 350 or 450 gold according to the mount’s tier. After nine pulls below Epic or 49 below Legendary, the next pull guarantees at least that tier. Seals retain the original ten-mount roster and do not affect these counters. Run `npm run playtest:astral` for the three-size Chrome regression test.
+
+Drag any mount in **V** to rotate it, including mounts you have yet to unlock. Try Idle / Run, Preview Flight on A, S or M mounts, or a named skill. Ride any owned mount to use **G**. Dragons also have **T**. The trial gryphon only offers transportation. Use **Shift + G** to gather crystals while riding.
 
 | Mount | G | T |
 | --- | --- | --- |
+| Meadow Pony | Meadow Sprint | — |
+| Timber Boar | Tusk Bash | — |
+| Plains Stag | Nimble Leap | — |
 | Dire Frostwolf | Frost Dash | — |
 | Armored Warhorse | Cavalry Charge | — |
 | Gilded Battle Ram | Horn Trample | — |
@@ -93,6 +101,9 @@ Drag any mount in **V** to rotate it, including mounts you have yet to unlock. T
 | Shadow Phoenix | Cinder Wings | — |
 | Skywing Obsidian Dragon | Obsidian Firebreath | Cataclysm Dive |
 | Aurelion Solar Dragon | Solar Flare Breath | Radiant Roar |
+| Embercrest Roc | Ash Cyclone | — |
+| Runestone Drake | Rune Pulse | — |
+| Celestial Starforged Wyrm | Prismatic Nova | — |
 
 ### Crafting at the Stable Master
 
@@ -110,11 +121,11 @@ From level 3, non-boss kills have a 9% Novice Seal chance and a 0.8% regional mo
 
 ## First ride
 
-Click the **quest card** or open **J → Navigate** to travel to the current objective. The dotted cyan route leads to the glowing waypoint. Click the card again, use WASD, press Esc or click in the world to take over.
+Click the **quest card** or open **J → Auto-Quest** to travel to the current objective. The dotted cyan route leads to the glowing waypoint. Click the card again, use WASD, press Esc or click in the world to take over.
 
 - Town routes stop about three blocks in front of the NPC and open the conversation or shop.
-- Guided hunts use your Auto-Assist preferences. When the quota is met, hunting stops and the realm awards the quest immediately. Click **Return to Elder Kael** for a debrief or use **J → Navigate** to continue directly.
-- Accept the flight lesson at the Stable Master. **F** or the tracker selects an owned flyer or a borrowed Storm Gryphon. Climb to Y 64 and pass through the four numbered rings east of Haven. Click the tracker for a debrief or **J → Navigate** for the next objective.
+- Guided hunts use your Auto-Assist preferences. When the quota is met, hunting stops and the realm awards the quest immediately. Click **Return to Elder Kael** for a debrief or use **J → Auto-Quest** to continue directly.
+- Accept the flight lesson at the Stable Master. **F** or the tracker selects an owned flyer or a borrowed Storm Gryphon. Climb to Y 64 and pass through the four numbered rings east of Haven. Click the tracker for a debrief or **J → Auto-Quest** for the next objective.
 - The Trial route stops in front of the arch facing the Titan, with Auto off. Walk in when ready.
 
 You arrive south of the fountain. Click the tracker to find Elder Kael in the north, the Quartermaster to the east, the Blacksmith to the west or the Stable Master in the south as quests unlock.
@@ -151,10 +162,10 @@ Follow the road east through Verdant Meadow and Ironwood Plains. After flight tr
 | Tab, Esc | Cycle hostiles, clear selection |
 | R or the sword button | Chain three class attacks or strike from a permanent flyer |
 | 1–5 | Use class techniques in the order listed above |
-| G, T while riding | Mount skills on owned B, A or S mounts. Shift + G gathers crystals |
+| G, T while riding | Mount skills on owned mounts. Shift + G gathers crystals |
 | G, H or 6 | Gather a crystal with G or drink a potion with H or 6 |
 | Z, Esc | Toggle Auto with Z or stop it with Esc |
-| V | Stables, seals, First Bridle and mount crafting |
+| V | Mount collection, previews and riding |
 | O | Open Social |
 | B / I, J, M, Esc | Inventory and crafting, journal, map, settings or close |
 | Enter | Open or send realm chat |

@@ -45,7 +45,7 @@ export function assistUI(
     `<aside id="autoStatus" hidden></aside>
  <button id="npc" hidden></button><button id="take" hidden>Collect loot</button>
  <section id="elder" class="popup" hidden><header>Elder Kael<button aria-label="Close dialogue">×</button></header><p></p><button data-route="objective">Navigate to next objective</button><button hidden id="repeatPatrol">Accept Repeatable Bounty</button></section>
- <section id="shop"  class="popup" hidden><header>Quartermaster<button>×</button></header><p></p><button id="openMerchant">Sell items</button><button data-act="buy">Health potion　 ·　5 gold</button><button data-act="gear">Leather armor　 ·　25 gold</button><button data-supply="0">Enhancement Stone · 5 gold</button><button data-supply="1">Refined Iron · 18 gold</button><button data-supply="2">Starlight Crystal · 125 gold</button></section>
+ <section id="shop"  class="popup" hidden><header>Quartermaster<button>×</button></header><p></p><button id="openMerchant">Sell items</button><button data-act="buy">Health potion　 ·　5 gold</button><button data-act="buyOrb">Astral Mount Orb · 500 gold</button><button data-act="gear">Leather armor　 ·　25 gold</button><button data-supply="0">Enhancement Stone · 5 gold</button><button data-supply="1">Refined Iron · 18 gold</button><button data-supply="2">Starlight Crystal · 125 gold</button></section>
  <section id="settingsAuto" class="popup" hidden><header>Auto-Assist<button>×</button></header>${Object.entries(
    options,
  )

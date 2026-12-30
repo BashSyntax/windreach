@@ -3,7 +3,7 @@ import type { TradeCommand, TradeNotice } from './trade.ts'
 import { Encounters, center as arenaX, type Overview } from './encounters.ts'
 import * as RPG from './progression.ts'
 import {
-  mounts,
+  roster as mounts,
   initialStable,
   mountSkills,
   signatures,
@@ -467,6 +467,7 @@ export type Effect = {
   origin?: Point
   chain?: Point[]
   reveal?: number
+  pull?: { action: 'orb' | 'seal' | 'openBox'; lock: string }
   amount?: number
   crit?: boolean
   stage?: number
@@ -588,7 +589,7 @@ export const profile = (p: Hero): Profile => {
   } as Profile
 }
 
-const kinds = [
+export const kinds = [
   '',
   'Meadow Boar',
   'Moss Slime',
@@ -969,6 +970,9 @@ export class Realm {
     this.time = s.time
     for (const h of this.heroes.values()) {
       RPG.sanitizeEquipment(h)
+      h.orbs ??= 0
+      h.epicPity ??= 0
+      h.legendPity ??= 0
       h.entityKind = 'player'
       reconcileJournal(h)
     }
@@ -1002,7 +1006,7 @@ export class Realm {
       old = p.castTime
     p.castTime = Math.max(0, old - dt)
     if (!p.castTime) p.castMount = -1
-    if (!mountSkills[p.riding]?.includes(id)) return
+    if (id === 9 || id === 11 || !mountSkills[p.riding]?.includes(id)) return
     const channel = id === 5 || id === 7
     const impact = id === 6 ? 1.21 : id === 3 ? 1.73 : id === 8 ? 1.86 : 1.58
     const rush = id <= 2 || id === 4
@@ -1017,7 +1021,11 @@ export class Realm {
       if (!m.hp || hits?.has(m.id) || (m.boss && !canFight(p))) continue
       const d = distance(p, m),
         forward = (m.x - p.x) * Math.sin(p.yaw) - (m.z - p.z) * Math.cos(p.yaw)
-      if (d > [5, 5, 6, 14, 8, 17, 12, 23, 12][id] || Math.abs(p.y - m.y) > (p.flying ? 13 : 4)) continue
+      if (
+        d > [5, 5, 6, 14, 8, 17, 12, 23, 12, 0, 5, 0, 10, 14, 16][id] ||
+        Math.abs(p.y - m.y) > (p.flying ? 13 : 4)
+      )
+        continue
       if (
         (channel || id === 3) &&
         (forward < 0 || d * d - forward * forward > (id === 7 ? 2.4 : 1 + forward * 0.49) ** 2)
@@ -1026,7 +1034,8 @@ export class Realm {
       hits?.add(m.id)
       this.hit(p, m, 0, 0, channel ? 0.36 : id === 6 ? 3.5 : 1.75)
       if (!m.boss && m.hp) {
-        if (id === 0) m.slow = 4
+        if (id === 10) m.stun = 1
+        if (id === 0 || id === 13) m.slow = 4
         if (id === 1 || id === 2) m.stun = id === 1 ? 0.7 : 1.15
         if (id === 3) {
           m.x += Math.sin(p.yaw) * 3
@@ -1106,6 +1115,10 @@ export class Realm {
         if (!ally || distance(ally, m) > 48) continue
         const wild = species[m.level]
         record(ally, 'kills')
+        if ((wild?.elite || m.boss) && Math.random() < 0.2) {
+          ally.orbs++
+          this.message(ally, '+1 Astral Mount Orb')
+        }
         if (wild?.elite || m.boss) record(ally, 'elites')
         if (wild && m.level === 30) record(ally, 'archon')
         if (wild) creditStory(ally, m.level)
@@ -1175,6 +1188,11 @@ export class Realm {
       p.mountCD[slot] = signatures[id].cd
       p.castMount = id
       p.castTime = 2
+      if (id === 9 || id === 14) p.radiance = id === 9 ? 3 : 6
+      if (id === 11) {
+        p.vy = 9
+        p.dash = 0.32
+      }
       if (id === 8) p.radiance = 8
       this.message(p, signatures[id].name)
       return
@@ -1188,7 +1206,13 @@ export class Realm {
       const reveal = mounts.findIndex(
         (m) => result === 'Unlocked · ' + m.name || result.startsWith(m.name + ' duplicate'),
       )
-      this.events.push({ actor: id, skill: -1, message: result, reveal: reveal < 0 ? undefined : reveal })
+      this.events.push({
+        actor: id,
+        skill: -1,
+        message: result,
+        pull: k === 'orb' || k === 'seal' || k === 'openBox' ? { action: k, lock } : undefined,
+        reveal: reveal < 0 ? undefined : reveal,
+      })
       if (k === 'summon' && result.startsWith('Equipped')) this.act(id, 6, 'equipped')
       return
     }
@@ -1204,6 +1228,9 @@ export class Realm {
       if (reward) {
         if (chapter && species[chapter.target]?.elite)
           RPG.addGear(p, 0, chapter.level, chapter.level === 30 ? 4 : chapter.level === 24 ? 3 : 2)
+        const orbs = chapter ? 1 : lock.startsWith('Monthly') ? 3 : lock.startsWith('Weekly') ? 2 : 1
+        p.orbs += orbs
+        this.message(p, 'Quest claimed · +' + orbs + ' Astral Mount Orb' + (orbs > 1 ? 's' : ''))
         this.award(p, reward.xp, reward.gold)
       }
       return

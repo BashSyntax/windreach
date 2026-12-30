@@ -97,6 +97,7 @@ export function inventory(h: Hero, allStacks = false) {
     h.shards,
     h.dragonShards,
     h.cores,
+    h.orbs,
   ]
   const names = [
     'Health potion',
@@ -110,6 +111,7 @@ export function inventory(h: Hero, allStacks = false) {
     'Mount Shard',
     'Dragon Shard',
     'Ancient Dragon Core',
+    'Astral Mount Orb',
   ]
   const desc = [
     'Restores 60 HP.',
@@ -126,9 +128,15 @@ export function inventory(h: Hero, allStacks = false) {
         id: -i - 1,
         type: i < 2 ? 6 : i < 6 ? 7 : 8,
         category: i < 2 ? 1 : i < 6 ? 3 : 4,
-        tier: [0, 2, 0, 1, 4, 2, 1, 1, 3, 4, 2, 4, 4][i],
+        tier: [0, 2, 0, 1, 4, 2, 1, 1, 3, 4, 2, 4, 4, 4][i],
         name: names[i],
-        description: desc[i] ?? (i < 10 ? 'Open to reveal a mount.' : 'Exchange at the Stable Master.'),
+        description:
+          desc[i] ??
+          (i === 13
+            ? 'Summon any mount in the collection.'
+            : i < 10
+              ? 'Open to reveal a mount.'
+              : 'Exchange at the Stable Master.'),
         qty,
       })
   })
@@ -200,15 +208,17 @@ function inspect(h: Hero, i: Entry) {
   const action =
     i.type === 6
       ? `<button data-drink="${-i.id}">Use potion</button>`
-      : i.id === -7
-        ? '<button data-stable="openBox">Open Mount Box</button>'
-        : i.id <= -8 && i.id >= -10
-          ? `<button data-stable="seal" data-index="${-i.id - 8}">Use seal</button>`
-          : i.id === -6
-            ? '<button data-act="brew">Brew potion · 5 gold</button><button data-act="forge">Temper · 2 crystals</button>'
-            : i.type === 8
-              ? '<button data-tab="stable">Stables</button>'
-              : '<button data-tab="forge">Open forge</button>'
+      : i.id === -14
+        ? '<button data-tab="summoning">Summon</button>'
+        : i.id === -7
+          ? '<button data-stable="openBox">Open Mount Box</button>'
+          : i.id <= -8 && i.id >= -10
+            ? `<button data-stable="seal" data-index="${-i.id - 8}">Use seal</button>`
+            : i.id === -6
+              ? '<button data-act="brew">Brew potion · 5 gold</button><button data-act="forge">Temper · 2 crystals</button>'
+              : i.type === 8
+                ? '<button data-tab="stable">Stables</button>'
+                : '<button data-tab="forge">Open forge</button>'
   return `<div class="inspect itemInfo"><div class="frameArt" style="--tone:${frame[i.tier]}">${icon(h, i)}<button data-lock="${i.id}" title="${lock ? 'Unlock' : 'Lock'} item">${lock ? '🔒' : '🔓'}</button></div>
  <h3 style="color:${ink[i.tier]}">${i.name}</h3><em>${R.rarity[i.tier]}</em> ${g ? 'Item Lv. ' + g.level + ' · +' + g.plus : '×' + i.qty} · ${g && (g.job || !g.slot) ? 'Class: ' + (g.job ?? h.role) : 'All Classes'}
  <p>${i.description}</p>

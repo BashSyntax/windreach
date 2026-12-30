@@ -1,6 +1,10 @@
+import { patrolNames } from '../entities.ts'
 import { stories } from '../journal.ts'
 import {
   type Point,
+  arrival,
+  distance,
+  arch,
   BOUND,
   clamp,
   elevationAt,
@@ -19,8 +23,8 @@ import {
   zone,
 } from '../world/land.ts'
 import { regions, regionAt, species } from '../world/frontier.ts'
-import { goalFor, type Hero, type Snapshot } from '../game.ts'
-const markerLocations: [string, { x: number; z: number }][] = [
+import { kinds, goalFor, type Hero, type Snapshot } from '../game.ts'
+export const markerLocations: [string, { x: number; z: number }][] = [
   ...regions.map((r): [string, Point] => [r.name, r]),
   ['Sunspire Keep', keep],
   ['Amberwood', grove],
@@ -31,6 +35,9 @@ const markerLocations: [string, { x: number; z: number }][] = [
   ['Frostwatch', spire],
   ['Starfall Ruins', ruins],
   ['Sanctuary Haven', { x: 0, z: 0 }],
+  ['Cloudbreak Peaks', { x: -175, z: 64 }],
+  ['Azure Run', { x: 0, z: 100 }],
+  ['Windreach Vale', { x: 75, z: 94 }],
 ]
 export function cartography() {
   const sheet = document.createElement('canvas')
@@ -111,7 +118,10 @@ export function cartography() {
     full: boolean,
     route?: Point[],
   ) {
-    const goal = route?.at(-1) ?? (p.journal?.accepted ? stories[p.journal.stage]?.region : goalFor(p))
+    const story = p.journal?.accepted ? stories[p.journal.stage] : undefined
+    const goal =
+      route?.at(-1) ??
+      (story ? (p.journal!.count >= story.total ? town[0] : story.objectiveTarget) : goalFor(p))
     let frame = frames.get(canvas)
     if (!frame) {
       frame = []
@@ -129,6 +139,7 @@ export function cartography() {
     stamp(Math.round(p.x * 4))
     stamp(Math.round(p.z * 4))
     stamp(Math.round(yaw * 200))
+    if (full) stamp(Number(canvas.dataset.selected))
     stamp(goal?.x ?? Infinity)
     stamp(goal?.z ?? Infinity)
     const groups = [state.heroes, state.foes, state.nodes]
@@ -159,9 +170,19 @@ export function cartography() {
     c.lineWidth = 3
     c.strokeStyle = '#142732'
     for (const [name, at] of markerLocations) {
-      if (!full && at.x === 0) continue
+      if (!full && (at.x === 0 || name === 'Cloudbreak Peaks' || name === 'Windreach Vale')) continue
       c.save()
       c.translate(X(at.x), Z(at.z))
+      if (full && markerLocations[Number(canvas.dataset.selected)]?.[1] === at) {
+        c.beginPath()
+        c.arc(0, 0, 25, 0, Math.PI * 2)
+        c.fillStyle = '#12203599'
+        c.fill()
+        c.save()
+        c.strokeStyle = '#ffdd72'
+        c.stroke()
+        c.restore()
+      }
       const boss = at === nest
       c.fillStyle = boss ? '#ff835a' : '#ffedc5'
       const path = signs[Number(boss)]
@@ -186,7 +207,16 @@ export function cartography() {
       } else if (full) {
         c.textAlign = 'center'
         c.font = 'bold 16px Inter, sans-serif'
-        const y = at === meadow ? 68 : at === ironwood ? -62 : at.x === 0 ? -31 : at === gate ? 51 : 28
+        const y =
+          at === meadow
+            ? 68
+            : at === ironwood
+              ? -62
+              : name === 'Sanctuary Haven'
+                ? -31
+                : at === gate
+                  ? 51
+                  : 28
         c.strokeText(name, 0, y)
         c.fillText(name, 0, y)
       }
@@ -257,4 +287,109 @@ export function cartography() {
     if (canvas.getAttribute('aria-label') !== label) canvas.setAttribute('aria-label', label)
   }
   return draw
+}
+
+const fieldNotes: Record<string, [string, string, number[], string]> = {
+  'Cloudbreak Peaks': ['1+', 'Windswept foothills', [], 'No recorded drops'],
+  'Azure Run': ['1+', 'River crossing', [], 'No recorded drops'],
+  'Windreach Vale': ['1+', 'Open woodland', [], 'No recorded drops'],
+  'Sunspire Keep': ['1+', 'Fortified heights', [], 'No recorded drops'],
+  Amberwood: ['1+', 'Amber forest', [], 'No recorded drops'],
+  'East Gate': ['1+', 'Haven road', [], 'No recorded drops'],
+  Frostwatch: ['1+', 'Snowy lookout', [], 'No recorded drops'],
+  'Starfall Ruins': ['1+', 'Ancient stones', [], 'No recorded drops'],
+  'Sanctuary Haven': [
+    '1+',
+    'Sheltered plaza',
+    [],
+    'Quartermaster · Astral Mount Orb, crystals, iron, potions',
+  ],
+  'Verdant Meadow': [
+    '1–3',
+    'Sunlit grasslands',
+    [1, 2, 3],
+    'Gather crystals · Bridle straps, Novice Seals, Plains Stag',
+  ],
+  'Ironwood Plains': [
+    '4–9',
+    'Windblown frontier',
+    [4, 5, 6],
+    'Gather crystals · Refined Iron, Novice & Royal Seals, Dragon Shards, cores, Dire Frostwolf, Storm Gryphon',
+  ],
+  'Titan’s Sanctum': [
+    '7+',
+    'Sealed arena',
+    [7],
+    'Astral Mount Orb, Ancient Dragon Seal, cores, Phoenix & dragons',
+  ],
+}
+export function zoneDetails(i: number) {
+  const [name, point] = markerLocations[i],
+    r = regions.find((r) => r === point)
+  const [range, tag, levels, loot] = fieldNotes[name] ?? [
+    r!.range,
+    ['Frozen pass', 'Volcanic basin', 'Twilight heights'][i],
+    r!.levels,
+    'Enhancement Stones, Refined Iron, Starlight Crystals, gear, Astral Mount Orb (elite)' +
+      (i ? ', Dragon Shards' : '') +
+      (i === 2 ? ', Ancient Dragon Core' : ''),
+  ]
+  const monsters = levels
+    .map(
+      (n) =>
+        `<p>${species[n]?.name ?? kinds[n]} · Lv ${n} ${species[n]?.elite || n === 7 ? '<b class="elite">' + (n === 7 ? 'Boss' : 'Elite') + '</b>' : ''}</p>`,
+    )
+    .join('')
+  const npcs =
+    name === 'Sanctuary Haven'
+      ? town
+          .map((n, j) => '<p>' + n.name + ' · ' + ['Quest', 'Merchant', 'Mounts', 'Forge'][j] + '</p>')
+          .join('') + patrolNames.map((n) => '<p>' + n + ' · Patrol</p>').join('')
+      : 'None'
+  const goal =
+    point === nest
+      ? { x: arch.x + 4, z: 0 }
+      : name === 'Sanctuary Haven'
+        ? arrival
+        : point === keep
+          ? { x: 34, z: -63 }
+          : point === grove
+            ? { x: -66, z: -47 }
+            : point === spire
+              ? { x: -22, z: -132 }
+              : point
+  return {
+    name,
+    goal,
+    html: `<h3 class="here">${name}</h3><strong>Lv ${range}</strong> · ${tag}
+ <h4>NPCs</h4>${npcs}<h4>Monsters</h4>${monsters || 'None'}<h4>Resources & drops</h4><p>${loot}</p>`,
+  }
+}
+export function atlasPanel(host: HTMLElement, h: Hero) {
+  host.innerHTML = `<canvas id="atlas" width="760" height="760"></canvas><aside class="atlasKey"><select aria-label="Select zone">${markerLocations.map(([name], i) => '<option value="' + i + '">' + name + '</option>').join('')}</select><section id="zoneNotes"></section><button class="primary" data-travel>Auto-Travel to Zone</button></aside>`
+  const canvas = host.querySelector('canvas')!,
+    select = host.querySelector('select')!
+  const show = (i: number) => {
+    select.selectedIndex = i
+    canvas.dataset.selected = String(i)
+    const notes = host.querySelector<HTMLElement>('#zoneNotes')!
+    notes.innerHTML = zoneDetails(i).html
+    notes.scrollTop = 0
+    host.querySelector<HTMLElement>('[data-travel]')!.dataset.travel = String(i)
+  }
+  function nearest(p: Point) {
+    const close = markerLocations.findIndex(([, at]) => distance(p, at) < 16)
+    if (close >= 0) return close
+    const name = zone(p.x, p.z).replace(/^The /, '')
+    return markerLocations.findIndex(([n]) => n === name)
+  }
+  select.onchange = () => show(select.selectedIndex)
+  canvas.onclick = (e) =>
+    show(
+      nearest({
+        x: (e.offsetX / canvas.clientWidth - 0.5) * 650,
+        z: (e.offsetY / canvas.clientHeight - 0.5) * 650,
+      }),
+    )
+  show(nearest(h))
 }
