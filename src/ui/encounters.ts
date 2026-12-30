@@ -1,3 +1,4 @@
+import { closeButton } from './close.ts'
 import type { Link } from '../link.ts'
 import { stages } from '../encounters.ts'
 import { rarity } from '../progression.ts'
@@ -38,7 +39,7 @@ export function expeditionUI(link: Link, signal: AbortSignal) {
     const party = link.roster.party.length
       ? link.roster.party.filter((h) => h.name !== 'Mira' && h.name !== 'Bram')
       : [link.hero]
-    finder.innerHTML = `<article><header>✦　Expeditions　✦ ${button('close', '×')}</header>
+    finder.innerHTML = `<article><header>✦　Expeditions　✦ ${closeButton('Close expeditions', 'data-expedition="close"')}</header>
     <div class="routes"><div><small>PARTY DUNGEON · 1–4</small>
     <h2>Dragonspire Vault</h2>
     <select id="tier"><option value="1">I　Dragonspire Vault · Lv 5+</option><option value="2">II　Obsidian Sanctum · Heroic Lv 8+</option></select>

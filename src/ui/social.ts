@@ -1,3 +1,4 @@
+import { closeButton } from './close.ts'
 import { tradeUI } from './trade.ts'
 import { rosterUI } from './roster.ts'
 import type { Link } from '../link.ts'
@@ -17,7 +18,7 @@ export function socialUI(
   app.insertAdjacentHTML(
     'beforeend',
     `<section id="social" hidden></section><button id="toast" hidden></button><aside id="party" hidden></aside>
- <dialog id="inspection"><button aria-label="Close inspection">×</button><article></article></dialog>`,
+ <dialog id="inspection">${closeButton('Close inspection')}<article></article></dialog>`,
   )
   const get = (id: string) => document.getElementById(id)!
   const menu = get('social'),

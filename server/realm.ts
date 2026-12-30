@@ -175,6 +175,27 @@ export function host(server: Server, directory = process.env.REALM_DIR || '.real
       }
       if (m.type === 'act') {
         const a = m.action
+        if (a === 'buyBatch') {
+          const hero = realm.heroes.get(peer.id)!
+          const order = typeof m.lock === 'string' && m.lock.length <= 512 ? m.lock : ''
+          const backup = structuredClone(hero)
+          const eventCount = realm.events.length
+          try {
+            realm.act(peer.id, a, order)
+            // SQLite commits the complete profile in one statement before the next broadcast.
+            persist(peer)
+          } catch {
+            Object.assign(hero, backup)
+            realm.events.length = eventCount
+            realm.events.push({
+              actor: peer.id,
+              skill: -1,
+              purchase: { order, ok: false },
+              message: 'Purchase could not be saved',
+            })
+          }
+          return
+        }
         if (
           (typeof a === 'number' && Number.isInteger(a) && a >= 0 && a < skills.length) ||
           extras.some((k) => k === a)

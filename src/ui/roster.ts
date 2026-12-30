@@ -1,3 +1,4 @@
+import { closeButton } from './close.ts'
 import { roleIcon } from './icons.ts'
 import { distance } from '../world/land.ts'
 import type { Hero } from '../game.ts'
@@ -23,7 +24,7 @@ export function rosterUI(
   app.insertAdjacentHTML(
     'beforeend',
     `
- <section id="network" class="popup" hidden><header>Social <button data-op="close">×</button></header><div class="switches"></div><article></article></section><aside id="incoming"></aside>`,
+ <section id="network" class="popup" hidden><header>Social ${closeButton('Close social', 'data-op="close"')}</header><div class="switches"></div><article></article></section><aside id="incoming"></aside>`,
   )
   const panel = document.getElementById('network')!,
     card = document.getElementById('incoming')!,

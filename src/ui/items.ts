@@ -1,3 +1,4 @@
+import { closeButton } from './close.ts'
 import * as R from '../progression.ts'
 import { needed, type Hero } from '../game.ts'
 import { seals } from '../mounts.ts'
@@ -171,17 +172,48 @@ export function filtered(h: Hero, f: Filters) {
         ][f.sort] || b.id - a.id,
     )
 }
-const icon = (h: Hero, i: Entry) => art(i.type, i.tier, i.gear?.job ?? h.role)
+// Keep the shop, bag, inspection and trade silhouettes identical.
+const stackArt = new Map([
+  [
+    -2,
+    `<path fill="#af153b" stroke="#ffe4b6" stroke-width="2" d="M23 6H41V20L52 29L56 45L48 56H16L8 45L12 29L23 20Z"/>
+    <path fill="#f63353" d="M15 31L30 24L49 31L53 44L20 51L11 44Z"/>
+    <path fill="#ffca59" d="M20 5H44V12H20ZM20 16H44V20H20Z"/>
+    <path fill="#fffbe1" d="M29 26H35V33H42V39H35V46H29V39H22V33H29Z"/>`,
+  ],
+  [
+    -4,
+    `<path fill="#8393b6" stroke="#ffefcf" stroke-width="2" d="M5 34L34 12L53 17L59 33L29 54L5 49Z"/>
+    <path fill="#e1f2ff" d="M6 34L34 13L52 17L25 39Z"/>
+    <path fill="#495674" d="M25 39L52 17L58 32L29 53Z"/>
+    <path fill="#b1c9db" d="M28 40L51 21L50 26L33 41Z"/>
+    <path fill="#fff" d="M34 6L36 15L45 17L36 19L34 28L32 19L23 17L32 15Z"/>`,
+  ],
+  [
+    -14,
+    `<circle cx="32" cy="31" r="23" stroke="#ffc756" stroke-width="3" fill="#462876"/>
+    <path fill="#965ed9" d="M14 32Q15 9 38 12L50 25L40 44L24 46Z"/>
+    <path fill="#fff4be" d="M32 12L37 26L49 31L37 35L32 50L28 35L16 31L28 26Z"/>
+    <ellipse cx="32" cy="32" rx="32" ry="10" fill="none" stroke="#ffd878" stroke-width="2" transform="rotate(-34 32 32)"/>
+    <path fill="#fff" d="M49 3L51 10L58 12L51 14L49 21L47 14L40 12L47 10Z"/>`,
+  ],
+])
+export function itemIcon(h: Hero, i: Entry) {
+  const shape = stackArt.get(i.id)
+  return shape
+    ? `<svg viewBox="0 0 64 64" aria-hidden="true">${shape}</svg>`
+    : art(i.type, i.tier, i.gear?.job ?? h.role)
+}
 export function itemSlot(
   h: Hero,
   i: Entry,
   attrs: string,
   selected = false,
   lock = locked(h, i),
-  price?: number,
+  { price, pending }: { price?: number; pending?: string } = {},
 ) {
   const g = i.gear
-  return `<button type="button" class="tile" aria-label="${i.name}" style="--tone:${frame[i.tier]}" ${attrs} aria-pressed="${selected}">${icon(h, i)}${lock ? '<b>🔒</b>' : ''}${g?.worn ? '<i>E</i>' : ''}${g?.plus || i.qty ? '<u>' + (i.qty ? '×' + i.qty : '+' + g!.plus) + '</u>' : ''}${price ? '<small>' + price + 'g</small>' : ''}</button>`
+  return `<button type="button" class="tile" aria-label="${i.name}" style="--tone:${frame[i.tier]}" ${attrs} aria-pressed="${selected}">${itemIcon(h, i)}${lock ? '<b>🔒</b>' : ''}${g?.worn ? '<i>E</i>' : ''}${g?.plus || i.qty ? '<u>' + (i.qty ? '×' + i.qty : '+' + g!.plus) + '</u>' : ''}${price ? '<small>' + price + 'G</small>' : ''}${pending ? '<span class="pendingBadge">' + pending + '</span>' : ''}</button>`
 }
 function tile(h: Hero, i: Entry, id: number, slot = false) {
   return itemSlot(
@@ -225,7 +257,7 @@ function inspect(h: Hero, i: Entry) {
               : i.type === 8
                 ? '<button data-tab="stable">Stables</button>'
                 : '<button data-tab="forge">Open forge</button>'
-  return `<div class="inspect itemInfo"><div class="frameArt" style="--tone:${frame[i.tier]}">${icon(h, i)}<button data-lock="${i.id}" title="${lock ? 'Unlock' : 'Lock'} item">${lock ? '🔒' : '🔓'}</button></div>
+  return `<div class="inspect itemInfo"><div class="frameArt" style="--tone:${frame[i.tier]}">${itemIcon(h, i)}<button data-lock="${i.id}" title="${lock ? 'Unlock' : 'Lock'} item">${lock ? '🔒' : '🔓'}</button></div>
  <h3 style="color:${rarityInk[i.tier]}">${i.name}</h3><em>${R.rarity[i.tier]}</em> ${g ? 'Item Lv. ' + g.level + ' · +' + g.plus : '×' + i.qty} · ${g && (g.job || !g.slot) ? 'Class: ' + (g.job ?? h.role) : 'All Classes'}
  <p>${i.description}</p>
  ${
@@ -254,8 +286,8 @@ export function bag(h: Hero, f: Filters, id: number, confirm: string, expanding 
  <div class="gridBag" data-scrollable="true">${items.map((i) => tile(h, i, id)).join('')}${'<div class="empty"></div>'.repeat(Math.max(0, cap - items.length))}</div></div>
  <div class="wallet"><div>◉ ${h.gold} Gold　◆ ${g.stones} Stones　✦ ${g.stars} Starlight<small>HP <span id="bagHP">${Math.ceil(h.hp)}</span>/${stats.hp}　MP <span id="bagMP">${Math.floor(h.mp)}</span>/${stats.mana}　ATK ${stats.atk}　DEF ${stats.def}</small></div><button data-junk ${junk.length ? '' : 'disabled'}>Clear Junk</button></div></section>
  <section class="viewer">${selected ? inspect(h, selected) : '<div class="prompt"><strong>◇</strong><h3>Select an item to inspect</h3>Click or tap any slot in your bag to view stats, compare gear, lock items, enhance, or use potions.</div>'}</section></div>
- ${expanding && cost ? `<div class="decision" role="alertdialog"><section><h3>Expand Bag · ${cap} → ${cap + 5}</h3><p>Balance ${h.gold} Gold · Cost ${cost} Gold</p><p>${next ? 'Next tier · ' + next + ' Gold' : 'Final expansion'}</p><div class="choices"><button data-cancel>Cancel</button><button data-purchase="${cap}" ${h.gold < cost ? 'disabled' : ''}>${h.gold < cost ? 'Not enough gold' : 'Confirm · ' + cost + ' G'}</button></div></section></div>` : ''}
- ${confirm ? `<div class="decision" role="alertdialog"><section>Sell ${junk.length} unlocked, unequipped Common items at +0 for ${junk.reduce((n, i) => n + R.sale(i), 0)} gold?<div class="choices"><button data-cancel>Cancel</button><button data-clear="${confirm}">Sell junk</button></div></section></div>` : ''}`
+ ${expanding && cost ? `<div class="decision" role="alertdialog"><section>${closeButton('Cancel', 'data-cancel')}<h3>Expand Bag · ${cap} → ${cap + 5}</h3><p>Balance ${h.gold} Gold · Cost ${cost} Gold</p><p>${next ? 'Next tier · ' + next + ' Gold' : 'Final expansion'}</p><div class="choices"><button data-cancel>Cancel</button><button data-purchase="${cap}" ${h.gold < cost ? 'disabled' : ''}>${h.gold < cost ? 'Not enough gold' : 'Confirm · ' + cost + ' G'}</button></div></section></div>` : ''}
+ ${confirm ? `<div class="decision" role="alertdialog"><section>${closeButton('Cancel', 'data-cancel')}Sell ${junk.length} unlocked, unequipped Common items at +0 for ${junk.reduce((n, i) => n + R.sale(i), 0)} gold?<div class="choices"><button data-cancel>Cancel</button><button data-clear="${confirm}">Sell junk</button></div></section></div>` : ''}`
 }
 export function sheet(h: Hero, slot: number, attributes: string) {
   const stats = R.derived(h),
@@ -287,6 +319,6 @@ export function sheet(h: Hero, slot: number, attributes: string) {
    slot < 0
      ? attributes
      : `<button data-attributes>Upgrade Stats · ${R.points(h)} pts</button>${equipped ? inspect(h, entry(h, equipped)) : ''}
- <h3>Quick Swap · ${R.slots[slot]} (${swap.length})</h3>${swap.map((i) => `<button class="swap" data-wear="${i.id}" ${equipped?.locked ? 'disabled' : ''}>${icon(h, entry(h, i))}<span style="color:${rarityInk[i.tier]}">${R.itemName(i, h.role)} +${i.plus}<small>Lv. ${i.level} · ${diff(i, equipped)}</small></span></button>`).join('') || '<small>No compatible gear in your bag.</small>'}`
+ <h3>Quick Swap · ${R.slots[slot]} (${swap.length})</h3>${swap.map((i) => `<button class="swap" data-wear="${i.id}" ${equipped?.locked ? 'disabled' : ''}>${itemIcon(h, entry(h, i))}<span style="color:${rarityInk[i.tier]}">${R.itemName(i, h.role)} +${i.plus}<small>Lv. ${i.level} · ${diff(i, equipped)}</small></span></button>`).join('') || '<small>No compatible gear in your bag.</small>'}`
  }</section></div>`
 }

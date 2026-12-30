@@ -1,3 +1,4 @@
+import { closeButton } from './close.ts'
 import { entry, inventory, itemSlot, itemTooltip, type Entry } from './items.ts'
 import type { Link } from '../link.ts'
 import { tradeable, type TradeCommand } from '../trade.ts'
@@ -78,7 +79,7 @@ export function tradeUI(link: Link, announce: (s: string) => void, signal: Abort
     const locked = mine.locked && theirs.locked
     const items = bag.filter((item) => item.gear || (item.qty && item.id <= -3 && item.id >= -5))
     box.innerHTML =
-      '<header><button type="button" data-exit aria-label="Close trade">×</button>Direct trade <time>' +
+      `<header>${closeButton('Close trade', 'data-exit')}Direct trade <time>` +
       left +
       's</time></header>' +
       (d.accepted

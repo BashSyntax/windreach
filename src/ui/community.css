@@ -490,9 +490,6 @@
 #trade footer button {
   min-height: 36px;
 }
-#merchant header button {
-  width: 38px;
-}
 
 #trade .picker input {
   touch-action: pan-y;

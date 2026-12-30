@@ -1,3 +1,7 @@
+import { closeButton } from './close.ts'
+import { purchases } from './purchases.ts'
+import { atMerchant } from '../shop.ts'
+import type { Effect } from '../game.ts'
 import type { Link } from '../link.ts'
 import { filtered, filters, inventory, itemSlot, itemTooltip } from './items.ts'
 import { rarity, quote, saleOrder, unitPrice } from '../progression.ts'
@@ -6,7 +10,11 @@ export function merchant(link: Link, signal: AbortSignal) {
   const box = document.createElement('dialog'),
     confirm = document.createElement('dialog')
   box.id = 'merchant'
-  confirm.id = 'confirmSale'
+  box.setAttribute('aria-label', 'Quartermaster')
+  confirm.setAttribute('aria-labelledby', 'merchantDecision')
+  confirm.onclick = (e) => {
+    if ((e.target as Element).closest('.wr-close-btn')) confirm.close()
+  }
   for (const dialog of [box, confirm]) {
     document.body.append(dialog)
     signal.addEventListener('abort', () => dialog.remove(), { once: true })
@@ -18,7 +26,109 @@ export function merchant(link: Link, signal: AbortSignal) {
   let f = filters(),
     current = 0,
     right = false
-  function render() {
+  const buy = purchases(box, () => link.hero, render, checkout)
+  let selling = false,
+    waiting = '',
+    sentAt = 0,
+    last = '',
+    next = 0
+  function signature() {
+    const h = link.hero,
+      g = h.growth
+    return JSON.stringify([
+      h.gold,
+      h.level,
+      h.bagCapacity,
+      h.potions,
+      h.greater,
+      h.orbs,
+      h.boxes,
+      h.crystals,
+      h.seals,
+      h.shards,
+      h.dragonShards,
+      h.cores,
+      g.gear,
+      g.stones,
+      g.iron,
+      g.stars,
+      g.stackLocks,
+    ])
+  }
+  function header() {
+    const h = link.hero
+    return `<div id="shop"><header><h2>Quartermaster</h2>
+      <nav aria-label="Merchant mode"><button data-mode="buy" aria-pressed="${!selling}">Buy Items</button><button data-mode="sell" id="openMerchant" aria-pressed="${selling}">Sell Items</button></nav>
+      <div class="walletPill"><b>${h.gold} Gold</b><span>${h.growth.gear.length}/${h.bagCapacity} Slots</span></div>
+      ${closeButton('Close merchant', 'data-exit')}</header></div>`
+  }
+  function notice(text: string) {
+    const toast = box.querySelector<HTMLElement>('[role=status]')!
+    toast.textContent = text
+    toast.animate([{ opacity: 1 }, { opacity: 1, offset: 0.78 }, { opacity: 0 }], 3100).onfinish = () => {
+      toast.textContent = ''
+    }
+  }
+  function checkout() {
+    const order = buy.checkoutDetails()
+    if (!order || waiting) return
+    confirm.id = 'confirmPurchase'
+    confirm.innerHTML = `<header><h2 id="merchantDecision">Confirm Purchase</h2>${closeButton('Cancel purchase')}</header>
+      <ul>${order.lines}</ul><p>Buy for <b>${order.total} Gold</b>?</p><p>Remaining Gold: ${order.remaining} Gold</p>
+      <form method="dialog"><button autofocus>Cancel</button><button type="button" data-confirm>OK</button></form>`
+    confirm.querySelector<HTMLButtonElement>('[data-confirm]')!.onclick = () => {
+      confirm.close()
+      const fresh = buy.checkoutDetails()
+      if (!fresh || fresh.order !== order.order || fresh.remaining !== order.remaining) {
+        render()
+        return notice('Inventory changed. Review your order.')
+      }
+      if (link.status === 'Reconnecting' || link.status === 'Save paused')
+        return notice('Reconnect to purchase items.')
+      waiting = order.order
+      sentAt = performance.now()
+      render()
+      link.act('buyBatch', waiting)
+    }
+    confirm.showModal()
+  }
+  function receipt(result: NonNullable<Effect['purchase']>, message: string) {
+    if (result.order !== waiting) return false
+    waiting = ''
+    if (result.ok) buy.reset()
+    if (!box.open) return false
+    render()
+    notice(message)
+    return true
+  }
+  function render(resetScroll = false) {
+    last = signature()
+    const scroll = resetScroll ? [] : Array.from(box.querySelectorAll('.sellGrid'), (el) => el.scrollTop)
+    box.classList.toggle('buyMode', !selling)
+    box.innerHTML = header() + (selling ? renderSale() : buy.render())
+    box.querySelectorAll('.sellGrid').forEach((el, i) => (el.scrollTop = scroll[i] ?? 0))
+    if (!selling && !waiting) buy.bind()
+    if (waiting) {
+      box
+        .querySelectorAll<HTMLButtonElement | HTMLInputElement>('input,button:not([data-exit])')
+        .forEach((b) => (b.disabled = true))
+      box.querySelector('[data-buy]')!.textContent = 'Buying…'
+    }
+  }
+  box.onclick = (event) => {
+    const b = (event.target as Element).closest('button')
+    if (!b || b.disabled) return
+    const d = b.dataset
+    if ('exit' in d) return box.close()
+    if (d.mode) {
+      selling = d.mode === 'sell'
+      return render(true)
+    }
+    if (selling) saleClick(d)
+    else buy.click(d)
+  }
+  let saleClick: (d: DOMStringMap) => void
+  function renderSale() {
     const h = link.hero
     const all = inventory(h),
       bag = filtered(h, f).filter((i) => i.id >= -5 && (i.qty || 1) > (staged.get(i.id) ?? 0))
@@ -55,9 +165,7 @@ export function merchant(link: Link, signal: AbortSignal) {
         )
         .join('') +
       '</select>'
-    const scroll = Array.from(box.querySelectorAll('.sellGrid'), (el) => el.scrollTop)
-    box.innerHTML = `<header>Quartermaster · Sell <button data-exit aria-label="Close merchant">×</button></header>
- <div class="filters">${select('category', 'Category', ['All', 'Consumables', 'Equipment', 'Materials'])}${select('rarity', 'Rarity', ['All Rarities', ...rarity])}${select('sort', 'Sort', ['Rarity ↓', 'Item Level ↓', 'Enhancement ↓', 'Newest'])}</div>
+    const html = ` <div class="filters">${select('category', 'Category', ['All', 'Consumables', 'Equipment', 'Materials'])}${select('rarity', 'Rarity', ['All Rarities', ...rarity])}${select('sort', 'Sort', ['Rarity ↓', 'Item Level ↓', 'Enhancement ↓', 'Newest'])}</div>
  <div class="counter">
  <section><div>Player Inventory<button data-select>Select All</button></div>
  <div class="sellGrid" data-scrollable="true">${slots(false) || 'No matching items'}</div>
@@ -80,10 +188,9 @@ export function merchant(link: Link, signal: AbortSignal) {
  }
  ${!right && picked.has(current) && remaining(current) > 1 ? '<label>Quantity <output>' + picked.get(current) + '</output><input aria-label="Quantity" type="range" min="1" max="' + remaining(current) + '" value="' + picked.get(current) + '"></label>' : ''}</div>
  <div class="checkout"><strong>${count} item${count === 1 ? '' : 's'} · ${count && !order ? 'Inventory changed. Return items to review.' : 'Total Payout: ' + (order?.total ?? 0) + ' Gold'}</strong><button data-submit ${order ? '' : 'disabled'}>Sell</button></div>`
-    box.querySelectorAll('.sellGrid').forEach((el, i) => (el.scrollTop = scroll[i] ?? 0))
     box.onchange = (e) => {
       const el = e.target as HTMLSelectElement
-      if (!el.dataset.key) return
+      if (!selling || !el.dataset.key) return
       f[el.dataset.key as 'category' | 'rarity' | 'sort'] = +el.value
       picked.clear()
       current = 0
@@ -95,15 +202,12 @@ export function merchant(link: Link, signal: AbortSignal) {
       picked.set(current, +slider.value)
       box.querySelector('output')!.textContent = slider.value
     }
-    box.onclick = (e) => {
-      const button = (e.target as Element).closest('button')
-      if (!button || button.disabled) return
-      const d = button.dataset
-      if ('exit' in d) return box.close()
+    saleClick = (d) => {
       if ('submit' in d && order) {
-        confirm.innerHTML = `<h2>Confirm Sale</h2>Sell ${count} item${count === 1 ? '' : 's'} for ${order.total} Gold?
+        confirm.id = 'confirmSale'
+        confirm.innerHTML = `<header><h2 id="merchantDecision">Confirm Sale</h2>${closeButton('Cancel sale')}</header>Sell ${count} item${count === 1 ? '' : 's'} for ${order.total} Gold?
  ${order.risk ? '<p>Valuable, rare or enhanced items are included.</p>' : ''}
- <form method="dialog"><button>Cancel</button><button type="button" data-confirm>Confirm Sell</button></form>`
+ <form method="dialog"><button autofocus>Cancel</button><button type="button" data-confirm>Confirm Sell</button></form>`
         confirm.querySelector<HTMLButtonElement>('[data-confirm]')!.onclick = () => {
           confirm.close()
           const fresh = saleOrder(link.hero, staged)
@@ -137,15 +241,41 @@ export function merchant(link: Link, signal: AbortSignal) {
       }
       render()
     }
+
+    return html
   }
-  document.getElementById('openMerchant')!.onclick = () => {
+  function open() {
+    if (box.open) return
+    selling = false
+    if (!waiting) buy.reset()
     f = filters()
     current = 0
     right = false
     staged.clear()
     picked.clear()
     returning.clear()
-    render()
+    render(true)
     box.showModal()
   }
+  function update() {
+    if (!box.open) return
+    if (!atMerchant(link.hero)) {
+      confirm.close()
+      box.close()
+      return
+    }
+    const now = performance.now()
+    // A dropped connection can lose the receipt after a successful commit.
+    // Never resubmit a payment. Make the player review the refreshed bag.
+    if (waiting && now - sentAt > 15000) {
+      waiting = ''
+      buy.reset()
+      render()
+      return notice('Purchase unconfirmed. Check your bag before reordering.')
+    }
+    if (now < next || confirm.open || waiting) return
+    next = now + 150
+    if (last !== signature()) render()
+  }
+  return { open, update, receipt }
 }

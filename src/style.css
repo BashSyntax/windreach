@@ -568,10 +568,6 @@ svg {
   color: var(--gold);
   letter-spacing: 1.4px;
 }
-#close svg {
-  width: 25px;
-  color: var(--gold);
-}
 #content {
   padding: 18px 23px 24px;
   line-height: 1.58;
@@ -858,18 +854,6 @@ svg {
 #chips button {
   font-size: 10px;
   padding: 8px 5px;
-}
-#shop {
-  left: 50%;
-  top: 32%;
-  transform: translateX(-50%);
-}
-#shop button[data-act] {
-  display: block;
-  width: 100%;
-  text-align: left;
-  padding: 13px;
-  color: #ffdf9e;
 }
 #settingsAuto {
   bottom: 110px;

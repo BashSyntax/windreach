@@ -9,6 +9,7 @@
 @import './encounters.css' layer(screens);
 @import './roost.css' layer(screens);
 @import './lanes.css';
+@import './merchant.css';
 
 :root {
   --ink: #0b0907;
@@ -185,7 +186,7 @@ dialog::backdrop,
     #incoming,
     .decision
   )
-  button:not(.tile, .piece, [data-slot], [data-mount], [data-item]),
+  button:not(.wr-close-btn, .tile, .piece, [data-slot], [data-mount], [data-item]),
 #foldQuest {
   border: 1px solid var(--bronze);
   border-radius: 6px;
@@ -198,7 +199,6 @@ dialog::backdrop,
   .primary,
   #begin,
   #chatSend,
-  #openMerchant,
   [data-confirm],
   [data-submit],
   [data-expedition='party'],
@@ -242,27 +242,6 @@ button:is([aria-pressed='true'], .chosen, .selected):not(.tile, .piece, #auto, [
     var(--bevel),
     inset 0 0 10px #f0b94b3b;
   text-shadow: 0 1px 2px var(--ink);
-}
-button:is(
-  #close,
-  #closeMenu,
-  #chatClose,
-  [data-exit],
-  [data-expedition='close'],
-  [data-op='close'],
-  [aria-label='Close inspection']
-),
-.popup header button {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 36px;
-  height: 36px;
-  padding: 0;
-  border-radius: 50%;
-  color: var(--gold);
-  font: 500 23px/1 var(--sans);
-  border: var(--frame);
 }
 #drawer #closeMenu {
   position: absolute;
@@ -395,7 +374,7 @@ button:is(
   border-radius: 999px;
   text-shadow: none;
 }
-#drawer svg {
+#drawer button:not(.wr-close-btn) svg {
   width: 28px;
   height: 28px;
   color: var(--gold);
@@ -415,13 +394,9 @@ button:is(
   max-width: calc(100% - 12px);
   z-index: 36;
 }
-#shop > button,
 #elder > button {
   padding: 9px;
   margin-block: 2px;
-}
-#shop > button {
-  width: 100%;
 }
 #network .switches {
   flex-wrap: wrap;
@@ -520,7 +495,7 @@ button:is(
     gap: 2px;
     padding-bottom: 4px;
   }
-  #drawer svg {
+  #drawer button:not(.wr-close-btn) svg {
     width: 24px;
     height: 24px;
   }
@@ -656,4 +631,94 @@ button:is(
   #panel .menuTabs button {
     font-size: 10.5px;
   }
+}
+
+/* Keep the circle and its icon independent of panel text metrics. */
+button.wr-close-btn {
+  --close-size: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  width: var(--close-size);
+  height: var(--close-size);
+  min-width: var(--close-size);
+  min-height: var(--close-size);
+  padding: 0;
+  margin: 0;
+  line-height: 0;
+  vertical-align: middle;
+  color: var(--gold);
+  background: var(--button);
+  border: var(--frame);
+  border-radius: 50%;
+  box-shadow:
+    var(--bevel),
+    inset 0 -3px 6px #06030299;
+  outline: none;
+}
+#recipient svg {
+  vertical-align: middle;
+  margin-left: 3px;
+  pointer-events: none;
+}
+button.wr-close-btn:enabled:active {
+  scale: 1;
+}
+#stopRoute svg,
+.wr-close-btn svg {
+  display: block;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  pointer-events: none;
+}
+button.wr-close-btn:is(:hover, :active, :focus-visible) {
+  color: var(--ivory);
+  border-color: var(--gold);
+  box-shadow:
+    inset 0 0 0 1px var(--gold),
+    inset 0 0 10px #ffc04b50,
+    0 0 8px #f0b94b66;
+  outline: none;
+}
+@media (pointer: coarse) and (min-height: 501px) {
+  button.wr-close-btn {
+    --close-size: 40px;
+  }
+}
+#drawer header {
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-inline: 40px;
+}
+#drawer #closeMenu {
+  top: 50%;
+  translate: 0 -50%;
+}
+#finder header {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 40px;
+  padding-inline: 44px;
+}
+#finder header .wr-close-btn {
+  top: 50%;
+  right: 0;
+  translate: 0 -50%;
+}
+#rateInfo .wr-close-btn,
+.decision .wr-close-btn {
+  float: right;
+}
+.decision section {
+  max-height: 94dvh;
+  overflow: auto;
+}
+.decision .choices {
+  clear: both;
 }

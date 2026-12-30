@@ -1,3 +1,4 @@
+import { closeButton, closeIcon } from './close.ts'
 import { storyHunt, contractHunt, type Hunt } from '../questHunt.ts'
 import { book, claimable } from './journal.ts'
 import { stories, ready, tasks, recurringTarget, type Period } from '../journal.ts'
@@ -105,7 +106,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
   </div>
 
     <div id="questFrame"><button id="quest" title="Click to Auto-Navigate"><span id="questLog" title="Quests ▸">${icon('quest')}</span><div><h2 id="qname"></h2>
-    <small id="checks"></small><p id="task"></p><small id="goal"></small><small id="routeStatus"></small></div><b id="stopRoute" hidden>×</b></button>
+    <small id="checks"></small><p id="task"></p><small id="goal"></small><small id="routeStatus"></small></div><b id="stopRoute" title="Stop route" hidden>${closeIcon}</b></button>
       <button id="foldQuest" aria-label="Collapse quest" aria-expanded="true">⌃</button>
     </div>
    </div>
@@ -117,7 +118,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
      <button id="routePill" aria-label="Cancel navigation" hidden></button>
      <aside id="arrival" role="status" hidden></aside>
      <small id="loanBadge" hidden>Trial Flying Mount Active</small><span id="grit"></span>
-     <aside id="enterFull" hidden><button>⛶　Enter Fullscreen</button><button aria-label="Dismiss fullscreen suggestion">×</button></aside>
+     <aside id="enterFull" hidden><button>⛶　Enter Fullscreen</button>${closeButton('Dismiss fullscreen suggestion')}</aside>
   <aside id="fullTip" role="status" hidden>Tip: Share → Add to Home Screen for full edge-to-edge fullscreen on iOS</aside>
      <div id="notifications" aria-live="polite"></div>
    </div>
@@ -144,11 +145,11 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     </div>
   </div>
   <div id="chat"><div id="messages"></div>
-    <form id="chatForm" hidden action="javascript:void(0)" autocomplete="off"><input hidden id="entry" enterkeyhint="send" autocorrect="off" maxlength="160" placeholder="Message the realm…" aria-label="Realm chat"><button type="submit" id="chatSend">Send</button><button type="button" aria-label="Close chat" id="chatClose">×</button></form>
+    <form id="chatForm" hidden action="javascript:void(0)" autocomplete="off"><input hidden id="entry" enterkeyhint="send" autocorrect="off" maxlength="160" placeholder="Message the realm…" aria-label="Realm chat"><button type="submit" id="chatSend">Send</button>${closeButton('Close chat', 'id="chatClose"')}</form>
   </div>
-  <div id="veil" hidden><section id="drawer" role="dialog" aria-label="Quick Menu"><header>✦　Quick Menu　✦<button id="closeMenu" aria-label="Close menu">×</button></header><div>${drawer}</div><footer><button id="summoningKey" data-tab="summoning">Summon <b id="summoningCount"></b></button><button id="expeditionKey" data-expedition="finder">Dungeons · Raid</button></footer></section></div>
+  <div id="veil" hidden><section id="drawer" role="dialog" aria-label="Quick Menu"><header>✦　Quick Menu　✦${closeButton('Close menu', 'id="closeMenu"')}</header><div>${drawer}</div><footer><button id="summoningKey" data-tab="summoning">Summon <b id="summoningCount"></b></button><button id="expeditionKey" data-expedition="finder">Dungeons · Raid</button></footer></section></div>
   <button hidden id="smithKey" data-tab="forge"></button><aside hidden id="reveal"></aside>
-    <div id="overlay" hidden><section id="panel" role="dialog" aria-modal="true" aria-labelledby="title"><header><h2 id="title"></h2><button aria-label="Close" id="close">${icon('close')}</button></header><article id="content"></article></section></div>`
+    <div id="overlay" hidden><section id="panel" role="dialog" aria-modal="true" aria-labelledby="title"><header><h2 id="title"></h2>${closeButton('Close', 'id="close"')}</header><article id="content"></article></section></div>`
   new FullscreenManager(view.resize, signal)
   $('foldQuest').onclick = () => {
     const folded = app.classList.toggle('folded')
@@ -401,14 +402,14 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
   function travel(goal: { x: number; z: number }, name: string, zone = false) {
     if (link.hero.room) return notify('Return to the overworld first')
     if (tab) toggle()
-    $('elder').hidden = $('shop').hidden = true
+    $('elder').hidden = true
     view.world.nav.cancel()
     navigator.travel(link.hero, goal, name, zone)
   }
   function hunt(target: Hunt) {
     if (link.hero.room) return notify('Return to the overworld first')
     if (tab) toggle()
-    $('elder').hidden = $('shop').hidden = true
+    $('elder').hidden = true
     view.world.nav.cancel()
     navigator.startHunt(link.hero, target)
   }
@@ -729,7 +730,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
           return
         }
         if (tab) toggle()
-        $('elder').hidden = $('shop').hidden = true
+        $('elder').hidden = true
         view.world.nav.cancel()
         if (b.id === 'quest' && navigator.active && navigator.mode !== 'travel') navigator.cancel(link.hero)
         else
@@ -944,6 +945,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
           flash.onfinish = () => (card.hidden = true)
         }
         if (e.message) {
+          if (e.purchase && assist.shop.receipt(e.purchase, e.message)) continue
           if (e.message.includes(' won ') || e.message === 'All passed') {
             message('Realm', e.message)
             notify(e.message)

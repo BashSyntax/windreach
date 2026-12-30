@@ -385,10 +385,6 @@
     overflow: auto;
   }
 }
-#hud #shop button[data-supply] {
-  width: 100%;
-  text-align: left;
-}
 #lockedHint {
   color: #f6cd91;
 }

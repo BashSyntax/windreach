@@ -140,7 +140,7 @@ try {
     await page.waitForSelector('#elder')
     await tap('#elder [data-route]')
     await page.waitForSelector('#shop')
-    await tap('#shop header button')
+    await tap('#shop header .wr-close-btn')
     await tap('#foldQuest')
     await tap('#foldQuest')
     const cdp = await page.context().newCDPSession(page)
@@ -198,7 +198,7 @@ try {
     await wait('task', 'Quartermaster')
     await page.keyboard.press('e')
     await wait('quantity', '10')
-    await page.locator('#shop header button').click()
+    await page.locator('#shop header .wr-close-btn').click()
     // Approach a wolf from the road to see unprovoked chase before the guided hunt.
     const snap = async (name) => page.screenshot({ path: 'playtest/creature-' + name + '.png' })
     await page.mouse.move(720, 230)

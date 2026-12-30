@@ -1,3 +1,4 @@
+import { closeButton } from './close.ts'
 import type { Hero } from '../game.ts'
 import {
   atStable,
@@ -60,7 +61,7 @@ ${owned ? (h.riding >= 0 ? '<button id="unride">Dismount</button>' : (h.equipped
 <p>Epic+ in ${10 - h.epicPity} pulls · Legendary+ in ${50 - h.legendPity}</p>
 <button id="rates">Rates / Info</button><button class="primary" data-stable="orb" data-index="0" ${!h.orbs || h.level < 3 ? 'disabled' : ''}>Summon 1×</button>
 <p>Earn from dispatches, contracts and elites · 500 gold at the Quartermaster${h.level < 3 ? ' · Unlocks at Lv 3' : ''}</p>
-<dialog id="rateInfo"><button id="closeRates">Close</button><h3>Astral rates</h3>
+<dialog id="rateInfo">${closeButton('Close rates', 'id="closeRates"')}<h3>Astral rates</h3>
 ${pools.map((ids, t) => `<h4 style="color:${colors[t]}">${rarities[t]} · ${rates[t].toFixed(1)}%</h4>${ids.map((i) => '<p>' + mounts[i].name + ' · ' + rates[t] + '% ÷ ' + ids.length + ' ≈ ' + (rates[t] / ids.length).toFixed(4) + '%</p>').join('')}`).join('')}
 <p>After 9 misses, lower rolls upgrade to Epic. After 49, lower rolls upgrade to Legendary. Each counter resets on its tier or higher. Duplicates grant 50 / 100 / 200 / 350 / 450 gold by tier.</p></dialog></section>
 <button data-tab="stable">View collection</button><h3>Boxes & seals</h3>${!near ? '<button data-route="stable">Navigate to Stable Master</button>' : ''}${pulls}<h3>Seal odds</h3><p>Seal grades follow forge recipes. C includes Strider, Tuskboar and Scarab. B includes Direwolf, Salamander and War-Bear. A includes Griffin and Phoenix.</p>
@@ -88,7 +89,7 @@ ${index >= 8 ? '<small>Ancient Dragon Core · Titan 14% · Ironwood elites 1.2%<
 
 ${
   confirm
-    ? `<div class="decision" role="alertdialog"><section><h3>${m.name} · ${recipe.rate}%</h3>${recipe.costs
+    ? `<div class="decision" role="alertdialog"><section>${closeButton('Cancel crafting', 'data-abort')}<h3>${m.name} · ${recipe.rate}%</h3>${recipe.costs
         .filter((c) => c[2])
         .map(([name, , v]) => v + ' ' + name)
         .join(
@@ -115,7 +116,7 @@ export function ritual(
   dialog.innerHTML = `<button id="skip">Skip</button><div class="runes">✦ ◇ ✧ ◇ ✦ ◇ ✧ ◇</div>
  ${Array.from({ length: 20 }, (_, i) => '<i style="--angle:' + i * 18 + 'deg"></i>').join('')}
  <div class="pillar"></div><div class="wave"></div>
- <section><button id="dismiss" aria-label="Close">×</button><strong>${rarities[t]} · +${m.speed}%</strong><h2>${m.name}</h2>
+ <section>${closeButton('Close reward', 'id="dismiss"')}<strong>${rarities[t]} · +${m.speed}%</strong><h2>${m.name}</h2>
  <div id="prize"></div><p>${mountSkills[index].map((n) => signatures[n].name + ' · ' + signatures[n].desc).join(' / ')}</p>
  <b>${message.includes(' duplicate') ? 'Duplicate Converted · ' + message.split(' · ').at(-1) : 'NEW!'}</b>
  <footer><button id="equipPrize">Equip Now</button><button id="again">Summon Again</button></footer></section>`

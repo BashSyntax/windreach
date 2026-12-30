@@ -122,6 +122,10 @@ Pada roster tujuan klik **Import Local Character**, isi nickname dan kode transf
 
 Checkpoint rutin dikirim setiap 25 detik (sekitar 2,4 POST/menit per pemain), ditambah login, aksi ekonomi, progres penting, perubahan grup dan penyimpanan saat keluar. Posisi, animasi dan chat menggunakan Realtime. Ping mengukur respons Presence setiap 15 detik. Server memvalidasi rangkaian input dengan batas waktu dan menyimpan perubahan monster per karakter. Vault dan Ignis punya checkpoint per instance. Undangan dan ready check menggunakan koordinasi sosial.
 
+### Update Quartermaster
+
+Jika migrasi 001–011 sudah terpasang, pembaruan Quartermaster tidak memerlukan SQL baru. Jalankan `npm test`, `npm run build`, `npm run playtest:shop`, dan `npm run playtest:hud`. Deploy ulang `realm` dengan `npx supabase functions deploy realm` pada proyek yang sudah ditautkan, sebelum `git push origin main` memicu rilis Vercel. Fungsi ini mengimpor kode bersama yang memvalidasi dan menyimpan pesanan `buyBatch`. Untuk mode LAN, restart server Node agar handler SQLite yang baru aktif.
+
 ### Update mount dari migrasi 010 ke 011
 
 Jika migrasi 001–010 sudah terpasang, periksa proyek Supabase yang ditautkan, cabang `main` dan keluaran `git status`. Jalankan dari root repo. Jalankan `npm run playtest:mounts` untuk menguji tiga ukuran layar dengan Chrome lokal tanpa memakai karakter produksi.

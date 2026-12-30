@@ -1,3 +1,4 @@
+import { closeButton } from './close.ts'
 import * as R from '../progression.ts'
 import { kits, type Hero } from '../game.ts'
 import type { Link } from '../link.ts'
@@ -129,7 +130,7 @@ function forge(h: Hero, item?: R.Gear, confirm = false) {
  <div class="odds"><b>${r.chance}% success</b><progress value="${r.chance}" max="100"></progress></div>
  <div class="risk">${r.risk}</div><small>Every attempt spends the listed gold and materials.</small>
  <button class="primary" data-forge="${item.id},${r.n}" ${r.ok && !(r.tier === 3 && item.locked) ? '' : 'disabled'}>${r.tier === 3 && item.locked ? 'Unlock item first' : r.ok ? 'Upgrade / Forge +' + r.n : 'Missing materials or gold'}</button>
- ${confirm ? `<div class="decision" role="alertdialog" aria-modal="true"><section><h3>Attempt +${r.n} Upgrade (${r.chance}% Success)?</h3>If it fails, ${R.itemName(item, h.role)} +${item.plus} will be PERMANENTLY DESTROYED.<div class="choices"><button data-cancel>Cancel</button><button class="danger" data-risk="${item.id},${r.n}" ${r.ok && !(r.tier === 3 && item.locked) ? '' : 'disabled'}>Risk & Forge</button></div></section></div>` : ''}`
+ ${confirm ? `<div class="decision" role="alertdialog" aria-modal="true"><section>${closeButton('Cancel enhancement', 'data-cancel')}<h3>Attempt +${r.n} Upgrade (${r.chance}% Success)?</h3>If it fails, ${R.itemName(item, h.role)} +${item.plus} will be PERMANENTLY DESTROYED.<div class="choices"><button data-cancel>Cancel</button><button class="danger" data-risk="${item.id},${r.n}" ${r.ok && !(r.tier === 3 && item.locked) ? '' : 'disabled'}>Risk & Forge</button></div></section></div>` : ''}`
  }
  </section></div>`
 }
@@ -306,8 +307,7 @@ export function progressionUI(
     else if (d.purchase && expanding) {
       expanding = false
       link.act('expandBag', d.purchase)
-    } else if (d.supply) link.act('supplies', d.supply)
-    else if (d.add) {
+    } else if (d.add) {
       const [i, v] = d.add.split(',').map(Number)
       draft[i] += v
     } else if ('reset' in d) draft.fill(0)

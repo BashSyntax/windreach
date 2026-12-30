@@ -1,3 +1,4 @@
+import { auditClose } from './purchases.mjs'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 
@@ -82,6 +83,7 @@ function measure({ widgets, required, mobile }) {
 
 async function frameCheck(page, selector) {
   await page.locator(selector).first().waitFor()
+  if (!selector.includes(',')) await auditClose(page, selector)
   const result = await page.locator(selector).evaluateAll((els) =>
     els
       .map((el) => {
@@ -275,10 +277,20 @@ export async function verifyHud(page, visits, errors) {
   await snap('menu')
   await frameCheck(page, '#drawer')
   assert.ok(await page.locator('#drawer').evaluate((el) => el.scrollHeight <= el.clientHeight))
+  await click('#summoningKey')
+  await auditClose(page, '#panel:has(.summoning)')
+  await click('#rates')
+  await auditClose(page, '#rateInfo')
+  await click('#closeRates')
+  await click('#close')
+  await click('#menuKey')
   await click('#bagKey')
   await click('.gridBag [data-piece]')
   await snap('inventory')
   await frameCheck(page, '#panel')
+  await click('[data-expand]')
+  await auditClose(page, '.decision')
+  await click('.decision .wr-close-btn')
   await click('[data-enhance]')
   await frameCheck(page, '#panel:has(.forge)')
   await snap('forge')
@@ -338,6 +350,10 @@ export async function verifyHud(page, visits, errors) {
     assert.deepEqual(clipped, [])
   }
   await click('#chatClose')
+  await page.evaluate(() => Object.assign(window.fixtureHero(), { x: 0, z: -17 }))
+  await click('#npc')
+  await auditClose(page, '#elder')
+  await click('#elder .wr-close-btn')
   await page.evaluate(() => Object.assign(window.fixtureHero(), { x: 17, z: -6 }))
   await click('#npc')
   await click('#openMerchant')
@@ -348,7 +364,7 @@ export async function verifyHud(page, visits, errors) {
   await checkAction('#merchant [data-submit]')
   await click('#merchant [data-submit]')
   await frameCheck(page, '#confirmSale')
-  await click('#confirmSale button:first-child')
+  await click('#confirmSale form button:first-child')
   await click('#merchant [data-exit]')
   await page.evaluate(() => {
     const h = window.fixtureHero()

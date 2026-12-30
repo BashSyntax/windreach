@@ -82,7 +82,7 @@ try {
   await page.waitForSelector('#shop')
   await wait('quantity', '10')
   await capture('supply')
-  await page.locator('#shop header button').click()
+  await page.locator('#shop header .wr-close-btn').click()
   for (const cancel of ['w', 'Escape', 'ground', 'toggle']) {
     await click()
     await page.waitForSelector('#quest.routing')

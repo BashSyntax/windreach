@@ -1,3 +1,4 @@
+import { buyBatch } from './shop.ts'
 import { element, frontierPacks, species } from './world/frontier.ts'
 import type { TradeCommand, TradeNotice } from './trade.ts'
 import { Encounters, center as arenaX, type Overview } from './encounters.ts'
@@ -470,6 +471,7 @@ export const extras = [
   'acceptPatrol',
   'merchant',
   'buy',
+  'buyBatch',
   'gear',
   'collect',
   'manualLoot',
@@ -481,6 +483,7 @@ export const extras = [
 ] as const
 export type Action = (typeof extras)[number] | number | 'gather' | 'forge' | 'brew' | 'return'
 export type Effect = {
+  purchase?: { order: string; ok: boolean }
   actor: string
   skill: number
   target?: string
@@ -1214,6 +1217,21 @@ export class Realm {
   act(id: string, k: Action, lock = '') {
     const p = this.heroes.get(id)
     if (!p) return
+    if (k === 'buyBatch') {
+      const result = buyBatch(p, lock)
+      if (!result.error && result.potions) {
+        for (let n = 0; n < Math.min(result.potions, quests[5].count) && p.quest === 5; n++)
+          this.advance(p, 5)
+        this.reconcile(p)
+      }
+      this.events.push({
+        actor: id,
+        skill: -1,
+        purchase: { order: lock, ok: !result.error },
+        message: result.error ?? 'Purchased items for ' + result.total + ' Gold!',
+      })
+      return
+    }
     if (k === 'encounter') return this.encounters.command(p, lock)
     if (p.downed) return
     if (p.room && (k === 6 || k === 'mountSkill' || k === 'return' || k === 'unstuck')) {

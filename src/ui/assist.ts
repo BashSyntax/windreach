@@ -1,3 +1,4 @@
+import { closeButton } from './close.ts'
 import { merchant } from './merchant.ts'
 import { portals } from '../encounters.ts'
 import { abilityRank } from '../progression.ts'
@@ -57,9 +58,8 @@ export function assistUI(
   const npcName = el('npc').querySelector('span')!
   el('hud').insertAdjacentHTML(
     'beforeend',
-    ` <section id="elder" class="popup" hidden><header>Elder Kael<button aria-label="Close dialogue">×</button></header><p></p><button data-route="objective">Navigate to next objective</button><button hidden id="repeatPatrol">Accept Repeatable Bounty</button></section>
- <section id="shop"  class="popup" hidden><header>Quartermaster<button aria-label="Close shop">×</button></header><p></p><button id="openMerchant">Sell items</button><button data-act="buy">Health potion　 ·　5 gold</button><button data-act="buyOrb">Astral Mount Orb · 500 gold</button><button data-act="gear">Leather armor　 ·　25 gold</button><button data-supply="0">Enhancement Stone · 5 gold</button><button data-supply="1">Refined Iron · 18 gold</button><button data-supply="2">Starlight Crystal · 125 gold</button></section>
- <section id="settingsAuto" class="popup" hidden><header>Auto-Assist<button aria-label="Close auto settings">×</button></header>${Object.entries(
+    ` <section id="elder" class="popup" hidden><header>Elder Kael${closeButton('Close dialogue')}</header><p></p><button data-route="objective">Navigate to next objective</button><button hidden id="repeatPatrol">Accept Repeatable Bounty</button></section>
+ <section id="settingsAuto" class="popup" hidden><header>Auto-Assist${closeButton('Close auto settings')}</header>${Object.entries(
    options,
  )
    .map(
@@ -96,7 +96,7 @@ export function assistUI(
   }
   elder.querySelector('button')!.onclick = () => (elder.hidden = true)
   const panel = el('settingsAuto'),
-    shop = el('shop')
+    shop = merchant(link, signal)
   const render = () => {
     el('lockedHint').hidden = link.hero.growth.ranks.slice(0, 5).every(Boolean)
     panel.querySelector('output')!.textContent = cfg.threshold + '%'
@@ -132,15 +132,12 @@ export function assistUI(
   }
   el('config').onclick = () => (panel.hidden = !panel.hidden)
   panel.querySelector<HTMLButtonElement>('header button')!.onclick = () => (panel.hidden = true)
-  merchant(link, signal)
-  shop.querySelector<HTMLButtonElement>('header button')!.onclick = () => (shop.hidden = true)
   window.addEventListener(
     'pointerdown',
     (e) => {
       const node = e.target as Element
       if (!node.closest('#settingsAuto,#config')) panel.hidden = true
       if (!node.closest('#elder,#npc')) elder.hidden = true
-      if (!node.closest('#shop,#npc')) shop.hidden = true
     },
     { signal },
   )
@@ -166,20 +163,19 @@ export function assistUI(
     if (i >= 4) return open()
     if (i === 3) {
       if (link.hero.flying || distance(link.hero, town[3]) > 5.6) return
-      elder.hidden = shop.hidden = true
+      elder.hidden = true
       link.act('smith', '')
       el('smithKey').click()
       return
     }
     if (i === 2) {
-      elder.hidden = shop.hidden = true
+      elder.hidden = true
       link.act('stable', '0')
       el('stableKey').click()
       return
     }
     if (i < 0) return
     elder.hidden = !!i || distance(link.hero, town[0]) > 5.6
-    shop.hidden = true
     if (!elder.hidden)
       elder.querySelector('p')!.textContent = link.hero.quest
         ? 'Well fought, adventurer. Your rewards are secured. Follow the gold marker for your next task.'
@@ -197,7 +193,7 @@ export function assistUI(
       elder.querySelector('p')!.textContent =
         'Frontier Patrol · Completed. Defeat six more foes for 170 XP and 15 gold?'
     link.act(i ? 'merchant' : 'elder')
-    if (i && distance(link.hero, town[1]) <= 5.6) shop.hidden = false
+    if (i && distance(link.hero, town[1]) <= 5.6) shop.open()
   }
   el('npc').onclick = () => interact()
   el('take').onclick = () => link.act('collect')
@@ -215,9 +211,9 @@ export function assistUI(
         toggle()
         return true
       }
-      if (!shop.hidden || !panel.hidden || !elder.hidden) {
+      if (!panel.hidden || !elder.hidden) {
         elder.hidden = true
-        shop.hidden = panel.hidden = true
+        panel.hidden = true
         return true
       }
     }
@@ -238,10 +234,7 @@ export function assistUI(
       if (npcName.textContent !== title) npcName.textContent = title
     }
     if (!elder.hidden && (distance(p, town[0]) > 5.6 || p.flying)) elder.hidden = true
-    if (!shop.hidden && (distance(p, town[1]) > 5.6 || p.flying)) shop.hidden = true
-    if (!shop.hidden)
-      shop.querySelector('p')!.textContent =
-        p.gold + ' gold · ' + p.potions + ' potions · ' + p.greater + ' greater'
+    shop.update()
     const empty = !(p.lootGold || p.lootPotions || p.lootGear || p.growth.pending.length)
     if (el('take').hidden !== empty) el('take').hidden = empty
     el('assist').classList.toggle('running', auto.enabled)
@@ -252,5 +245,5 @@ export function assistUI(
       el('autoStatus').textContent = 'AUTO • ' + auto.status
     if (p.collect !== cfg.loot) link.act(cfg.loot ? 'autoLoot' : 'manualLoot')
   }
-  return { auto, key, interact, nearby, update }
+  return { shop, auto, key, interact, nearby, update }
 }

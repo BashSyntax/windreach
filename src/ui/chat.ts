@@ -1,3 +1,4 @@
+import { closeIcon } from './close.ts'
 import type { Link } from '../link.ts'
 
 export function chatPanel(link: Link, open: () => void, notify: (text: string) => void, chime: () => void) {
@@ -37,7 +38,9 @@ export function chatPanel(link: Link, open: () => void, notify: (text: string) =
     for (const row of feed.querySelectorAll('p'))
       row.hidden = lane !== 'All' && row.dataset.channel !== lane
     target.hidden = lane !== 'Whisper' || !peer
-    target.textContent = 'To: ' + peer + ' ×'
+    target.textContent = 'To: ' + peer
+    target.setAttribute('aria-label', 'Clear recipient ' + peer)
+    target.insertAdjacentHTML('beforeend', closeIcon)
     input.placeholder =
       lane === 'Whisper'
         ? peer

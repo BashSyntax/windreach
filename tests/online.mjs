@@ -3,6 +3,7 @@
 import { build, preview } from 'vite'
 import { chromium } from 'playwright'
 import { database, alice, bob } from './postgres.ts'
+import { verifyPurchase } from './purchases.mjs'
 import { verifyHud } from './hud.mjs'
 import { verifyMounts } from './mountShowcase.mjs'
 import { regions } from '../src/world/frontier.ts'
@@ -67,6 +68,7 @@ try {
   assert.equal(manifest.totalBytes, total)
   console.log('Verified production assets', { count: paths.length, total, compressed })
   const hudPerformance = []
+  const shopOnly = process.argv.includes('--shop')
   const hudOnly = process.argv.includes('--hud')
   const mountsOnly = process.argv.includes('--mounts')
   const hunt = process.argv.includes('--hunt')
@@ -78,7 +80,7 @@ try {
     ? [740, 844, 915, 390, 1280]
     : mountsOnly
       ? [390, 844, 1280]
-      : continuity || mastery
+      : shopOnly || continuity || mastery
         ? [1280]
         : ridge
           ? [1280, 844, 390]
@@ -209,6 +211,14 @@ try {
             await page.waitForTimeout(1400)
             assert.equal(await page.evaluate(() => window.spawnFrames.length), 0)
             assert.ok(await page.isVisible('#accountGate'))
+          }
+          if (shopOnly && body.seq === 1 && !seeded) {
+            seeded = true
+            await db.query(
+              `update characters set level=12,gold=150,world_pos='{"x":17,"z":-6}',currencies=currencies||'{"potions":10}' where id=$1`,
+              [body.id],
+            )
+            await db.query('update character_quests set quest_id=3 where character_id=$1', [body.id])
           }
           if (hudOnly && body.seq === 1 && !seeded) {
             seeded = true
@@ -358,6 +368,22 @@ try {
       await click('#begin')
       await page.waitForFunction((n) => document.getElementById('name')?.textContent.includes(n), name)
       if (await page.isVisible('#enterFull')) await click('#enterFull button:last-child')
+      if (shopOnly) {
+        await verifyPurchase(page, true)
+        const [saved] = (
+          await db.query(
+            `select gold,currencies,(select count(*)::int from character_items where character_id=c.id) gear from characters c where nickname=$1`,
+            [name],
+          )
+        ).rows
+        assert.deepEqual(
+          [Number(saved.gold), saved.currencies.potions, saved.currencies.refined_iron, saved.gear],
+          [24, 20, 2, 2],
+        )
+        assert.deepEqual(errors, [])
+        await page.close()
+        continue
+      }
       if (hudOnly) {
         const fps = await verifyHud(page, visits, errors)
         if (fps !== undefined) hudPerformance.push({ width, fps })
@@ -1036,7 +1062,7 @@ try {
       await page.locator('#network article .liveDot').waitFor()
       await snap('friends')
       await click('#network [data-op=chat]')
-      assert.equal(await page.innerText('#recipient'), 'To: Kaelen ×')
+      assert.equal(await page.innerText('#recipient'), 'To: Kaelen')
       await page.fill('#entry', 'Private hello')
       await page.locator('#chatSend').tap()
       await desktop.bringToFront()

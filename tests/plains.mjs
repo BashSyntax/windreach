@@ -42,7 +42,7 @@ try {
   await wait('task', 'Quartermaster')
   await key('e')
   await wait('quantity', '10')
-  await page.locator('#shop header button').click()
+  await page.locator('#shop header .wr-close-btn').click()
   await page.locator('#config').click()
   await capture('assist-options')
   await page.locator('#config').click()
