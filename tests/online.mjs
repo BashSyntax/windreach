@@ -3,6 +3,7 @@
 import { build, preview } from 'vite'
 import { chromium } from 'playwright'
 import { database, alice, bob } from './postgres.ts'
+import { verifyHud } from './hud.mjs'
 import { verifyMounts } from './mountShowcase.mjs'
 import { regions } from '../src/world/frontier.ts'
 import { mail } from '../server/whispers.ts'
@@ -65,28 +66,33 @@ try {
   }
   assert.equal(manifest.totalBytes, total)
   console.log('Verified production assets', { count: paths.length, total, compressed })
+  const hudPerformance = []
+  const hudOnly = process.argv.includes('--hud')
   const mountsOnly = process.argv.includes('--mounts')
   const hunt = process.argv.includes('--hunt')
   const mastery = process.argv.includes('--mastery')
   const continuity = process.argv.includes('--continuity')
   const dock = process.argv.includes('--dock'),
     ridge = continuity || dock || process.argv.includes('--ridge')
-  const widths = mountsOnly
-    ? [390, 844, 1280]
-    : continuity || mastery
-      ? [1280]
-      : ridge
-        ? [1280, 844, 390]
-        : [1280, 844]
+  const widths = hudOnly
+    ? [740, 844, 915, 390, 1280]
+    : mountsOnly
+      ? [390, 844, 1280]
+      : continuity || mastery
+        ? [1280]
+        : ridge
+          ? [1280, 844, 390]
+          : [1280, 844]
   for (const width of widths) {
     const mobile = width !== 1280,
       area = ridge ? regions[widths.indexOf(width)] : undefined,
-      uid = width === 390 ? crypto.randomUUID() : mobile ? bob : alice,
-      name = width === 390 ? 'Selene' : mobile ? 'guest7' : 'Kaelen'
-    if (width === 390) await db.query('insert into auth.users values($1,true)', [uid])
+      uid = mobile && width !== 844 ? crypto.randomUUID() : mobile ? bob : alice,
+      name = hudOnly ? 'Rider' + width : width === 390 ? 'Selene' : mobile ? 'guest7' : 'Kaelen'
+    if (mobile && width !== 844) await db.query('insert into auth.users values($1,true)', [uid])
     await db.query('update auth.users set is_anonymous=true where id=$1', [uid])
+    const viewport = { width, height: { 390: 844, 740: 360, 844: 390, 915: 412, 1280: 720 }[width] }
     const page = await browser.newPage({
-      viewport: { width, height: width === 390 ? 844 : mobile ? 390 : 720 },
+      viewport,
       isMobile: mobile,
       hasTouch: mobile,
     })
@@ -203,6 +209,18 @@ try {
             await page.waitForTimeout(1400)
             assert.equal(await page.evaluate(() => window.spawnFrames.length), 0)
             assert.ok(await page.isVisible('#accountGate'))
+          }
+          if (hudOnly && body.seq === 1 && !seeded) {
+            seeded = true
+            await db.query(
+              `update characters set level=12,active_mount_id='0',world_pos='{"x":108,"z":-15}',currencies=currencies||'{"potions":72}',progress=progress||'{"bridle":2}' where id=$1`,
+              [body.id],
+            )
+            await db.query(
+              "insert into character_mounts(character_id,mount_id,rarity) values ($1,'0','C')",
+              [body.id],
+            )
+            await db.query('update character_quests set quest_id=3 where character_id=$1', [body.id])
           }
           if (mountsOnly && body.seq === 1 && !seeded) {
             seeded = true
@@ -340,6 +358,12 @@ try {
       await click('#begin')
       await page.waitForFunction((n) => document.getElementById('name')?.textContent.includes(n), name)
       if (await page.isVisible('#enterFull')) await click('#enterFull button:last-child')
+      if (hudOnly) {
+        const fps = await verifyHud(page, visits, errors)
+        if (fps !== undefined) hudPerformance.push({ width, fps })
+        await page.close()
+        continue
+      }
       if (mountsOnly) {
         await verifyMounts(page, visits, errors)
         await page.close()
@@ -647,7 +671,7 @@ try {
           await page.waitForTimeout(250)
           await page.screenshot({ path: 'playtest/' + area.name.split(' ')[0] + '-' + w + '.png' })
         }
-        await page.setViewportSize({ width, height: width === 390 ? 844 : mobile ? 390 : 720 })
+        await page.setViewportSize(viewport)
         await page.keyboard.press('j')
         await page.getByText('Frontier Patrol · Completed').waitFor()
         await page.keyboard.press('Escape')
@@ -1354,6 +1378,7 @@ try {
       await desktop.close()
     }
   }
+  for (const { width, fps } of hudPerformance) assert.ok(fps >= 59, width + ' sustained combat FPS ' + fps)
 } finally {
   await browser.close()
   await server.close()

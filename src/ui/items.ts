@@ -2,8 +2,14 @@ import * as R from '../progression.ts'
 import { needed, type Hero } from '../game.ts'
 import { seals } from '../mounts.ts'
 
-const ink = ['#f1f5f9', '#4ade80', '#38bdf8', '#c084fc', '#fbbf24']
-const frame = ['#a99e91', '#22c55e', '#38bdf8', '#a855f7', '#f59e0b']
+export const rarityInk = [
+  'var(--ivory)',
+  'var(--jade-light)',
+  'var(--sapphire-light)',
+  'var(--amethyst)',
+  'var(--amber)',
+]
+const frame = ['#a99e91', 'var(--jade)', 'var(--sapphire)', 'var(--amethyst)', 'var(--amber)']
 const categories = ['All items', 'Consumables', 'Equipment', 'Materials', 'Mounts & Keys']
 const typeNames = [...R.slots, 'Potion', 'Mineral', 'Mount key']
 const paths = [
@@ -26,7 +32,7 @@ const flavor = [
   'Supple leather and reinforced greaves.',
 ]
 export function weaponIcon(job: Hero['role'], t: number) {
-  const c = ink[t],
+  const c = rarityInk[t],
     rim = t === 4 ? '#ffca50' : t === 3 ? '#dba7ff' : '#edfaff'
   const wings = [
     '',
@@ -56,7 +62,7 @@ function art(type: number, tier: number, job?: Hero['role']) {
         : type === 8
           ? '#ffca59'
           : tier
-            ? ink[tier]
+            ? rarityInk[tier]
             : ['#c6e7ff', '#99b8d6', '#aab9ce', '#ef5457', '#6fe1cd', '#c78355'][type]
   return `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="${paths[type]}" fill="${color}" stroke="#16182b" stroke-width="5" fill-rule="evenodd"/><path d="${paths[type]}" fill="${color}" stroke="#ffe7b3" stroke-width="1.5" fill-rule="evenodd"/><path d="${['M17 45L48 14', 'M16 18L32 24L48 18', 'M14 26L32 19L50 26', 'M24 27L16 45', 'M31 22L26 31L31 38', 'M15 43L36 45', 'M21 34L27 28M26 13H38', 'M17 22L29 10', 'M12 47L31 28'][type]}" stroke="#fff" stroke-width="3" opacity=".8"/><path fill="#182040" opacity=".35" d="${['M31 34L54 11L53 16L35 36', 'M17 35L32 46L46 35V47L32 53L17 47Z', 'M12 30L31 23L51 30L33 28Z', 'M29 30L22 51L14 49Z', 'M32 54L51 35L47 21L45 35Z', 'M11 45L40 48L45 52L15 50Z', 'M15 42L26 48L50 43L43 53H20Z', 'M34 54L45 25L50 37Z', 'M11 50L29 32L16 51Z'][type]}"/><path d="M48 6l1 6 6 1-6 1-1 6-2-6-6-1 6-1Z" fill="#fff"/></svg>`
 }
@@ -187,7 +193,7 @@ function tile(h: Hero, i: Entry, id: number, slot = false) {
 }
 export function itemTooltip(i: Entry) {
   const g = i.gear
-  return `<strong style="color:${ink[i.tier]}">${i.name}</strong> · ${R.rarity[i.tier]} · ${typeNames[i.type]} ${g ? 'Lv ' + g.level + ' · +' + g.plus + '<section>' + diff(g) + '</section>' : '×' + i.qty + ' · ' + i.description}`
+  return `<strong style="color:${rarityInk[i.tier]}">${i.name}</strong> · ${R.rarity[i.tier]} · ${typeNames[i.type]} ${g ? 'Lv ' + g.level + ' · +' + g.plus + '<section>' + diff(g) + '</section>' : '×' + i.qty + ' · ' + i.description}`
 }
 function diff(i: R.Gear, other?: R.Gear) {
   const v = R.value(i),
@@ -220,7 +226,7 @@ function inspect(h: Hero, i: Entry) {
                 ? '<button data-tab="stable">Stables</button>'
                 : '<button data-tab="forge">Open forge</button>'
   return `<div class="inspect itemInfo"><div class="frameArt" style="--tone:${frame[i.tier]}">${icon(h, i)}<button data-lock="${i.id}" title="${lock ? 'Unlock' : 'Lock'} item">${lock ? '🔒' : '🔓'}</button></div>
- <h3 style="color:${ink[i.tier]}">${i.name}</h3><em>${R.rarity[i.tier]}</em> ${g ? 'Item Lv. ' + g.level + ' · +' + g.plus : '×' + i.qty} · ${g && (g.job || !g.slot) ? 'Class: ' + (g.job ?? h.role) : 'All Classes'}
+ <h3 style="color:${rarityInk[i.tier]}">${i.name}</h3><em>${R.rarity[i.tier]}</em> ${g ? 'Item Lv. ' + g.level + ' · +' + g.plus : '×' + i.qty} · ${g && (g.job || !g.slot) ? 'Class: ' + (g.job ?? h.role) : 'All Classes'}
  <p>${i.description}</p>
  ${
    g
@@ -281,6 +287,6 @@ export function sheet(h: Hero, slot: number, attributes: string) {
    slot < 0
      ? attributes
      : `<button data-attributes>Upgrade Stats · ${R.points(h)} pts</button>${equipped ? inspect(h, entry(h, equipped)) : ''}
- <h3>Quick Swap · ${R.slots[slot]} (${swap.length})</h3>${swap.map((i) => `<button class="swap" data-wear="${i.id}" ${equipped?.locked ? 'disabled' : ''}>${icon(h, entry(h, i))}<span style="color:${ink[i.tier]}">${R.itemName(i, h.role)} +${i.plus}<small>Lv. ${i.level} · ${diff(i, equipped)}</small></span></button>`).join('') || '<small>No compatible gear in your bag.</small>'}`
+ <h3>Quick Swap · ${R.slots[slot]} (${swap.length})</h3>${swap.map((i) => `<button class="swap" data-wear="${i.id}" ${equipped?.locked ? 'disabled' : ''}>${icon(h, entry(h, i))}<span style="color:${rarityInk[i.tier]}">${R.itemName(i, h.role)} +${i.plus}<small>Lv. ${i.level} · ${diff(i, equipped)}</small></span></button>`).join('') || '<small>No compatible gear in your bag.</small>'}`
  }</section></div>`
 }

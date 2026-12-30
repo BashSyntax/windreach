@@ -7,8 +7,8 @@
   justify-content: center;
   gap: 5vw;
   background:
-    radial-gradient(ellipse at 26% 48%, #185370 0, #10263e 29%, transparent 55%),
-    linear-gradient(130deg, #0a1930, #080c1e 77%);
+    radial-gradient(ellipse at 26% 48%, var(--bronze) 0, var(--raised) 29%, transparent 55%),
+    linear-gradient(130deg, var(--coal), var(--coal) 77%);
   padding: 3vw;
   overflow: auto;
   z-index: 49;
@@ -29,7 +29,7 @@
   opacity: 0.6;
 }
 #accountGate:after {
-  background: linear-gradient(#153754, #050a18);
+  background: linear-gradient(var(--bronze), var(--ink));
   clip-path: polygon(
     0 49%,
     8% 65%,
@@ -53,7 +53,7 @@
   display: grid;
   justify-items: center;
   color: #ffdb98;
-  text-shadow: 0 3px 16px #050919;
+  text-shadow: 0 3px 16px #0c0703;
 }
 .havenBrand img {
   height: clamp(90px, 24vh, 190px);
@@ -69,26 +69,26 @@
 }
 .havenBrand small {
   margin-top: 32px;
-  border: 1px solid #46738a;
+  border: 1px solid var(--bronze);
   border-radius: 24px;
-  background: #061329cc;
-  color: #abf4e6;
+  background: #160f09cc;
+  color: var(--ivory);
   font-weight: 700;
   padding: 9px 17px;
 }
 .havenBrand small:before {
   content: '●';
   margin-right: 9px;
-  color: #69e4bc;
+  color: var(--jade);
 }
 #accountGate article,
 .bindCard {
   padding: 30px;
-  background: linear-gradient(150deg, #1c2d45, #0b1124 70%);
+  background: linear-gradient(150deg, var(--raised), var(--coal) 70%);
   border: 1px solid #c09052;
   border-radius: 18px;
   box-shadow:
-    inset 0 0 0 4px #0f1828,
+    inset 0 0 0 4px #0c0703,
     0 18px 52px #0007;
   overflow: auto;
   max-height: 94dvh;
@@ -97,7 +97,7 @@
 #accountGate header {
   text-align: center;
   letter-spacing: 0.25em;
-  color: #83dfd6;
+  color: var(--gold);
   font-size: 10px;
   font-weight: bold;
 }
@@ -110,7 +110,7 @@
 #accountGate p,
 .bindCard p {
   font-size: 12px;
-  color: #bdccde;
+  color: var(--ivory);
   text-align: center;
   margin: 10px 0 20px;
   line-height: 1.45;
@@ -122,8 +122,8 @@
 }
 #accountGate button,
 .bindCard button {
-  border: 1px solid #536079;
-  background: #233753;
+  border: 1px solid var(--bronze);
+  background: var(--bronze);
   padding: 12px;
   border-radius: 8px;
   font-weight: bold;
@@ -133,8 +133,8 @@
   border: none;
   border-radius: 0;
   background: none;
-  color: #a4b2cc;
-  border-bottom: 2px solid #35435b;
+  color: var(--ivory);
+  border-bottom: 2px solid var(--bronze);
 }
 #accountGate button[aria-pressed='true'] {
   color: var(--gold);
@@ -153,7 +153,7 @@
 .bindCard label {
   font-weight: bold;
   font-size: 12px;
-  color: #e0e7f8;
+  color: var(--ivory);
 }
 #accountGate label span,
 .bindCard span {
@@ -162,9 +162,9 @@
 }
 #accountGate input,
 .bindCard input {
-  background: #070f20;
+  background: var(--coal);
   padding: 12px 55px 12px 12px;
-  border: 1px solid #424c68;
+  border: 1px solid var(--bronze);
   border-radius: 7px;
   display: block;
   margin: 6px 0 12px;
@@ -205,7 +205,7 @@
   font-size: 14px;
 }
 .heroList small {
-  color: #83dfd6;
+  color: var(--gold);
 }
 #accountGate #leaveAccount,
 #accountGate #importLocal {
@@ -275,8 +275,8 @@
   display: inline-block;
   padding: 7px 13px;
   border-radius: 30px;
-  background: #13373f;
-  border: 1px solid #417d86;
+  background: var(--raised);
+  border: 1px solid var(--bronze);
   color: #acffeb;
   font-size: 12px;
 }

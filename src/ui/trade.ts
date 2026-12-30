@@ -1,7 +1,6 @@
 import { entry, inventory, itemSlot, itemTooltip, type Entry } from './items.ts'
 import type { Link } from '../link.ts'
 import { tradeable, type TradeCommand } from '../trade.ts'
-import './community.css'
 
 export function tradeUI(link: Link, announce: (s: string) => void, signal: AbortSignal) {
   const box = document.createElement('dialog')
@@ -79,7 +78,7 @@ export function tradeUI(link: Link, announce: (s: string) => void, signal: Abort
     const locked = mine.locked && theirs.locked
     const items = bag.filter((item) => item.gear || (item.qty && item.id <= -3 && item.id >= -5))
     box.innerHTML =
-      '<header>Direct trade <time>' +
+      '<header><button type="button" data-exit aria-label="Close trade">×</button>Direct trade <time>' +
       left +
       's</time></header>' +
       (d.accepted
@@ -145,7 +144,8 @@ export function tradeUI(link: Link, announce: (s: string) => void, signal: Abort
     box.onpointerover = box.onclick = show
     const step = box.querySelector<HTMLButtonElement>('[data-step]')
     if (step) step.onclick = () => send(!d.accepted ? 'accept' : locked ? 'confirm' : 'lock')
-    box.querySelector<HTMLButtonElement>('[data-cancel]')!.onclick = () => send('cancel')
+    for (const button of box.querySelectorAll<HTMLButtonElement>('[data-cancel],[data-exit]'))
+      button.onclick = () => send('cancel')
     box.oncancel = (e) => {
       e.preventDefault()
       send('cancel')

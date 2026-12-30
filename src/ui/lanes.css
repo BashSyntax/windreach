@@ -1,0 +1,1053 @@
+/* The safe rectangle is also the coordinate space used by the party dragger. */
+#hud {
+  --edge: clamp(12px, 1.4vw, 24px);
+  --side: clamp(276px, 25vw, 345px);
+  inset: max(var(--edge), env(safe-area-inset-top)) max(var(--edge), env(safe-area-inset-right))
+    max(var(--edge), env(safe-area-inset-bottom)) max(var(--edge), env(safe-area-inset-left));
+}
+#hudTop,
+#hudBase {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: grid;
+}
+#hudTop {
+  top: 0;
+  align-items: start;
+  grid-template-columns: var(--side) minmax(0, 1fr) var(--side);
+  gap: 12px;
+}
+#mission,
+#guidance,
+#mapTools > div,
+#commands,
+#mountDock {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+#mission {
+  gap: 16px;
+}
+#vitals {
+  display: flex;
+  align-items: center;
+  padding-bottom: 8px;
+}
+#avatar {
+  flex: none;
+}
+#avatar > svg {
+  width: 100%;
+  height: 100%;
+}
+#level {
+  background: var(--surface);
+}
+#stats {
+  min-width: 0;
+  flex: 1;
+}
+#name,
+#quest :is(h2, p, small),
+#zone,
+#target strong,
+#target footer,
+#routePill,
+#autoStatus,
+#arrival,
+#npc span,
+#mountBar button,
+#notifications div {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#name {
+  font-size: clamp(14px, 1.35vw, 19px);
+}
+.meter #hp {
+  background: linear-gradient(#ff8b74, var(--ruby) 42%, #a91623 62%, var(--ruby));
+}
+.meter #mp {
+  background: linear-gradient(#acdcff, var(--sapphire) 42%, #204dba 62%, var(--sapphire));
+}
+#questFrame {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 3px 12px;
+}
+#questFrame:has(#quest[hidden]),
+#grit:empty,
+#quest #checks:empty {
+  display: none;
+}
+#quest {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: start;
+  gap: 6px;
+  padding: 10px 4px 10px 9px;
+  text-align: left;
+}
+#questLog {
+  color: var(--amber);
+  flex: none;
+}
+#questLog svg {
+  width: 24px;
+  height: 24px;
+}
+#quest > div {
+  min-width: 0;
+  flex: 1;
+}
+#quest :is(h2, small, p) {
+  line-height: 1.4;
+}
+#quest h2 {
+  color: var(--gold);
+  font-size: 14px;
+}
+#quest small {
+  display: block;
+  font-size: 12px;
+}
+#quest #goal {
+  float: left;
+  margin-right: 6px;
+  color: var(--sand);
+}
+#routeStatus,
+#stopRoute {
+  color: var(--amber);
+}
+#stopRoute {
+  font-size: 18px;
+}
+#questFrame #foldQuest {
+  width: 36px;
+  flex: none;
+  font: 700 18px var(--sans);
+  color: var(--gold);
+  background: linear-gradient(90deg, transparent, #90622438);
+  border: 0;
+  border-left: 1px solid var(--bronze);
+  border-radius: 0;
+}
+#questFrame:has(.routing) {
+  border-color: var(--gold);
+}
+#guidance {
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
+#guidance > * {
+  max-width: 100%;
+  min-width: 0;
+}
+#north {
+  width: min(398px, 100%);
+}
+#compass {
+  width: 100%;
+}
+#target {
+  width: min(310px, 100%);
+  padding: 7px 14px;
+  border-radius: 4px 14px;
+  text-align: center;
+}
+#target header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--gold);
+}
+#target strong {
+  flex: 1;
+  font-size: 16px;
+  color: var(--ivory);
+}
+#target b,
+#target small,
+#target footer {
+  font-size: 12px;
+}
+#target div {
+  position: relative;
+  overflow: hidden;
+  height: 8px;
+  margin: 4px 0;
+  background: var(--ink);
+  border-radius: 5px;
+  box-shadow: 0 0 0 1px var(--bronze);
+}
+#target i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--gold);
+  transition: width 0.68s ease;
+}
+#target i + i {
+  --life: var(--ruby);
+  transition-duration: 0.16s;
+  background: linear-gradient(#fff7, transparent 45%, #3d070977 92%), var(--life);
+}
+#target.friendly i + i {
+  --life: var(--jade);
+}
+#target:is(.boss, .elite) {
+  border-color: var(--amber);
+  box-shadow:
+    var(--depth),
+    inset 0 0 18px #a2231691;
+}
+#target small:before {
+  content: '◆ ';
+  color: var(--ruby);
+}
+#target.elite small:before {
+  content: '✦ ';
+  color: var(--gold);
+}
+#target.boss small:before {
+  content: '♛ ';
+  color: var(--amber);
+}
+#target.friendly small:before {
+  color: var(--jade);
+}
+#routePill,
+#autoStatus {
+  position: relative;
+  border-radius: 999px;
+  padding: 7px 32px 7px 14px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--gold);
+}
+#autoStatus {
+  color: #ffda83;
+}
+#autoStatus:after,
+#routePill:after {
+  content: '×';
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  translate: 0 -50%;
+  font-size: 18px;
+}
+#routePill:not([hidden]) + #autoStatus {
+  display: none;
+}
+#arrival,
+#loanBadge,
+#ride,
+#grit {
+  padding: 5px 10px;
+  font-size: 12px;
+}
+#grit {
+  color: #a6ffcb;
+}
+#enterFull {
+  display: flex;
+  align-items: center;
+}
+#notifications {
+  z-index: 5;
+  pointer-events: none;
+}
+#notifications div {
+  margin: 0 0 4px;
+}
+#mapTools {
+  display: flex;
+  justify-self: end;
+  align-items: start;
+  gap: 16px;
+}
+#mapTools > div {
+  align-items: center;
+  gap: 7px;
+}
+#menuKey {
+  position: relative;
+  display: grid;
+  place-content: center;
+  width: 56px;
+  height: 56px;
+  font: 22px/1 var(--sans);
+  color: var(--gold);
+}
+#menuKey.notice:after {
+  top: 1px;
+  right: 1px;
+  width: 7px;
+  height: 7px;
+  border-width: 1px;
+  background: var(--amber);
+  border-color: #ffedbe;
+}
+#online {
+  border-radius: 999px;
+  padding: 3px 8px;
+  font: 700 11px var(--sans);
+}
+#online:before {
+  content: '● ';
+  color: var(--jade);
+  text-shadow: 0 0 5px #3eb47685;
+}
+#online:after {
+  content: ' Online';
+}
+#mini {
+  --radius: 76px;
+  position: relative;
+  display: block;
+  width: calc(2 * var(--radius));
+  aspect-ratio: 1;
+  padding: 5px;
+  margin-top: 4px;
+}
+#mini i {
+  transform-origin: 0 var(--radius);
+}
+#mini canvas {
+  display: block;
+}
+#mini strong {
+  top: -10px;
+}
+
+/* Desktop is a centered column. Touch moves the skill ring to its own grid cell. */
+#hudBase {
+  bottom: 0;
+  gap: 12px;
+  justify-items: center;
+  align-items: end;
+}
+#pad,
+#touch,
+#mountBar:empty,
+#prompts:not(:has(button:not([hidden]))),
+#mountDock:not(:has(button:not([hidden]), #ride:not([hidden]))) {
+  display: none;
+}
+#commands,
+#mountDock {
+  align-items: center;
+  max-width: 100%;
+}
+#commands {
+  gap: 12px;
+}
+#mountDock {
+  gap: 8px;
+}
+#prompts,
+#mountBar,
+#controls,
+#assist,
+#talk,
+#auto,
+#config,
+#prompts button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+#prompts,
+#mountBar {
+  gap: 8px;
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+#mountDock button {
+  min-height: 40px;
+  padding: 6px 12px;
+  gap: 7px;
+  font-weight: 700;
+  font-size: 13px;
+  border-radius: 3px 10px;
+}
+#mountBar button {
+  background:
+    linear-gradient(var(--gold), var(--gold)) left bottom/var(--ready) 3px no-repeat,
+    var(--surface);
+}
+#prompts button {
+  white-space: nowrap;
+}
+#prompts svg,
+#talk svg,
+#config svg {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  color: var(--gold);
+}
+#interact svg {
+  color: var(--jade);
+  filter: drop-shadow(0 0 4px #45eb8144);
+}
+#npc {
+  max-width: 210px;
+}
+#ride {
+  pointer-events: none;
+}
+#controls {
+  gap: 10px;
+}
+#talk,
+#assist {
+  height: 46px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 700;
+}
+#talk {
+  position: relative;
+  gap: 6px;
+  padding: 0 15px;
+}
+#talk sup {
+  position: absolute;
+  right: 0;
+  top: -5px;
+}
+#talk kbd {
+  order: 1;
+}
+#assist {
+  overflow: hidden;
+  border: 1.5px solid var(--brass);
+  padding: 0;
+}
+#assist button {
+  height: 100%;
+  border: 0;
+  box-shadow: none;
+  outline: 0 none transparent;
+  color: var(--gold);
+  background: transparent;
+}
+#assist button:active {
+  scale: 1;
+  filter: brightness(1.25);
+}
+#assist #auto {
+  border-radius: 999px 0 0 999px;
+  padding: 0 14px;
+  gap: 6px;
+  font-weight: 700;
+  letter-spacing: 0.075em;
+}
+#auto svg {
+  width: 17px;
+  height: 17px;
+}
+#assist #config {
+  border-radius: 0 999px 999px 0;
+  border-left: 1px solid rgba(200, 162, 88, 0.35);
+  width: 46px;
+  font-size: 23px;
+}
+#assist.running {
+  border-color: var(--gold);
+}
+#assist.running #auto {
+  background: linear-gradient(165deg, #fff1bc 0%, var(--amber) 47%, #d88719 100%);
+  color: #2c1705;
+  text-shadow: 0 1px 1px #fff4c580;
+}
+#assist.running #auto svg {
+  animation: orient 6s infinite linear;
+}
+#assist button:focus-visible {
+  box-shadow:
+    inset 0 0 0 2px var(--ivory),
+    inset 0 0 0 4px var(--bronze);
+}
+@keyframes orient {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #assist.running #auto svg {
+    animation: none;
+  }
+}
+#dock {
+  position: relative;
+}
+#quick {
+  gap: 12px;
+}
+#quick .ability,
+#touch .plate,
+#quick .ability i,
+#quick .ability > svg,
+#touch .plate svg {
+  border-radius: 50%;
+}
+#quick .ability {
+  margin: 0;
+}
+#quick .ability i {
+  pointer-events: none;
+}
+#quick .ability kbd {
+  right: -3px;
+  bottom: -4px;
+  border-radius: 8px;
+}
+#pips,
+#quantity {
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 0;
+  border-radius: 999px;
+  padding: 2px 5px;
+}
+#pips {
+  font:
+    700 10px/1 Georgia,
+    serif;
+}
+#quantity {
+  font-size: 12px;
+}
+#quick .a0 {
+  box-shadow:
+    var(--depth),
+    0 0 0 4px #d29f4977;
+}
+#touch .plate {
+  touch-action: none;
+  padding: 2px;
+  color: var(--ivory);
+}
+#touch svg {
+  padding: 4px;
+  background: var(--button);
+}
+#boost {
+  font-size: 24px;
+  color: var(--ink);
+}
+#hud:not(.mounted) :is(#lower, #boost) {
+  display: none;
+}
+#quick .tip {
+  pointer-events: none;
+  bottom: calc(100% + 12px);
+  z-index: 4;
+}
+@media (hover: hover) {
+  #quick .tip {
+    position: fixed;
+    bottom: 132px;
+    left: calc(50% + 160px);
+    width: 198px;
+  }
+}
+#hud:has(#overlay:not([hidden])) :is(#chat:has(#chatForm[hidden]), #hudBase, #party),
+#hud:has(#chatForm:not([hidden])) #party {
+  visibility: hidden;
+}
+@media (max-width: 1100px) {
+  #chat:has(#chatForm[hidden]) {
+    width: calc(50% - 302px);
+  }
+  #chat:has(#chatForm[hidden]) nav {
+    display: none;
+  }
+}
+@media (pointer: coarse), (max-width: 960px), (max-height: 540px) {
+  #hud {
+    --edge: 9px;
+    --side: clamp(194px, 26vw, 252px);
+    --ring: clamp(225px, 29vw, 265px);
+    --pad-size: clamp(120px, 17vw, 166px);
+  }
+  #hudTop {
+    gap: 8px;
+  }
+  #mission {
+    gap: 7px;
+  }
+  #vitals {
+    padding-bottom: 4px;
+  }
+  #avatar {
+    width: 52px;
+    height: 52px;
+    padding: 2px;
+  }
+  #level {
+    width: 21px;
+    height: 21px;
+    bottom: -5px;
+    font-size: 11px;
+    border-width: 1px;
+  }
+  #stats {
+    gap: 2px;
+  }
+  #name {
+    font-size: 12px;
+    line-height: 15px;
+    letter-spacing: 0;
+  }
+  .meter {
+    height: 16px;
+  }
+  .meter b {
+    font-size: 10px;
+    line-height: 16px;
+  }
+  .meter svg {
+    left: 9px;
+    width: 12px;
+    height: 12px;
+  }
+  #quest {
+    padding: 6px 2px 6px 5px;
+    gap: 3px;
+  }
+  #questLog svg {
+    width: 16px;
+    height: 18px;
+  }
+  #quest h2 {
+    font-size: 12px;
+    letter-spacing: 0;
+  }
+  #quest #task,
+  #quest small {
+    font-size: 10.5px;
+    line-height: 15px;
+  }
+  #questFrame #foldQuest {
+    width: 32px;
+  }
+  #questFrame {
+    min-height: 36px;
+  }
+  #quest #task {
+    line-height: 14px;
+  }
+  #guidance {
+    gap: 5px;
+  }
+  #north {
+    width: 235px;
+  }
+  #compass {
+    height: 28px;
+  }
+  .tick.major {
+    height: 18px;
+    font-size: 11px;
+  }
+  #zone {
+    font-size: 12px;
+    line-height: 14px;
+    letter-spacing: 0.07em;
+    margin: 0;
+  }
+  #target {
+    padding: 5px 10px;
+    width: 258px;
+  }
+  #target strong {
+    font-size: 13px;
+  }
+  #target div {
+    height: 6px;
+    margin: 3px 0;
+  }
+  #target b,
+  #target small,
+  #target footer {
+    font-size: 10.5px;
+  }
+  #autoStatus,
+  #routePill {
+    padding: 6px 27px 6px 12px;
+    font-size: 11px;
+    min-height: 28px;
+  }
+  #mapTools {
+    gap: 10px;
+  }
+  #mini {
+    --radius: 44px;
+    padding: 3px;
+  }
+  #mini strong {
+    width: 19px;
+    font: 700 12px/17px var(--serif);
+    top: -7px;
+  }
+  #mini canvas {
+    border-width: 1px;
+  }
+  #mini i {
+    height: 3px;
+  }
+  #menuKey {
+    width: 46px;
+    height: 46px;
+    font-size: 18px;
+  }
+  #online:after {
+    content: none;
+  }
+  #notifications {
+    font-size: 11px;
+  }
+  #clock,
+  #ride,
+  #xp,
+  #quick .tip,
+  #hudBase kbd,
+  #chat:has(#chatForm[hidden]) {
+    display: none;
+  }
+
+  #hudBase {
+    grid-template-columns: var(--pad-size) minmax(0, 1fr) var(--ring);
+    gap: 10px;
+  }
+  #commands {
+    padding-bottom: 4px;
+    min-width: 0;
+  }
+  #prompts button,
+  #mountBar button {
+    min-height: 40px;
+    padding: 5px 9px;
+    gap: 4px;
+    font-size: 11px;
+  }
+  #prompts svg {
+    width: 17px;
+    height: 17px;
+  }
+  #npc {
+    max-width: 152px;
+  }
+  #talk,
+  #assist {
+    height: 44px;
+    font-size: 12px;
+  }
+  #talk {
+    padding: 0 12px;
+  }
+  #assist #auto {
+    padding: 0 10px;
+    gap: 4px;
+  }
+  #assist #config {
+    width: 43px;
+  }
+  #pad {
+    display: block;
+    position: relative;
+    width: 100%;
+    height: min(var(--pad-size), 34dvh);
+    pointer-events: auto;
+    touch-action: none;
+  }
+  #stick {
+    position: absolute;
+    left: calc(50% - 46px);
+    top: calc(50% - 46px);
+    display: grid;
+    place-items: center;
+    width: 92px;
+    height: 92px;
+    pointer-events: none;
+    border-radius: 50%;
+    border: 1px solid #d6ab62de;
+    background: radial-gradient(#1c140975 46%, #140f0b8c 48% 58%, #96713980 59%, #1c1309a8 62%);
+    box-shadow:
+      var(--bevel),
+      0 0 0 4px #1a100962;
+  }
+  #stick i {
+    width: 42px;
+    height: 42px;
+    border-radius: 50%;
+    background: radial-gradient(at 38% 28%, #fee4a5, #b3833d 52%, #40240b);
+    border: var(--frame);
+    box-shadow: var(--depth);
+  }
+  /* Coordinates are relative to a single ring, including jump and flight. */
+  #dock {
+    width: 100%;
+    aspect-ratio: 250/174;
+  }
+  #quick,
+  #touch {
+    display: contents;
+  }
+  #quick .ability,
+  #touch .plate {
+    --size: 18%;
+    position: absolute;
+    left: var(--x);
+    top: var(--y);
+    width: var(--size);
+    height: auto;
+    aspect-ratio: 1;
+    padding: 2px;
+  }
+  #quick .a0 {
+    --x: 45%;
+    --y: 42%;
+    --size: 30%;
+  }
+  .a1 {
+    --x: 22%;
+    --y: 74%;
+  }
+  .a2 {
+    --x: 21%;
+    --y: 43%;
+  }
+  .a3 {
+    --x: 29%;
+    --y: 12%;
+  }
+  .a4 {
+    --x: 53%;
+    --y: 0%;
+  }
+  .a7 {
+    --x: 78%;
+    --y: 7%;
+  }
+  .a5 {
+    --x: 0%;
+    --y: 74%;
+  }
+  .a6 {
+    --x: 0%;
+    --y: 43%;
+  }
+  #jump {
+    --x: 82%;
+    --y: 39%;
+  }
+  #lower {
+    --x: 81%;
+    --y: 72%;
+  }
+  #boost {
+    --x: 6%;
+    --y: 12%;
+  }
+  #quick .ability b {
+    font-size: 15px;
+  }
+  #quantity {
+    font-size: 11px;
+  }
+}
+@media (max-width: 700px) {
+  #hud {
+    --side: min(54vw, 236px);
+    --edge: 8px;
+    --ring: min(61vw, 247px);
+    --pad-size: min(32vw, 140px);
+  }
+  #hudTop {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 10px;
+  }
+  #mission {
+    display: contents;
+  }
+  #vitals {
+    align-self: start;
+  }
+  #questFrame {
+    grid-row: 2;
+    grid-column: 1/-1;
+    width: min(100%, 340px);
+    justify-self: center;
+  }
+  #guidance {
+    grid-row: 3;
+    grid-column: 1/-1;
+  }
+  #mapTools {
+    grid-row: 1;
+    grid-column: 2;
+    gap: 7px;
+  }
+  #mapTools > div {
+    gap: 4px;
+  }
+  #mini {
+    --radius: 36px;
+    margin-top: 3px;
+  }
+  #menuKey {
+    height: 44px;
+  }
+  #hudBase {
+    grid-template-columns: minmax(0, 1fr) var(--ring);
+    gap: 8px;
+  }
+  #commands {
+    grid-row: 1;
+    grid-column: 1/-1;
+  }
+  #pad {
+    height: var(--pad-size);
+  }
+}
+@media (max-height: 410px) {
+  #guidance:has(#target:not([hidden])) #north {
+    display: none;
+  }
+  #hud:has(#party:not([hidden])) #pad {
+    height: min(30dvh, 124px);
+  }
+}
+@media (max-height: 710px) and (max-width: 700px) {
+  #guidance:has(#target:not([hidden])) #north {
+    display: none;
+  }
+  #dock {
+    max-width: 208px;
+    justify-self: end;
+  }
+}
+/* Give reading surfaces exclusive access to the space they cover. */
+#hud:has(#chatForm:not([hidden])) #hudBase,
+#hud:has(#veil:not([hidden]), #finder:not([hidden])) :is(#party, #chat, #hudBase, #hudTop) {
+  visibility: hidden;
+}
+#hud.inBattle #questFrame {
+  display: none;
+}
+#hud.inBattle #mapTools {
+  grid-column: 3;
+}
+#quest #task {
+  white-space: normal;
+  text-wrap: balance;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+#questFrame #goal:empty,
+#hud.folded #questFrame #quest :is(p, small) {
+  display: none;
+}
+
+@media (pointer: coarse), (max-width: 960px), (max-height: 540px) {
+  #party:not(.compact) {
+    width: min(192px, var(--side));
+  }
+  #party header button {
+    height: 31px;
+  }
+  #hud #party div {
+    margin: 2px 0;
+    gap: 1px;
+  }
+  #hud #party div button {
+    padding: 3px 6px;
+  }
+  #party progress {
+    height: 4px;
+  }
+  #hud #party section {
+    max-height: 62px;
+  }
+  #quick .ability:is(.a1, .a2, .a3, .a4, .a7):not(.sealed) kbd {
+    display: grid;
+    right: 0;
+    bottom: 0;
+    min-width: 14px;
+    height: 14px;
+    padding: 0 2px;
+    font-size: 9px;
+    color: var(--gold);
+  }
+}
+@media (max-height: 540px) {
+  #hud:has(#chatForm:not([hidden])) :is(#mission, #guidance) {
+    visibility: hidden;
+  }
+}
+@media (max-height: 380px) {
+  #hud:has(#party:not([hidden])) #pad {
+    height: 96px;
+  }
+  #hud #party header button {
+    height: 31px;
+  }
+  #hud #party section {
+    max-height: 58px;
+  }
+}
+@media (max-width: 700px) {
+  #hud.inBattle #mapTools {
+    grid-column: 2;
+  }
+  #hud:has(#chatForm:not([hidden])) #guidance {
+    visibility: hidden;
+  }
+}
+
+#guidance :is(#toast, #incoming) {
+  position: static;
+  margin: 0;
+  max-width: 100%;
+}
+#guidance :is(#incoming:empty, #notifications:empty) {
+  display: none;
+}
+#notifications {
+  width: min(360px, 100%);
+}
+#guidance #incoming .row {
+  margin: 0;
+  text-align: left;
+}
+#hud:has(#overlay:not([hidden])) #notifications {
+  position: fixed;
+  top: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 42;
+  pointer-events: none;
+}
+@media (max-height: 500px) {
+  #notifications div {
+    font-size: 11px;
+    padding: 4px 7px;
+  }
+  #guidance:has(#incoming:not(:empty), #realmCall:not(:empty)) #north {
+    display: none;
+  }
+}

@@ -100,13 +100,45 @@ export function rosterUI(
   const handle = party.querySelector('header')!,
     toggleParty = handle.querySelector('button')!,
     rows = party.querySelector('section')!
+  // A legal closest point is the requested coordinate or an obstacle edge on
+  // each axis. Recompute only on drag, fold or a lane size change, never per tick.
+  const obstacles = app.querySelectorAll<HTMLElement>(
+    '#vitals,#questFrame,#guidance,#mapTools,#commands,#dock,#pad,#chat',
+  )
   function place(save = false) {
-    if (party.hidden) return
-    x = Math.max(4, Math.min(innerWidth - party.offsetWidth - 4, x))
-    y = Math.max(4, Math.min(innerHeight - party.offsetHeight - 4, y))
-    const menu = document.getElementById('menuKey')!.getBoundingClientRect()
-    if (y < menu.bottom + 26 && x + party.offsetWidth > menu.left - 5 && x < menu.right + 5)
-      y = menu.bottom + 26
+    if (party.hidden || !party.offsetWidth) return
+    const area = app.getBoundingClientRect()
+    const { width, height } = party.getBoundingClientRect()
+    const clampX = (v: number) => Math.max(area.left, Math.min(area.right - width, v))
+    const clampY = (v: number) => Math.max(area.top, Math.min(area.bottom - height, v))
+    const boxes = Array.from(obstacles, (el) => el.getBoundingClientRect()).filter(
+      (b) => b.width && b.height,
+    )
+    const xs = [clampX(x)],
+      ys = [clampY(y)]
+    for (const b of boxes) {
+      xs.push(clampX(b.left - width - 6), clampX(b.right + 6))
+      ys.push(clampY(b.top - height - 6), clampY(b.bottom + 6))
+    }
+    let best = Infinity,
+      left = xs[0],
+      top = ys[0]
+    for (const a of xs)
+      for (const b of ys) {
+        const d = (x - a) ** 2 + (y - b) ** 2
+        if (
+          d >= best ||
+          boxes.some(
+            (r) => a < r.right + 4 && a + width > r.left - 4 && b < r.bottom + 4 && b + height > r.top - 4,
+          )
+        )
+          continue
+        best = d
+        left = a
+        top = b
+      }
+    x = left
+    y = top
     party.style.transform = 'translate3d(' + x + 'px,' + y + 'px,0)'
     if (save)
       try {
@@ -146,7 +178,9 @@ export function rosterUI(
       place(true)
     }
   }
-  window.addEventListener('resize', () => place(), { signal })
+  const resize = new ResizeObserver(() => place())
+  for (const el of [app, party, ...obstacles]) resize.observe(el)
+  signal.addEventListener('abort', () => resize.disconnect(), { signal })
   function update() {
     const me = link.hero.name,
       { pending } = link.roster
@@ -247,7 +281,6 @@ export function rosterUI(
           )
         })
         .join('')
-      place()
       if (!panel.hidden) {
         panel.querySelector('.switches')!.innerHTML = ['Party', 'Friends', 'Requests', 'Online']
           .map((t) =>

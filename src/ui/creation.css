@@ -5,7 +5,7 @@
   z-index: 50;
   display: grid;
   place-items: center;
-  background: radial-gradient(ellipse at 30% 36%, #264358, #0a1524 62%, #040a13);
+  background: radial-gradient(ellipse at 30% 36%, var(--bronze), var(--coal) 62%, var(--ink));
   padding: max(10px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-left))
     max(10px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-right));
   overflow: auto;
@@ -55,7 +55,7 @@
   font-size: clamp(24px, 4.4vw, 54px);
   letter-spacing: 0.05em;
   color: #ffdda4;
-  text-shadow: 0 4px 18px #020817;
+  text-shadow: 0 4px 18px #0c0703;
 }
 #creation small,
 #archetype {
@@ -69,11 +69,11 @@
   font-size: 13px;
 }
 #creation form {
-  background: linear-gradient(130deg, #14273bee, #08121f);
+  background: linear-gradient(130deg, #160f09ee, var(--coal));
   padding: clamp(18px, 3vw, 36px);
   border: 1px solid #e0c28e55;
   border-radius: 18px;
-  box-shadow: 0 20px 55px #01071280;
+  box-shadow: 0 20px 55px #0c070380;
   max-height: 100%;
   overflow: auto;
 }
@@ -85,8 +85,8 @@
 #nickname {
   padding: 13px 8px;
   border-radius: 8px;
-  background: #07131f;
-  border: 1px solid #879fb64a;
+  background: var(--coal);
+  border: 1px solid #b991494a;
   min-width: 0;
   width: 100%;
   font-weight: 700;
@@ -99,12 +99,12 @@
 #roles button[aria-pressed='true'] {
   color: var(--hue);
   border-color: var(--hue);
-  background: #243347;
+  background: var(--raised);
 }
 #creation p {
   font-size: 13px;
   line-height: 1.55;
-  color: #c1cedd;
+  color: var(--ivory);
   margin: 14px 0;
 }
 #bars {
@@ -114,13 +114,13 @@
 #bars span {
   flex: 1;
   font-size: 11px;
-  color: #d1def0;
+  color: var(--ivory);
 }
 #bars i {
   display: block;
   height: 5px;
   margin-top: 6px;
-  background: linear-gradient(90deg, var(--hue) var(--stat), #314357 var(--stat));
+  background: linear-gradient(90deg, var(--hue) var(--stat), var(--bronze) var(--stat));
   border-radius: 5px;
 }
 #nickname {
@@ -147,7 +147,7 @@
 }
 #saved button {
   margin-bottom: 9px;
-  color: #97e6e1;
+  color: var(--gold);
 }
 @media (max-height: 540px) {
   #creation form {

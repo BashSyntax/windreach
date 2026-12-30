@@ -2,12 +2,9 @@ import * as R from '../progression.ts'
 import { kits, type Hero } from '../game.ts'
 import type { Link } from '../link.ts'
 import { roleIcon } from './icons.ts'
-import { bag, filters, sheet, weaponIcon } from './items.ts'
+import { bag, filters, sheet, weaponIcon, rarityInk } from './items.ts'
 import { paperdoll } from './doll.ts'
-import './menu.css'
-import './progression.css'
 
-const colors = ['#b3c4da', '#61e5ae', '#50c7ff', '#cd94ff', '#ffbd54']
 const num = (n: number) => Math.round(n * 100) / 100
 const delta = (d: number) =>
   d ? `<span class="${d > 0 ? 'gain' : 'loss'}">${d > 0 ? '▲ +' : '▼ '}${num(d)}</span>` : ''
@@ -30,13 +27,13 @@ function sigil(h: Hero, i: number) {
     'M26 12H38L50 51L32 44L14 51Z',
     'M32 8L48 29L32 55L16 29ZM32 16V46L41 29Z',
   ][i]
-  return `<svg viewBox="0 0 64 64" fill="none"><rect x="2" y="2" width="60" height="60" rx="11" fill="#111a31" stroke="${color}"/><circle cx="32" cy="32" r="24" stroke="${color}" stroke-dasharray="3 4"/><path fill="${color}" stroke="#ffefbd" stroke-width="2.5" stroke-linejoin="round" fill-rule="evenodd" d="${d}"/><path fill="white" d="M48 6l2 7 7 2-7 2-2 7-2-7-7-2 7-2Z"/></svg>`
+  return `<svg viewBox="0 0 64 64" fill="none"><rect x="2" y="2" width="60" height="60" rx="11" fill="var(--coal)" stroke="${color}"/><circle cx="32" cy="32" r="24" stroke="${color}" stroke-dasharray="3 4"/><path fill="${color}" stroke="#ffefbd" stroke-width="2.5" stroke-linejoin="round" fill-rule="evenodd" d="${d}"/><path fill="white" d="M48 6l2 7 7 2-7 2-2 7-2-7-7-2 7-2Z"/></svg>`
 }
 function equipment(h: Hero, items: R.Gear[], selected = 0) {
   return items
     .map(
       (i) =>
-        `<button class="piece" data-piece="${i.id}" style="--tier:${colors[i.tier]}" aria-pressed="${i.id === selected}">${!i.slot ? weaponIcon(i.job ?? h.role, i.tier) : sigil(h, [0, 1, 4, 5, 6, 1][i.slot])}<span>${R.slots[i.slot]} <b>+${i.plus}</b><small>Lv. ${i.level} · ${R.rarity[i.tier]}</small></span></button>`,
+        `<button class="piece" data-piece="${i.id}" style="--tier:${rarityInk[i.tier]}" aria-pressed="${i.id === selected}">${!i.slot ? weaponIcon(i.job ?? h.role, i.tier) : sigil(h, [0, 1, 4, 5, 6, 1][i.slot])}<span>${R.slots[i.slot]} <b>+${i.plus}</b><small>Lv. ${i.level} · ${R.rarity[i.tier]}</small></span></button>`,
     )
     .join('')
 }
@@ -113,7 +110,7 @@ const comparison = (a: R.Gear, b?: R.Gear) => {
     .join('　')
 }
 function banner(h: Hero, i: R.Gear) {
-  return `<strong style="color:${colors[i.tier]}">${R.rarity[i.tier]} · ${R.itemName(i, h.role)} +${i.plus}</strong><small>Item Lv. ${i.level} · ${i.worn ? 'Equipped' : 'In bag'}</small>`
+  return `<strong style="color:${rarityInk[i.tier]}">${R.rarity[i.tier]} · ${R.itemName(i, h.role)} +${i.plus}</strong><small>Item Lv. ${i.level} · ${i.worn ? 'Equipped' : 'In bag'}</small>`
 }
 function forge(h: Hero, item?: R.Gear, confirm = false) {
   if (!item) return 'No equipment. Hunt beasts for new gear.'

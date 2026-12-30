@@ -1,0 +1,659 @@
+/* One cascade entry point. Screen-specific layout and illustration live below
+   shared materials, controls and the HUD lanes, regardless of JS chunk order. */
+@import '../style.css' layer(screens);
+@import './account.css' layer(screens);
+@import './creation.css' layer(screens);
+@import './progression.css' layer(screens);
+@import './menu.css' layer(screens);
+@import './community.css' layer(screens);
+@import './encounters.css' layer(screens);
+@import './roost.css' layer(screens);
+@import './lanes.css';
+
+:root {
+  --ink: #0b0907;
+  --coal: #19120d;
+  --raised: #302217;
+  --ivory: #fff2d6;
+  --sand: #ddcca9;
+  --bronze: #6f5328;
+  --brass: #b99149;
+  --gold: #e6c273;
+  --ruby: #d94646;
+  --sapphire: #4a8fe7;
+  --jade: #3eb476;
+  --amber: #f0b94b;
+  --jade-light: color-mix(in srgb, var(--jade) 58%, white);
+  --sapphire-light: color-mix(in srgb, var(--sapphire) 62%, white);
+  --amethyst: #c084fc;
+  --surface:
+    radial-gradient(ellipse at 50% 8%, #a36b2514, transparent 68%, #08050340),
+    linear-gradient(155deg, rgba(20, 15, 11, 0.9), rgba(11, 9, 7, 0.95));
+  --bevel: inset 0 0 0 1px rgba(255, 224, 160, 0.14);
+  --frame: 1px solid var(--brass);
+  --depth: var(--bevel), 0 0 0 2px #160e07b8, 0 5px 13px #09050263;
+  --button: linear-gradient(#51392155, transparent 54%, #08040255), var(--surface);
+  --gilded: linear-gradient(#ffe5a0, var(--gold) 46%, #cd9136 97%);
+  --serif: Cinzel, Georgia, serif;
+  --sans: Inter, system-ui, sans-serif;
+  font: 500 14px var(--sans);
+  color: var(--ivory);
+  font-variant-numeric: tabular-nums;
+  color-scheme: dark;
+  accent-color: var(--amber);
+}
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--brass) var(--coal);
+}
+button,
+input,
+select,
+kbd,
+progress,
+time,
+#hud {
+  font-variant-numeric: tabular-nums;
+}
+h1,
+h2,
+h3,
+#name,
+#target strong,
+.popup header,
+dialog header,
+.menuTabs button,
+#drawer header,
+#party header,
+#social header strong,
+#accountGate header {
+  font-family: var(--serif);
+  letter-spacing: 0.035em;
+}
+button:enabled:active {
+  scale: 0.96;
+}
+button:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: none;
+  box-shadow:
+    inset 0 0 0 2px var(--gold),
+    inset 0 0 9px #ffd78475;
+}
+button:disabled {
+  cursor: default;
+}
+kbd,
+input:not([type='range'], [type='checkbox']),
+select {
+  background: var(--coal);
+  border: 1px solid var(--bronze);
+  color: var(--ivory);
+  border-radius: 5px;
+}
+dialog::backdrop,
+#overlay,
+#veil,
+#finder,
+.decision {
+  background: #09050280;
+}
+#accountGate,
+#creation {
+  background: radial-gradient(ellipse at 30% 35%, #573b20, #231811 42%, var(--ink) 80%);
+}
+#accountGate:after {
+  background: linear-gradient(#4d321d, var(--ink));
+}
+
+/* Framed windows, status plaques and nested decisions share the same edge. */
+:where(
+  dialog,
+  #panel,
+  .popup,
+  #drawer,
+  #finder article,
+  #accountGate article,
+  .atelier form,
+  .bindCard,
+  .decision > section,
+  #social,
+  #incoming .row,
+  #toast,
+  #party,
+  #questFrame,
+  #target,
+  #routePill,
+  #autoStatus,
+  #online,
+  #assist,
+  #talk,
+  #menuKey,
+  #mountDock button,
+  #ride,
+  #chat,
+  #arrival,
+  #loanBadge,
+  #enterFull,
+  #fullTip,
+  #notifications > div,
+  .tip,
+  #expeditions section:not(:empty),
+  #realmCall:not(:empty)
+) {
+  color: var(--ivory);
+  background: var(--surface);
+  border: var(--frame);
+  border-radius: 10px;
+  box-shadow: var(--depth);
+}
+:where(
+  dialog,
+  .popup,
+  #panel,
+  #drawer,
+  #finder article,
+  .decision > section,
+  #accountGate article,
+  .atelier form
+) {
+  overscroll-behavior: contain;
+  background-color: var(--ink);
+  box-shadow:
+    var(--bevel),
+    0 0 0 3px var(--ink),
+    0 0 0 4px var(--bronze),
+    0 18px 54px #070402ab;
+}
+:where(.popup, dialog, #panel, #drawer, #finder article, #accountGate article) > header {
+  color: var(--gold);
+}
+:where(
+    .popup,
+    dialog,
+    #panel,
+    #drawer,
+    #finder,
+    #accountGate,
+    #creation,
+    .bindCard,
+    #social,
+    #party,
+    #expeditions,
+    #chat,
+    #incoming,
+    .decision
+  )
+  button:not(.tile, .piece, [data-slot], [data-mount], [data-item]),
+#foldQuest {
+  border: 1px solid var(--bronze);
+  border-radius: 6px;
+  background: var(--button);
+  box-shadow: var(--bevel);
+  color: var(--ivory);
+  text-shadow: 0 1px 2px var(--ink);
+}
+:where(button):is(
+  .primary,
+  #begin,
+  #chatSend,
+  #openMerchant,
+  [data-confirm],
+  [data-submit],
+  [data-expedition='party'],
+  [data-expedition='raid'],
+  [data-step],
+  [data-op='accept'],
+  #repeatPatrol
+),
+#panel button.primary {
+  color: #271606;
+  text-shadow: none;
+  background: var(--gilded);
+  border-color: var(--gold);
+  box-shadow:
+    inset 0 1px 1px #fff4c4,
+    0 2px 4px #09040088;
+  font-weight: 700;
+}
+button:is(
+  [data-op='leave'],
+  [data-op='disband'],
+  [data-op='kick'],
+  [data-op='decline'],
+  [data-op='remove'],
+  [data-discard],
+  [data-destroy],
+  .danger,
+  #leaveAccount
+) {
+  background: linear-gradient(#69261e, #401412);
+  border-color: var(--brass);
+  color: #ffddba;
+}
+button:is([aria-pressed='true'], .chosen, .selected):not(.tile, .piece, #auto, [data-mount]),
+#panel .menuTabs button[aria-pressed='true'],
+#chat nav button[aria-pressed='true'] {
+  background: linear-gradient(#694519, #35200e);
+  color: #ffdf94;
+  border-color: var(--gold);
+  box-shadow:
+    var(--bevel),
+    inset 0 0 10px #f0b94b3b;
+  text-shadow: 0 1px 2px var(--ink);
+}
+button:is(
+  #close,
+  #closeMenu,
+  #chatClose,
+  [data-exit],
+  [data-expedition='close'],
+  [data-op='close'],
+  [aria-label='Close inspection']
+),
+.popup header button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 50%;
+  color: var(--gold);
+  font: 500 23px/1 var(--sans);
+  border: var(--frame);
+}
+#drawer #closeMenu {
+  position: absolute;
+  right: 0;
+  top: 0;
+}
+:where(dialog, .popup, #panel) button:not(.tile, .piece):disabled {
+  opacity: 0.56;
+}
+:where(
+  #merchant .counter section,
+  #trade article,
+  #finder .routes > div,
+  .popup .row,
+  #panel .talent,
+  #panel .metrics details,
+  #merchant .inspector,
+  #panel .lesson,
+  #panel .purse
+) {
+  background: linear-gradient(130deg, #462f194f, #100b07a1);
+  border-color: var(--bronze);
+}
+#merchant .tile[aria-pressed='true'],
+#trade .tile[aria-pressed='true'] {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--gold);
+}
+#merchant [data-submit],
+#merchant [data-add],
+#merchant [data-return] {
+  min-height: 34px;
+}
+#merchant .counter section,
+#merchant .sellGrid,
+#merchant .filters select,
+#chatForm,
+#panel .columns > *,
+#finder .routes > div {
+  min-width: 0;
+}
+#merchant .filters select,
+#finder select {
+  max-width: 100%;
+  padding: 6px;
+}
+#merchant .sellGrid,
+#merchant .inspector,
+#content,
+#messages,
+#party section,
+#drawer {
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+#finder {
+  position: fixed;
+  z-index: 10;
+}
+#expeditions:has(#finder:not([hidden])) {
+  z-index: 50;
+}
+#finder article {
+  max-height: calc(100% - 20px);
+}
+#finder header {
+  padding-inline: 32px;
+}
+#veil {
+  position: fixed;
+  display: grid;
+  place-items: center;
+  z-index: 41;
+}
+#drawer {
+  position: relative;
+  inset: auto;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  padding: 12px;
+  width: min(356px, 96%);
+  max-height: calc(100% - 12px);
+}
+#drawer header {
+  position: relative;
+  line-height: 36px;
+  margin: 0 0 7px;
+}
+#drawer > div {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+#drawer > div button {
+  height: clamp(64px, 20dvh, 88px);
+  padding-bottom: 7px;
+}
+#drawer footer {
+  display: grid;
+  grid-template-columns: 1fr 1.3fr;
+  gap: 6px;
+  margin-top: 6px;
+}
+#drawer footer b:not(:empty) {
+  position: static;
+}
+#drawer footer button {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  margin-top: 0;
+  height: 38px;
+  padding: 0;
+  align-content: center;
+  color: var(--gold);
+}
+#drawer kbd {
+  height: 15px;
+  min-width: 14px;
+  padding: 1px;
+  background: none;
+  box-shadow: none;
+  border: 0;
+}
+#drawer b:not(:empty),
+#talk sup,
+#chat sup {
+  font: 700 10px/15px var(--sans);
+  color: var(--ink);
+  background: var(--gilded);
+  padding: 0 5px;
+  border-radius: 999px;
+  text-shadow: none;
+}
+#drawer svg {
+  width: 28px;
+  height: 28px;
+  color: var(--gold);
+}
+#drawer button:hover,
+#menuKey:hover {
+  border-color: var(--gold);
+}
+#overlay {
+  z-index: 40;
+}
+#hud .popup {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  max-height: calc(100% - 12px);
+  max-width: calc(100% - 12px);
+  z-index: 36;
+}
+#shop > button,
+#elder > button {
+  padding: 9px;
+  margin-block: 2px;
+}
+#shop > button {
+  width: 100%;
+}
+#network .switches {
+  flex-wrap: wrap;
+  gap: 4px;
+}
+#party {
+  position: fixed;
+  z-index: 8;
+}
+#party header {
+  background: linear-gradient(#65441f72, transparent);
+  color: var(--gold);
+}
+#party header button {
+  background: none;
+  border: 0;
+  box-shadow: none;
+  color: var(--gold);
+}
+#party progress {
+  accent-color: var(--jade);
+}
+#party div {
+  margin: 4px 0;
+}
+#party section {
+  max-height: min(175px, 24dvh);
+}
+#party.compact {
+  border-radius: 999px;
+}
+#chat {
+  padding: 5px;
+  pointer-events: auto;
+  overflow: hidden;
+}
+#chat:has(#chatForm[hidden]) {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: min(310px, calc(50% - 300px));
+  min-width: 0;
+}
+#chat nav,
+#chatForm,
+#chat #messages,
+#chat #messages p {
+  background: transparent;
+  border: 0;
+}
+#chat #messages {
+  margin: 0;
+  overflow-y: auto;
+}
+#chat nav {
+  padding: 0 0 3px;
+  gap: 4px;
+}
+#chat nav button {
+  min-width: 0;
+  font-size: 11px;
+  padding-inline: 1px;
+}
+#chatForm {
+  padding: 4px 0 0;
+}
+#chat #recipient {
+  max-width: 24%;
+  color: #ffcae5;
+  overflow: hidden;
+}
+#chat #entry {
+  padding-inline: 7px;
+}
+#chat #messages [data-channel='Party'],
+#chat #messages [data-channel='Party'] b {
+  color: var(--jade-light);
+}
+#chat #messages [data-channel='Whisper'] {
+  color: #ffcae5;
+}
+@media (max-height: 500px) {
+  #drawer {
+    padding: 6px 10px;
+    align-self: end;
+    margin-bottom: 8px;
+  }
+  #drawer header {
+    margin-bottom: 3px;
+  }
+  #drawer > div {
+    gap: 4px;
+  }
+  #drawer > div button {
+    height: clamp(52px, calc((100dvh - 140px) / 3), 74px);
+    gap: 2px;
+    padding-bottom: 4px;
+  }
+  #drawer svg {
+    width: 24px;
+    height: 24px;
+  }
+  #drawer kbd {
+    display: none;
+  }
+  #drawer footer button {
+    height: 34px;
+  }
+  #merchant[open] {
+    grid-template-rows: auto auto minmax(0, 1fr) 48px auto;
+  }
+  #merchant .checkout button,
+  #merchant .counter button:not(.tile) {
+    min-height: 28px;
+    padding-block: 4px;
+  }
+  #merchant .filters select {
+    padding-block: 3px;
+  }
+}
+
+#trade header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+#trade header [data-exit] {
+  order: 1;
+}
+#trade header time {
+  margin-left: auto;
+}
+#trade footer {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+#trade footer small {
+  flex: 1;
+  min-width: 90px;
+}
+#trade footer button {
+  padding-inline: 9px;
+}
+#trade form label {
+  min-width: 0;
+}
+#trade .offerGrid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+#trade section {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+#trade .picker,
+#trade form {
+  min-width: 0;
+}
+#hud #realmCall:not(:empty) {
+  position: static;
+  max-width: 100%;
+  font-size: 12px;
+  padding: 6px;
+}
+#realmCall button {
+  padding: 6px 8px;
+  margin-left: 4px;
+}
+#hud:has(#overlay:not([hidden]), #finder:not([hidden]), #veil:not([hidden])) #realmCall {
+  display: none;
+}
+#hud:has(#veil:not([hidden])) #menuKey {
+  visibility: hidden;
+}
+@media (max-width: 560px) {
+  #trade article {
+    padding: 6px;
+  }
+  #trade input[type='number'] {
+    width: 76px;
+  }
+  #trade header {
+    font-size: 15px;
+  }
+}
+
+#hud #networkPill {
+  color: var(--ivory);
+  border: var(--frame);
+  background: var(--surface);
+}
+#networkPill:before {
+  content: '● ';
+  color: var(--jade);
+}
+#accountGate .havenBrand small {
+  color: var(--ivory);
+}
+#accountGate .havenBrand small:before {
+  color: var(--jade);
+}
+#panel .readout span {
+  background: var(--raised);
+}
+#panel button:is([data-clear], [data-junk], [data-sell], [data-refund]),
+#trade [data-cancel] {
+  border-color: var(--bronze);
+  background: linear-gradient(#57241b, #371613);
+  color: #ffddc4;
+}
+#panel:not(:has(.menuTabs)) > header,
+.popup > header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--surface);
+}
+#panel .menuTabs {
+  background: var(--coal);
+}
+#panel #title {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 560px) {
+  #drawer footer {
+    grid-template-columns: 1fr 1.6fr;
+  }
+  #panel #title {
+    font-size: 16px;
+  }
+  #panel .menuTabs {
+    gap: 3px;
+  }
+  #panel .menuTabs button {
+    font-size: 10.5px;
+  }
+}

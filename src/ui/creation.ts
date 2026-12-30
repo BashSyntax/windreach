@@ -2,7 +2,6 @@ import * as T from 'three'
 import { classInfo, roles, validName, type Role } from '../classes.ts'
 import { knight } from '../world/models.ts'
 import { disposeTree } from '../world/mesh.ts'
-import './creation.css'
 
 import type { Entry, StorageProvider } from '../backend/protocol.ts'
 export async function chooseCharacter(storage: StorageProvider, initial?: Partial<Entry>): Promise<Role> {

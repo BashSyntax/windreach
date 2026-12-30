@@ -14,10 +14,10 @@
   box-sizing: border-box;
   border: 1px solid #dbac67;
   border-radius: 12px;
-  background: linear-gradient(140deg, #18213af7, #100c1df5);
+  background: linear-gradient(140deg, #160f09f7, #160f09f5);
   box-shadow:
     0 6px 20px #0006,
-    inset 0 0 0 3px #15162d;
+    inset 0 0 0 3px #0c0703;
   padding: 13px;
 }
 #expeditions button,
@@ -27,7 +27,7 @@
   cursor: pointer;
   padding: 9px;
   color: #ffe7a2;
-  background: linear-gradient(#463655, #231e39);
+  background: linear-gradient(var(--bronze), var(--raised));
   border: 1px solid #ae8654;
   border-radius: 7px;
   pointer-events: auto;
@@ -46,7 +46,7 @@
 #finder {
   position: absolute;
   inset: 0;
-  background: #0c0616a8;
+  background: #160f09a8;
   display: grid;
   place-items: center;
   pointer-events: auto;
@@ -77,8 +77,8 @@
 .routes > div {
   padding: 14px;
   border-radius: 9px;
-  border: 1px solid #ab82ce77;
-  background: radial-gradient(ellipse at top, #523876, #221935);
+  border: 1px solid #b9914977;
+  background: radial-gradient(ellipse at top, var(--bronze), var(--coal));
 }
 .routes > div + div {
   background: radial-gradient(ellipse at top, #822e29, #26131f);
@@ -96,11 +96,11 @@
 #prize p {
   font-weight: 500;
   line-height: 1.4;
-  color: #e3ddf6;
+  color: var(--ivory);
 }
 .routes select {
   width: 100%;
-  background: #261733 !important;
+  background: var(--coal) !important;
 }
 #expeditions :is(#realmCall, #prompt, #prize, #encounterBar) {
   left: 50%;
@@ -154,13 +154,17 @@
   content: '';
   position: absolute;
   inset: 0;
-  background: repeating-linear-gradient(90deg, transparent 0 calc(20% - 2px), #27162f calc(20% - 2px) 20%);
+  background: repeating-linear-gradient(
+    90deg,
+    transparent 0 calc(20% - 2px),
+    var(--coal) calc(20% - 2px) 20%
+  );
 }
 .break {
   height: 4px;
 }
 .break i {
-  background: #7ee7ff;
+  background: var(--brass);
 }
 #scores:not(:empty) {
   right: 12px;
@@ -178,7 +182,7 @@
   background: linear-gradient(90deg, #85463c var(--share), #ffffff0c var(--share));
 }
 #scores div.mine {
-  color: #76efff;
+  color: var(--gold);
   outline: 1px solid;
 }
 #scores button {

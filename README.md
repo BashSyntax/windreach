@@ -168,6 +168,7 @@ Follow the road east through Verdant Meadow and Ironwood Plains. After flight tr
 | 1–5 | Use class techniques in the order listed above |
 | G, T while riding | Mount skills on owned mounts. Shift + G gathers crystals |
 | G, H or 6 | Gather a crystal with G or drink a potion with H or 6 |
+| L, tap E | Collect pending loot with L or interact with a nearby NPC or portal with E |
 | Z, Esc | Toggle Auto with Z or stop it with Esc |
 | V | Mount collection, previews and riding |
 | O | Open Social |
@@ -178,7 +179,7 @@ Use **/w Name message** or select a rider and open Whisper. Tap an incoming send
 
 Press **S** to turn toward the camera. Releasing movement keeps the last heading. **Q/E** and mouse drag orbit the stationary hero or hovering dragon. A ground click sets a destination and WASD cancels it. On Skywing, combine **Shift** with **Space** to power climb or **C** to dive.
 
-Use the gear next to **AUTO** to configure movement, basic combos, individual skills, looting and potion use. Settings persist in this browser. Auto drinks below 55% HP by default, adjustable from 25% to 80%. Manual movement, a jump or a manual skill pauses Auto for 1.2 seconds. Click-to-move keeps priority until arrival. Guided travel cancels on takeover. To fight the Titan with Auto, enable it inside the arena.
+The compass lights up amber while **AUTO** is on. Tap the status ribbon below the target to cancel hunting or navigation. Use the gear next to **AUTO** to configure movement, basic combos, individual skills, looting and potion use. Settings persist in this browser. Auto drinks below 55% HP by default, adjustable from 25% to 80%. Manual movement, a jump or a manual skill pauses Auto for 1.2 seconds. Click-to-move keeps priority until arrival. Guided travel cancels on takeover. To fight the Titan with Auto, enable it inside the arena.
 
 Click another rider to invite them or send a friend request. **O** opens Party, Friends and Requests. Requests expire after 30 seconds. Only acceptance confirms membership. Mira and Bram are patrol NPCs. Only connected players can receive invitations. The green counter below Menu counts distinct character IDs on the private Realtime Presence channel. Online friends persist in the realm database and parties last for the session.
 
@@ -221,10 +222,17 @@ Assassin fights around 3 blocks from an enemy. Shadow Step closes gaps of up to 
 | `npm run playtest:heroes` | Build and test creation, combat, Stables, First Bridle, all ten mounts and WebGL resource counts in Chrome |
 | `npm run playtest:creatures` | After building, check the LAN preview, monster lifecycle, combat and touch controls in Chrome |
 | `node tests/merchant.mjs` | Stress the sale grids with 96 pieces of gear across three viewport sizes |
+| `npm run playtest:hud` | Check combat control spacing, keyboard lift, themed panels and 10 seconds of combat per viewport in Chrome using the local Supabase fixture |
 | `npm run playtest:online -- --ridge` | Check the completed tracker, maps, combat frame rate and HTTP activity in every new region |
 | `npm run format` | Format TypeScript, CSS and tests |
 
 The browser test captures PNGs in `playtest/`, records a short frame-rate sample, and checks Warrior controls, target selection, social actions, combat XP, missing crafting materials, chat, flight, a level-up and save restoration. Mobile checks emulate touch and viewport size in desktop Chrome. Hardware performance varies.
+
+### HUD layout checks
+
+`src/ui/windreach.css` defines the shared materials, typography, controls and panel treatments. `src/ui/lanes.css` positions the HUD inside the safe area. Add world interactions to `#prompts` and navigation or combat status to `#guidance`. Keep independent controls in normal flow within their lane.
+
+Run `npm run playtest:hud` with Chrome installed. The test seeds a local Ironwood encounter, party, crystal and pending loot, then activates AUTO through the UI. It checks viewport bounds and intersections between independent controls, including children of composite panels. It also checks both halves of AUTO and the flight ring, opens the drawer and game panels, and measures combat while tracking HTTP requests. Captures use `playtest/hud-<width>-<screen>.png` at widths 1280, 915, 844, 740 and 390. For a layout-only iteration, run `npm run playtest:hud -- --layout-only` to skip the timed sample.
 
 ## Scope
 

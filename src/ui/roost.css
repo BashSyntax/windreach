@@ -5,7 +5,7 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: linear-gradient(140deg, #31282b, #151522 54%, #100f18);
+  background: linear-gradient(140deg, #31282b, var(--coal) 54%, var(--ink));
   border: 2px solid #cba467;
 }
 #hud #panel:has(.stable) header {
@@ -27,7 +27,7 @@
   overflow: auto;
   min-width: 0;
   scrollbar-width: thin;
-  scrollbar-color: #946d45 #171526;
+  scrollbar-color: #946d45 var(--coal);
   padding: 3px;
 }
 #hud #collection .roost button {
@@ -57,7 +57,7 @@
   flex-direction: column;
   border: 1px solid #55474a;
   border-radius: 7px;
-  background: #141320;
+  background: var(--coal);
 }
 .roster article.chosen {
   border-color: var(--tier);
@@ -88,7 +88,7 @@
 }
 #mountStage {
   height: clamp(180px, 33dvh, 265px);
-  background: radial-gradient(ellipse at 52% 62%, #737e96, #293356 48%, #111322 89%);
+  background: radial-gradient(ellipse at 52% 62%, #737e96, var(--bronze) 48%, var(--coal) 89%);
   border: 1px solid #a58149;
   border-radius: 10px;
   overflow: hidden;
@@ -101,7 +101,7 @@
 }
 .recipe {
   font-size: 12px;
-  background: #12121a;
+  background: var(--ink);
   padding: 9px;
   border-radius: 6px;
 }
@@ -129,24 +129,6 @@
   color: #ffac8c;
   font-size: 12px;
 }
-#mountBar {
-  position: absolute;
-  bottom: 157px;
-  z-index: 2;
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
-  gap: 5px;
-  pointer-events: auto;
-}
-#hud #mountBar button {
-  font-size: 12px;
-  padding: 7px;
-  background: #1e1925e8;
-  color: #ffe0a4;
-  border: 1px solid #ce9955;
-  border-radius: 6px;
-}
 #hud #reveal {
   z-index: 35;
   pointer-events: none;
@@ -160,13 +142,6 @@
   }
   #hud #panel .stable {
     padding: 4px;
-  }
-  #mountBar {
-    bottom: 56px;
-  }
-  #hud #mountBar button {
-    font-size: 10px;
-    max-width: 120px;
   }
   #hud .roost h3 {
     font-size: 13px;
@@ -190,15 +165,6 @@
   .recipe > div {
     grid-template-columns: 1fr;
   }
-  #mountBar {
-    bottom: 165px;
-  }
-}
-#hud:has(#mountBar:not(:empty)) #interact {
-  bottom: 35%;
-}
-#hud:has(#mountBar:not(:empty)) #grit {
-  bottom: 100%;
 }
 #hud .roost button:disabled {
   opacity: 0.52;
@@ -210,7 +176,7 @@
 }
 #mountStage {
   position: relative;
-  background: radial-gradient(ellipse at 50% 68%, #606887, #242d50 54%, #0e1020 91%);
+  background: radial-gradient(ellipse at 50% 68%, var(--bronze), var(--raised) 54%, var(--coal) 91%);
 }
 #mountStage:after {
   content: '↔ Drag to rotate';
@@ -219,139 +185,11 @@
   right: 9px;
   pointer-events: none;
   font-size: 10px;
-  color: #c3c8df;
+  color: var(--ivory);
 }
 @media (max-height: 520px) {
   #mountStage:after {
     font-size: 9px;
-  }
-}
-#hud #mountDock {
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
-  bottom: calc(12px + env(safe-area-inset-bottom));
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  pointer-events: none;
-  z-index: 3;
-  max-width: 96vw;
-  width: max-content;
-}
-#hud #mountDock > :is(#npc, #interact, #take, #ride, #mountBar) {
-  position: static !important;
-  transform: none !important;
-  margin: 0;
-  max-width: 100%;
-  white-space: normal;
-  text-align: center;
-}
-#hud #mountDock button {
-  pointer-events: auto;
-}
-#hud #mountDock #mountBar:empty {
-  display: none;
-}
-#hud #mountDock #mountBar button {
-  min-height: 36px;
-  background:
-    linear-gradient(#74eeff, #74eeff) left bottom/var(--ready) 3px no-repeat,
-    #131d31;
-}
-#hud #mountDock #ride:not([hidden]) {
-  display: block;
-}
-#hud #menuKey #online {
-  position: absolute;
-  top: calc(100% + 3px);
-  left: 50%;
-  transform: translateX(-50%);
-  border: 1px solid #597780;
-  border-radius: 16px;
-  background: #071629ed;
-  color: white;
-  font: 600 11px/17px system-ui;
-  padding: 0 6px;
-  white-space: nowrap;
-  pointer-events: auto;
-}
-#online:before {
-  content: '● ';
-  color: #67ffbc;
-  text-shadow: 0 0 6px #21db86;
-}
-@media (min-width: 1000px) {
-  #online:after {
-    content: ' Online';
-  }
-}
-@media (pointer: coarse), (max-width: 620px) {
-  #hud #mountDock #ride:not([hidden]) {
-    display: none;
-  }
-}
-#world {
-  touch-action: none;
-}
-@media (pointer: fine) and (min-width: 621px) {
-  #hud #mountDock {
-    padding-bottom: 104px;
-  }
-}
-@media (max-width: 560px) {
-  #hud #mountDock {
-    padding-bottom: 178px;
-  }
-}
-/* The portrait joystick receives touches across its full 132px pad. */
-@media (max-width: 560px) and (orientation: portrait) {
-  #hud #mountDock:has(#mountBar button) {
-    left: calc(50% + 66px);
-    max-width: calc(100vw - 148px);
-  }
-}
-#hud #mountDock #ride {
-  pointer-events: none;
-}
-@media (pointer: coarse) and (min-width: 561px) {
-  #hud #mountDock:has(#mountBar button) {
-    padding-bottom: 54px;
-  }
-}
-#hud:has(#overlay:not([hidden])) #mountDock {
-  visibility: hidden;
-}
-#hud #mountDock #mountBar {
-  flex-wrap: wrap;
-  justify-content: center;
-}
-
-#hud #questLog {
-  pointer-events: auto;
-  border-bottom: 1px solid #eacc88;
-  color: #ffdf92;
-}
-#hud #routePill {
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
-  top: 17%;
-  max-width: 42%;
-  font: 600 12px Inter;
-  border: 1px solid #72e8d998;
-  background: #071a29e8;
-  color: #a3fff0;
-  border-radius: 22px;
-  padding: 7px 14px;
-}
-@media (max-width: 600px) {
-  #hud #routePill {
-    top: 28%;
-    max-width: 84%;
-    width: max-content;
-    font-size: 11px;
   }
 }
 #hud .contracts [data-priority='0'] {
@@ -366,7 +204,7 @@
   font-weight: 750;
 }
 #hud .contracts [data-priority='2'] {
-  color: #a9b7c6;
+  color: var(--ivory);
   opacity: 0.74;
 }
 #hud .history[hidden],
@@ -391,7 +229,7 @@
 #hud .atlasKey select {
   font: 600 14px Inter;
   color: #ffe2a4;
-  background: #15273e;
+  background: var(--raised);
   padding: 9px;
   border-radius: 6px;
   border: 1px solid #977844;
@@ -404,7 +242,7 @@
   scrollbar-width: thin;
 }
 #zoneNotes h4 {
-  color: #8ed4ff;
+  color: var(--gold);
   margin: 12px 0 4px;
   text-transform: uppercase;
   letter-spacing: 0.09em;
@@ -426,7 +264,7 @@
   text-align: center;
   border: 1px solid #d9af79;
   border-radius: 12px;
-  background: radial-gradient(ellipse at 50% -5%, #8752bd, #2a2247 50%, #101525);
+  background: radial-gradient(ellipse at 50% -5%, #8752bd, var(--raised) 50%, var(--coal));
 }
 #hud .orbBanner h3 {
   font: 700 22px Cinzel;
@@ -443,7 +281,7 @@
 }
 #rateInfo,
 #ritual {
-  background: #101428;
+  background: var(--coal);
   color: white;
   border: 1px solid var(--glow, #dbb880);
   border-radius: 16px;
@@ -455,12 +293,12 @@
 }
 #rateInfo::backdrop,
 #ritual::backdrop {
-  background: #020415db;
+  background: #160f09db;
 }
 #ritual button,
 #rateInfo button {
   border-radius: 8px;
-  background: #263453;
+  background: var(--bronze);
   color: white;
   border: 1px solid var(--glow, #c5a065);
   padding: 10px 15px;
@@ -470,7 +308,7 @@
   min-height: min(390px, 88dvh);
   color: var(--glow);
   overflow: hidden;
-  background: radial-gradient(circle, #353365, #090b1a 72%);
+  background: radial-gradient(circle, var(--bronze), var(--ink) 72%);
 }
 #ritual #skip,
 #ritual #dismiss {
@@ -532,7 +370,7 @@
     inset 0 0 30px;
 }
 .runes {
-  color: #d3caff;
+  color: var(--ivory);
   line-height: 190px;
   animation: charge 0.94s ease-in forwards;
 }
@@ -553,7 +391,7 @@
   animation-name: pillar;
 }
 .mythic .pillar {
-  background: linear-gradient(90deg, transparent, crimson, cyan, white, crimson, transparent);
+  background: linear-gradient(90deg, transparent, var(--ruby), var(--amber), white, crimson, transparent);
 }
 #ritual.mythic:not(.shown) {
   animation: tremor 0.07s 0.95s 7 alternate;
@@ -616,13 +454,6 @@
     animation: none !important;
   }
 }
-#quest:before {
-  pointer-events: none;
-}
-#hud #questLog {
-  position: relative;
-  z-index: 1;
-}
 #hud .atlasKey .primary,
 #hud .orbBanner .primary,
 #hud .contracts [data-priority='0'] button {
@@ -643,13 +474,6 @@
 #hud #zoneNotes p {
   line-height: 1.55;
 }
-#hud:has(#overlay:not([hidden]) :is(.stable, .summoning)) #chat:has(#chatForm[hidden]) {
-  display: none;
-}
-#hud:has(#overlay:not([hidden]) :is(.stable, .summoning)) #notifications {
-  top: auto;
-  bottom: 1%;
-}
 #hud #collection .roost button:is(.primary, [aria-pressed='true']) {
   text-shadow: none;
 }
@@ -661,16 +485,16 @@
   width: 74px;
   height: 74px;
   border-radius: 50%;
-  border: 1px solid #f9daff;
+  border: 1px solid var(--bronze);
   font: 54px Georgia;
   color: #fffce0;
   text-shadow: 0 0 10px white;
   background:
     radial-gradient(circle at 32% 18%, white, transparent 12%),
-    radial-gradient(circle at 58% 64%, #f3c0ff, #a85aff 38%, #362472 66%, #c3fbff);
+    radial-gradient(circle at 58% 64%, #f3c0ff, var(--brass) 38%, var(--bronze) 66%, #c3fbff);
   box-shadow:
     0 0 28px #c78bff,
-    inset 0 -5px 12px #9ef4ff;
+    inset 0 -5px 12px var(--brass);
 }
 .orbGem:before,
 .orbGem:after {
@@ -717,29 +541,5 @@
   }
   #prize {
     height: 26dvh;
-  }
-}
-
-/* Leave the target health bar readable during a guided fight. */
-#hud:has(#target:not([hidden])) #routePill {
-  top: calc(180px * var(--s) + 6px);
-}
-#hud #assist.running #auto {
-  background: #155354;
-  color: #bffff2;
-  box-shadow: inset 0 0 0 1px #61eed2;
-}
-@media (max-height: 500px) {
-  #hud #routePill,
-  #hud:has(#target:not([hidden])) #routePill {
-    top: 104px;
-    font-size: 10px;
-    max-width: 44%;
-    padding: 5px 9px;
-  }
-}
-@media (max-width: 740px) and (min-height: 501px) {
-  #hud:has(#target:not([hidden])) #routePill {
-    top: 316px;
   }
 }

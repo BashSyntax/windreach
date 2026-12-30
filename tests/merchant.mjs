@@ -16,9 +16,7 @@ try {
   )
   await page.goto(server.resolvedUrls.local[0] + 'stock.html')
   await page.evaluate(async () => {
-    await import('/src/style.css')
-    await import('/src/ui/menu.css')
-    await import('/src/ui/community.css')
+    await import('/src/ui/windreach.css')
     const { merchant } = await import('/src/ui/merchant.ts')
     const { Realm, starter } = await import('/src/game.ts')
     const { town } = await import('/src/world/land.ts')

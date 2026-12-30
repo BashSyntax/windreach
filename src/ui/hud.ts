@@ -15,7 +15,6 @@ import { accountSettings } from './account.ts'
 import { expeditionUI } from './encounters.ts'
 import { progressionUI } from './progression.ts'
 import { active, derived, fee, points, skillGate } from '../progression.ts'
-import './roost.css'
 import { stage } from './stage.ts'
 import { ritual, collection } from './stables.ts'
 import { mountSkills, signatures, roster as mounts, rideChoice, type StableAction } from '../mounts.ts'
@@ -57,7 +56,6 @@ const menu = [
   ['bag', 'Inventory', 'B', 'bag'],
   ['skills', 'Skills', 'K', 'stars'],
   ['stable', 'Mounts', 'V', 'horse'],
-  ['summoning', 'Summon', '', 'stars'],
   ['book', 'Quests', 'J', 'book'],
   ['social', 'Social', 'O', 'party'],
   ['map', 'World Map', 'M', 'map'],
@@ -95,7 +93,9 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
   const app = $('hud')
   app.innerHTML = `
   <div id="shade"></div>
-  <div id="vitals">
+  <div id="hudTop">
+   <div id="mission">
+   <div id="vitals">
     <button id="avatar" aria-label="Character inventory" data-tab="bag">${portrait}<span id="level">1</span></button>
     <div id="stats">
       <div id="name"></div>
@@ -103,33 +103,52 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
       <div class="meter mana"><span id="mp"></span><b id="mana"></b><svg viewBox="0 0 24 22"><path stroke="#172d68" stroke-width="2" fill="#50d9ff" d="M12 1 21 11 12 21 3 11Z"/></svg></div>
     </div>
   </div>
-  <div id="north"><div id="compass">${compass}<em></em><b id="heading"></b></div>
+
+    <div id="questFrame"><button id="quest" title="Click to Auto-Navigate"><span id="questLog" title="Quests ▸">${icon('quest')}</span><div><h2 id="qname"></h2>
+    <small id="checks"></small><p id="task"></p><small id="goal"></small><small id="routeStatus"></small></div><b id="stopRoute" hidden>×</b></button>
+      <button id="foldQuest" aria-label="Collapse quest" aria-expanded="true">⌃</button>
+    </div>
+   </div>
+   <div id="guidance">
+     <div id="north"><div id="compass">${compass}<em></em><b id="heading"></b></div>
     <h1 id="zone">Windreach Vale</h1>
   </div>
-  <button id="menuKey" aria-label="Menu" aria-controls="drawer" aria-expanded="false">☰<span>Menu</span><small id="online" title="Online players"></small></button>
-  <div id="veil" hidden><section id="drawer" role="dialog" aria-label="Quick Menu"><header>✦　Quick Menu　✦</header><div>${drawer}</div><button id="expeditionKey" data-expedition="finder">Dungeons · Raid</button></section></div>
-  <button hidden id="smithKey" data-tab="forge"></button><aside hidden id="reveal"></aside>
- <button id="mini" aria-label="Open world map" data-tab="map"><canvas id="radar" width="342" height="342"></canvas>${dial}<strong>N</strong><span id="clock">${icon('sun')}<b></b></span></button>
-  <button id="quest" title="Click to Auto-Navigate"><span id="questLog" title="Quests ▸">${icon('quest')}</span><div><h2 id="qname"></h2>
-    <small id="checks"></small><p id="task"></p><small id="goal"></small><small id="routeStatus"></small></div><b id="stopRoute" hidden>×</b></button><button id="routePill" hidden></button><aside id="arrival" role="status" hidden></aside>
-  <div id="notifications" aria-live="polite"></div>
-  <div id="target" hidden><span></span><div><i></i></div></div>
-  <small id="loanBadge" hidden>Trial Flying Mount Active</small><div id="mountBar"></div><button id="interact" hidden data-act="gather"><kbd>G</kbd> Gather crystal</button>
-  <div id="chat"><div id="messages"></div>
-   <button id="talk">${icon('chat')} <kbd>Enter</kbd> Chat</button>
-   <form id="chatForm" hidden action="javascript:void(0)" autocomplete="off"><input hidden id="entry" enterkeyhint="send" autocorrect="off" maxlength="160" placeholder="Message the realm…" aria-label="Realm chat"><button type="submit" id="chatSend">Send</button><button type="button" aria-label="Close chat" id="chatClose">×</button></form>
-  </div>
-  <div id="dock">
-    <div id="ride" hidden><kbd>Space</kbd> Ascend <kbd>C</kbd> Descend <kbd>Shift</kbd> Boost <kbd>F</kbd> Dismount</div>
-    <span id="grit"></span><div id="quick">${quick}</div><div id="xp"><i></i><b></b></div>
-  </div>
-  <button id="foldQuest" aria-label="Collapse quest" aria-expanded="true">⌃</button>
-
-  <aside id="enterFull" hidden><button>⛶　Enter Fullscreen</button><button aria-label="Dismiss fullscreen suggestion">×</button></aside>
+     <div id="target" hidden></div>
+     <button id="routePill" aria-label="Cancel navigation" hidden></button>
+     <aside id="arrival" role="status" hidden></aside>
+     <small id="loanBadge" hidden>Trial Flying Mount Active</small><span id="grit"></span>
+     <aside id="enterFull" hidden><button>⛶　Enter Fullscreen</button><button aria-label="Dismiss fullscreen suggestion">×</button></aside>
   <aside id="fullTip" role="status" hidden>Tip: Share → Add to Home Screen for full edge-to-edge fullscreen on iOS</aside>
-
-  <div id="touch"><div id="pad"><div id="stick"><i></i></div></div><button id="boost" class="plate" aria-label="Boost">»</button><button id="jump" aria-label="Jump or ascend" class="plate">${icon('up')}</button><button id="lower" aria-label="Descend" class="plate">${icon('down')}</button></div>
-  <div id="overlay" hidden><section id="panel" role="dialog" aria-modal="true" aria-labelledby="title"><header><h2 id="title"></h2><button aria-label="Close" id="close">${icon('close')}</button></header><article id="content"></article></section></div>`
+     <div id="notifications" aria-live="polite"></div>
+   </div>
+   <div id="mapTools">
+     <div><button id="menuKey" aria-label="Menu" aria-controls="drawer" aria-expanded="false">☰<span>Menu</span></button>
+       <small id="online" title="Online players"></small></div>
+     <button id="mini" aria-label="Open world map" data-tab="map"><canvas id="radar" width="342" height="342"></canvas>${dial}<strong>N</strong><span id="clock">${icon('sun')}<b></b></span></button>
+   </div>
+  </div>
+  <div id="hudBase">
+    <div id="pad"><div id="stick"><i></i></div></div>
+    <div id="commands">
+     <div id="mountDock">
+       <div id="prompts"><button id="interact" hidden data-act="gather">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 14 9 5 17 1 21 10 14 21 7 23Z" fill="currentColor"/><path d="M17 1 15 10 7 23 10 11 9 5ZM4 14 15 10 21 10" fill="#bdffda" stroke="#205d40"/></svg>
+        Gather Crystal<kbd>G</kbd></button></div>
+       <div id="mountBar"></div><div id="ride" hidden></div>
+     </div>
+     <div id="controls"><button id="talk">${icon('chat')} <kbd>Enter</kbd> Chat</button></div>
+    </div>
+    <div id="dock">
+      <div id="quick">${quick}</div><div id="touch"><button id="boost" class="plate" aria-label="Boost">»</button><button id="jump" aria-label="Jump or ascend" class="plate">${icon('up')}</button><button id="lower" aria-label="Descend" class="plate">${icon('down')}</button></div>
+      <div id="xp"><i></i><b></b></div>
+    </div>
+  </div>
+  <div id="chat"><div id="messages"></div>
+    <form id="chatForm" hidden action="javascript:void(0)" autocomplete="off"><input hidden id="entry" enterkeyhint="send" autocorrect="off" maxlength="160" placeholder="Message the realm…" aria-label="Realm chat"><button type="submit" id="chatSend">Send</button><button type="button" aria-label="Close chat" id="chatClose">×</button></form>
+  </div>
+  <div id="veil" hidden><section id="drawer" role="dialog" aria-label="Quick Menu"><header>✦　Quick Menu　✦<button id="closeMenu" aria-label="Close menu">×</button></header><div>${drawer}</div><footer><button id="summoningKey" data-tab="summoning">Summon <b id="summoningCount"></b></button><button id="expeditionKey" data-expedition="finder">Dungeons · Raid</button></footer></section></div>
+  <button hidden id="smithKey" data-tab="forge"></button><aside hidden id="reveal"></aside>
+    <div id="overlay" hidden><section id="panel" role="dialog" aria-modal="true" aria-labelledby="title"><header><h2 id="title"></h2><button aria-label="Close" id="close">${icon('close')}</button></header><article id="content"></article></section></div>`
   new FullscreenManager(view.resize, signal)
   $('foldQuest').onclick = () => {
     const folded = app.classList.toggle('folded')
@@ -140,10 +159,6 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
   const expeditions = expeditionUI(link, signal)
   const assist = assistUI(link, view, signal, expeditions.open)
   let banner = 0
-  const dock = document.createElement('div')
-  dock.id = 'mountDock'
-  $('hud').append(dock)
-  dock.append(...['npc', 'take', 'interact', 'mountBar', 'ride'].map((id) => $(id)))
   let returnToHub = false
   const navigator = new QuestNavigator(assist.auto, {
     mount: () => link.act(6),
@@ -479,7 +494,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     if (tab === 'settings')
       content.innerHTML = `<div id="networkPill"></div><h3>Controls</h3>
       <div class="controls"><b>Status / Skills</b><span>C / K</span><b>Move / sprint</b><span>WASD / Shift</span><b>Auto / Social</b><span>Z / O</span><b>Town interaction</b><span>Tap E</span><b>Turn / look</b><span>Q / E or drag</span><b>Zoom</b><span>Scroll</span>
-      <b>Jump / ascend</b><span>Space</span><b>Descend</b><span>C</span><b>Mount / dismount</b><span>F</span><b>Attack / skills</b><span>R / 1–5</span><b>Mount skills</b><span>G / T</span><b>Gather / potion</b><span>G or Shift + G / H</span><b>Walk / select</b><span>Click</span><b>Cycle / clear</b><span>Tab / Esc</span><b>Bag / journal / map / stables</b><span>B or I / J / M / V</span></div>
+      <b>Jump / ascend</b><span>Space</span><b>Descend</b><span>C</span><b>Mount / dismount</b><span>F</span><b>Attack / skills</b><span>R / 1–5</span><b>Mount skills</b><span>G / T</span><b>Collect loot</b><span>L</span><b>Gather / potion</b><span>G or Shift + G / H</span><b>Walk / select</b><span>Click</span><b>Cycle / clear</b><span>Tab / Esc</span><b>Bag / journal / map / stables</b><span>B or I / J / M / V</span></div>
       <h3>Preferences</h3>
       <button id="calm">Reduced motion and flashes · ${view.options.reduced ? 'On' : 'Off'}</button><button id="sound">Sound · ${muted ? 'Off' : 'On'}</button><button id="detail">Graphics · ${view.input.quality === 1 ? 'High' : 'Performance'}</button><button id="characters">Create New Character / Switch</button><button data-act="unstuck">Unstuck</button><button data-act="return">Return to Windreach</button>`
     if (tab === 'settings') {
@@ -612,6 +627,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
       }
       if (b.dataset.cycle) return
       if (node.closest('#questLog')) return toggle('book')
+      if (b.id === 'autoStatus') return $('auto').click()
       if (b.id === 'routePill' || node.id === 'stopRoute') return navigator.cancel(link.hero)
       if (b.dataset.travel) {
         const z = zoneDetails(+b.dataset.travel)
@@ -1028,10 +1044,8 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
       set(
         'routePill',
         navigator.phase
-          ? 'Auto-Quest: ' + navigator.status(h) + ' · Tap to cancel'
-          : (navigator.travelingZone ? 'Auto-Travel · ' : 'Auto-Questing · ') +
-              navigator.label +
-              ' · Tap / move to cancel',
+          ? 'Auto-Quest: ' + navigator.status(h)
+          : (navigator.travelingZone ? 'Auto-Travel · ' : 'Auto-Questing · ') + navigator.label,
       )
     trigger.classList.toggle('notice', !!badges || !!remaining || train || !!$('socialCount').textContent)
     if (!veil.hidden) {
@@ -1183,7 +1197,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
               ? (navigator.reportNpc === 2 ? '✓ Flight complete' : '✓ Hunt complete') +
                 ' · Visit ' +
                 town[navigator.reportNpc].name
-              : '➤ Click to Auto-Navigate',
+              : '➤ Auto-Navigate',
     )
     if (dest) {
       const dir = Math.atan2(dest.x - h.x, h.z - dest.z) - yaw
@@ -1207,7 +1221,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
         )
       }
       const cooldown =
-        'conic-gradient(#020617c9 ' +
+        'conic-gradient(#0b0907c9 ' +
         Math.min(
           100,
           (100 * h.cds[i]) / (i === 0 && h.combo ? comboTimes(h.role)[h.combo - 1] : skills[i].cd),

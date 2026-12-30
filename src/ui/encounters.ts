@@ -1,7 +1,6 @@
 import type { Link } from '../link.ts'
 import { stages } from '../encounters.ts'
 import { rarity } from '../progression.ts'
-import './encounters.css'
 
 const clock = (n: number) => Math.floor(n / 60) + ':' + String(Math.floor(n % 60)).padStart(2, '0')
 const button = (id: string, title: string) => `<button data-expedition="${id}">${title}</button>`
@@ -15,6 +14,7 @@ export function expeditionUI(link: Link, signal: AbortSignal) {
   )
   const el = (id: string) => document.getElementById(id)!
   const finder = el('finder')
+  el('guidance').append(el('realmCall'))
   const prev = new Map<string, string>()
   function write(id: string, value: string) {
     // Keep controls mounted between pointerdown and click while scores and timers tick.
@@ -127,7 +127,7 @@ export function expeditionUI(link: Link, signal: AbortSignal) {
     live = s.live
     const time = live ? 'LIVE' : clock(s.next)
     const pill = el('expeditionKey')
-    if (pill) write('expeditionKey', '⚔　Dungeons　·　Raid ' + time)
+    if (pill) write('expeditionKey', 'Dungeons · Raid ' + time)
     if (!finder.hidden)
       write(
         'raidTime',

@@ -2,7 +2,6 @@ import type { SupabaseStorageProvider } from '../backend/storage.ts'
 import { roles, validName, type Role } from '../classes.ts'
 import { roster as mounts } from '../mounts.ts'
 import { chooseCharacter } from './creation.ts'
-import './account.css'
 
 const fields = `<label>Email<input name="email" type="email" autocomplete="email" placeholder="rider@example.com" required></label>
 <label>Password<span><input name="password" type="password" autocomplete="current-password" minlength="8" required placeholder="8+ characters"><button type="button" data-eye>Show</button></span></label>`

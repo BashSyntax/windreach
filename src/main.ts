@@ -1,7 +1,7 @@
 import { storageProvider } from './backend/storage.ts'
 import { accountGate } from './ui/account.ts'
 import { chooseCharacter } from './ui/creation.ts'
-import './style.css'
+import './ui/windreach.css'
 import { Timer } from 'three'
 import { Link } from './link.ts'
 import { createView, prepareView } from './world/view.ts'
@@ -49,7 +49,13 @@ const controller = new AbortController()
 const { signal } = controller
 const ui = hud(link, view, signal)
 if (import.meta.env.VITE_PLAYTEST === 'true')
-  Object.assign(window, { fixtureHero: () => link.hero, fixtureCamera: view.input })
+  Object.assign(window, {
+    fixtureHero: () => link.hero,
+    fixtureCamera: view.input,
+    fixtureWorld: () => link.state,
+    fixtureRoster: () => link.roster,
+    fixtureTrade: (notice: Link['trade']) => (link.trade = notice),
+  })
 // Some mobile browsers synthesize a click after a short drag below
 // their native pan threshold. Leave scrolling entirely to the browser.
 let swipe: { id: number; y: number; dragged: boolean } | undefined

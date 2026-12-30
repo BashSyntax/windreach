@@ -49,6 +49,8 @@ export function socialUI(
       close()
     }
   })
+  get('guidance').insertBefore(toast, get('notifications'))
+  get('guidance').insertBefore(get('incoming'), toast)
   let refresh: (() => void) | undefined,
     lastRoster = ''
   function close() {
@@ -194,6 +196,8 @@ export function socialUI(
     frame.dataset.target = signature
     const friendly = 'name' in p
     frame.classList.toggle('friendly', friendly)
+    frame.classList.toggle('boss', !friendly && !!p.boss)
+    frame.classList.toggle('elite', !friendly && p.level === 6 && !p.boss)
     frame.querySelector('b')!.textContent = 'Lv ' + p.level
     frame.querySelector('strong')!.textContent = friendly ? p.name : p.kind
     frame.querySelector('small')!.textContent = friendly

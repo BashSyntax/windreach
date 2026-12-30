@@ -36,17 +36,30 @@ export function assistUI(
     potion: 'Auto-potion',
     loot: 'Auto-loot',
   }
-  el('quick').insertAdjacentHTML(
+  el('controls').insertAdjacentHTML(
     'beforeend',
-    '<div id="assist"><button id="auto">AUTO <kbd>Z</kbd></button><button id="config" aria-label="Auto settings">⚙</button></div>',
+    `<div id="assist">
+      <button id="auto" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="12" r="8" stroke="currentColor" fill="none"/>
+        <path fill="currentColor" d="M12 0 15 9 24 12 15 15 12 24 9 15 0 12 9 9Z"/></svg>AUTO<kbd>Z</kbd></button>
+      <button id="config" aria-label="Auto settings">⚙︎</button>
+    </div>`,
   )
+  el('routePill').insertAdjacentHTML(
+    'afterend',
+    '<button id="autoStatus" aria-label="Stop auto battle" hidden></button>',
+  )
+  el('prompts').insertAdjacentHTML(
+    'afterbegin',
+    `<button id="npc" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3H21V16H12L6 21V16H3Z" fill="currentColor"/><path d="M6 8H18M6 11H14" stroke="#452912" stroke-width="2"/></svg><span></span><kbd>E</kbd></button>
+     <button id="take" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 2 12 4 17 2 15 8Q28 22 12 22T9 8Z" fill="currentColor"/><path d="M7 8H17M12 11 15 15 12 19 9 15Z" stroke="#51270c" fill="#a56a23" stroke-width="1.5"/></svg>Collect Loot<kbd>L</kbd></button>`,
+  )
+  const npcName = el('npc').querySelector('span')!
   el('hud').insertAdjacentHTML(
     'beforeend',
-    `<aside id="autoStatus" hidden></aside>
- <button id="npc" hidden></button><button id="take" hidden>Collect loot</button>
- <section id="elder" class="popup" hidden><header>Elder Kael<button aria-label="Close dialogue">×</button></header><p></p><button data-route="objective">Navigate to next objective</button><button hidden id="repeatPatrol">Accept Repeatable Bounty</button></section>
- <section id="shop"  class="popup" hidden><header>Quartermaster<button>×</button></header><p></p><button id="openMerchant">Sell items</button><button data-act="buy">Health potion　 ·　5 gold</button><button data-act="buyOrb">Astral Mount Orb · 500 gold</button><button data-act="gear">Leather armor　 ·　25 gold</button><button data-supply="0">Enhancement Stone · 5 gold</button><button data-supply="1">Refined Iron · 18 gold</button><button data-supply="2">Starlight Crystal · 125 gold</button></section>
- <section id="settingsAuto" class="popup" hidden><header>Auto-Assist<button>×</button></header>${Object.entries(
+    ` <section id="elder" class="popup" hidden><header>Elder Kael<button aria-label="Close dialogue">×</button></header><p></p><button data-route="objective">Navigate to next objective</button><button hidden id="repeatPatrol">Accept Repeatable Bounty</button></section>
+ <section id="shop"  class="popup" hidden><header>Quartermaster<button aria-label="Close shop">×</button></header><p></p><button id="openMerchant">Sell items</button><button data-act="buy">Health potion　 ·　5 gold</button><button data-act="buyOrb">Astral Mount Orb · 500 gold</button><button data-act="gear">Leather armor　 ·　25 gold</button><button data-supply="0">Enhancement Stone · 5 gold</button><button data-supply="1">Refined Iron · 18 gold</button><button data-supply="2">Starlight Crystal · 125 gold</button></section>
+ <section id="settingsAuto" class="popup" hidden><header>Auto-Assist<button aria-label="Close auto settings">×</button></header>${Object.entries(
    options,
  )
    .map(
@@ -189,6 +202,10 @@ export function assistUI(
   el('npc').onclick = () => interact()
   el('take').onclick = () => link.act('collect')
   function key(k: string) {
+    if (k === 'KeyL' && !el('take').hidden) {
+      el('take').click()
+      return true
+    }
     if (k === 'KeyZ') {
       toggle()
       return true
@@ -217,8 +234,8 @@ export function assistUI(
     }
     if (el('npc').hidden !== i < 0) el('npc').hidden = i < 0
     if (i >= 0) {
-      const title = 'E　' + (i >= 4 ? portals[i - 4] : town[i]).name
-      if (el('npc').textContent !== title) el('npc').textContent = title
+      const title = i >= 4 ? 'Enter ' + portals[i - 4].name : 'Talk to ' + town[i].name
+      if (npcName.textContent !== title) npcName.textContent = title
     }
     if (!elder.hidden && (distance(p, town[0]) > 5.6 || p.flying)) elder.hidden = true
     if (!shop.hidden && (distance(p, town[1]) > 5.6 || p.flying)) shop.hidden = true
@@ -228,9 +245,11 @@ export function assistUI(
     const empty = !(p.lootGold || p.lootPotions || p.lootGear || p.growth.pending.length)
     if (el('take').hidden !== empty) el('take').hidden = empty
     el('assist').classList.toggle('running', auto.enabled)
+    if (el('auto').getAttribute('aria-pressed') !== String(auto.enabled))
+      el('auto').setAttribute('aria-pressed', String(auto.enabled))
     if (el('autoStatus').hidden === auto.enabled) el('autoStatus').hidden = !auto.enabled
-    if (auto.enabled && el('autoStatus').textContent !== 'AUTO　•　' + auto.status)
-      el('autoStatus').textContent = 'AUTO　•　' + auto.status
+    if (auto.enabled && el('autoStatus').textContent !== 'AUTO • ' + auto.status)
+      el('autoStatus').textContent = 'AUTO • ' + auto.status
     if (p.collect !== cfg.loot) link.act(cfg.loot ? 'autoLoot' : 'manualLoot')
   }
   return { auto, key, interact, nearby, update }

@@ -1,16 +1,8 @@
-#hud #chat:has(#chatForm:not([hidden])) {
-  width: min(360px, 90vw);
-  max-width: none;
-  transform: none;
-  left: 4vw;
-  bottom: max(12px, env(safe-area-inset-bottom));
-  z-index: 38;
-}
 #chatForm {
   display: flex;
   gap: 4px;
   padding: 4px;
-  background: #0a192cf5;
+  background: #160f09f5;
   border: 1px solid #968363;
   border-radius: 9px;
   pointer-events: auto;
@@ -25,7 +17,7 @@
 #trade button,
 #merchant button,
 .onlineRow button {
-  background: #243952;
+  background: var(--bronze);
   color: #ffe4b4;
   border: 1px solid #8c7858;
   padding: 7px 10px;
@@ -56,7 +48,7 @@
   display: grid;
   gap: 7px;
   padding: 12px;
-  background: #101e30;
+  background: var(--coal);
   border-radius: 10px;
   margin: 8px 0;
 }
@@ -80,8 +72,8 @@
   width: min(540px, 94vw);
   max-height: 92dvh;
   overflow: auto;
-  color: #ebf1fd;
-  background: linear-gradient(145deg, #192d47, #081322);
+  color: var(--ivory);
+  background: linear-gradient(145deg, var(--raised), var(--coal));
   border: 1px solid #d2a457;
   border-radius: 15px;
   box-shadow: 0 16px 56px #0009;
@@ -90,7 +82,7 @@
 }
 #merchant::backdrop,
 #trade::backdrop {
-  background: #020716a8;
+  background: #160f09a8;
 }
 #trade header,
 #trade h3 {
@@ -109,8 +101,8 @@
 }
 #trade article {
   padding: 10px;
-  background: #071322;
-  border: 1px solid #36516d;
+  background: var(--coal);
+  border: 1px solid var(--bronze);
   border-radius: 8px;
   overflow-wrap: anywhere;
 }
@@ -129,9 +121,9 @@
 #trade input[type='number'] {
   width: 98px;
   padding: 5px;
-  background: #071322;
+  background: var(--coal);
   color: white;
-  border: 1px solid #5b7697;
+  border: 1px solid var(--bronze);
 }
 #trade label {
   display: flex;
@@ -176,20 +168,6 @@
   }
 }
 
-#loanBadge {
-  position: absolute;
-  bottom: 21%;
-  left: 50%;
-  transform: translateX(-50%);
-  padding: 5px 12px;
-  background: #081628df;
-  border: 1px solid #72cefc;
-  border-radius: 15px;
-  color: #acf1ff;
-  font-weight: 700;
-  white-space: nowrap;
-}
-
 #hud #network {
   z-index: 45;
 }
@@ -200,7 +178,7 @@
 #hud #chat nav {
   display: flex;
   gap: 2px;
-  background: #081222e8;
+  background: #160f09e8;
   padding: 3px;
   border-radius: 8px 8px 0 0;
   pointer-events: auto;
@@ -210,25 +188,25 @@
   font: 600 12px Inter;
   padding: 7px 4px;
   background: transparent;
-  color: #bdd2e4;
+  color: var(--ivory);
   flex: 1;
   border: none;
   border-radius: 6px;
   white-space: nowrap;
 }
 #chat nav button[aria-pressed='true'] {
-  background: #254961;
+  background: var(--bronze);
   color: white;
 }
 #chat nav [data-lane='Whisper'],
 #hud #messages [data-channel='Whisper'] b,
 #hud #messages [data-channel='Whisper'],
 #recipient {
-  color: #f4abff;
+  color: var(--ivory);
 }
 #recipient {
   flex: none;
-  background: #452a59;
+  background: var(--bronze);
   max-width: 42%;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -250,7 +228,7 @@
 }
 #hud #messages p {
   max-height: none;
-  background: #081322b8;
+  background: #160f09b8;
 }
 #hud #messages [data-channel='Party'] {
   color: #7cf6cd;
@@ -262,15 +240,11 @@
 #hud #chat:has(#chatForm:not([hidden])) #messages {
   display: block;
   max-height: min(34dvh, 220px);
-  background: #091324eb;
+  background: #160f09eb;
 }
 @media (max-height: 520px), (pointer: coarse) {
   #hud #chat:has(#chatForm[hidden]) nav {
     display: none;
-  }
-  #hud #chat:has(#chatForm:not([hidden])) {
-    width: min(398px, 94vw) !important;
-    z-index: 55;
   }
   #hud #chat nav button {
     min-height: 36px;
@@ -330,7 +304,7 @@
   width: 100%;
   border: 1px solid var(--tone);
   box-shadow: inset 0 -6px 16px color-mix(in srgb, var(--tone) 22%, transparent);
-  background: #091523;
+  background: var(--coal);
   display: grid;
   place-items: center;
   min-width: 0;
@@ -340,14 +314,14 @@
   bottom: 1px;
   left: 2px;
   color: #ffdb79;
-  background: #10131e;
+  background: var(--coal);
   font-size: 10px;
 }
 #merchant .tile[aria-pressed='true'],
 #trade .picker label:has(:checked) .tile {
-  outline: 2px solid #80f3dc;
+  outline: 2px solid var(--gold);
   outline-offset: 1px;
-  background: #144239;
+  background: var(--raised);
 }
 #trade .offerGrid {
   display: grid;
@@ -358,15 +332,15 @@
 }
 .vacant {
   aspect-ratio: 1;
-  background: #101e30;
-  border: 1px solid #293848;
+  background: var(--coal);
+  border: 1px solid var(--bronze);
   border-radius: 6px;
 }
 #trade article em {
   float: right;
   font: 600 11px Inter;
   border-radius: 12px;
-  background: #153144;
+  background: var(--raised);
   padding: 3px 8px;
 }
 #trade article .sealed {
@@ -402,12 +376,12 @@
 }
 #trade .details,
 #merchant .details {
-  background: #0a1729;
-  border: 1px solid #354964;
+  background: var(--coal);
+  border: 1px solid var(--bronze);
   border-radius: 8px;
   padding: 10px;
   line-height: 1.55;
-  color: #bcd4ea;
+  color: var(--ivory);
 }
 #trade .details {
   margin-top: 8px;
@@ -496,7 +470,7 @@
   box-sizing: border-box;
 }
 #hud #messages [data-channel='Whisper'] {
-  background: #251232e6;
+  background: #160f09e6;
 }
 #hud #chat:has(#chatForm:not([hidden])) #messages p {
   display: block;
@@ -507,7 +481,7 @@
 #trade .picker label:has(input:disabled) .tile b,
 #merchant .tile b {
   color: #ffdd8e;
-  background: #081124;
+  background: var(--coal);
   z-index: 1;
 }
 #trade .picker label:has(input:disabled) .tile b {
@@ -566,7 +540,7 @@
 #chatClose {
   min-width: 42px;
   font-size: 24px;
-  background: #203954;
+  background: var(--bronze);
   border: none;
   border-radius: 6px;
   color: white;
@@ -605,10 +579,10 @@
   grid-template-rows: auto minmax(0, 1fr) auto;
   gap: 6px;
   padding: 8px;
-  background: #0b1626;
-  border: 1px solid #38516a;
+  background: var(--coal);
+  border: 1px solid var(--bronze);
   border-radius: 9px;
-  color: #bce6fa;
+  color: var(--gold);
   font-weight: 700;
 }
 #merchant .counter section + section {
@@ -618,9 +592,9 @@
 #merchant select {
   flex: 1;
   min-width: 0;
-  background: #0b1b2e;
+  background: var(--coal);
   color: white;
-  border: 1px solid #526983;
+  border: 1px solid var(--bronze);
   border-radius: 6px;
   padding: 7px;
 }
@@ -634,7 +608,7 @@
   padding: 4px;
   overflow-y: auto;
   font-weight: 400;
-  color: #abc1d6;
+  color: var(--ivory);
 }
 #merchant .sellGrid:not(:has(.tile)) {
   display: block;
@@ -654,14 +628,14 @@
   pointer-events: none;
 }
 #merchant .tile[data-protected] {
-  background: #262839;
+  background: var(--raised);
 }
 #merchant .inspector {
-  background: #081322;
+  background: var(--coal);
   padding: 8px;
   border-radius: 8px;
   overflow: auto;
-  color: #c6d9ed;
+  color: var(--ivory);
   line-height: 1.45;
 }
 #merchant .inspector section {
@@ -669,7 +643,7 @@
   display: inline-flex;
   flex-wrap: wrap;
   gap: 8px;
-  color: #82e3c8;
+  color: var(--jade-light);
 }
 #merchant .inspector label {
   display: flex;
@@ -686,7 +660,7 @@
   min-width: 105px;
 }
 #confirmSale {
-  background: #112238;
+  background: var(--coal);
   color: white;
   border: 1px solid #dbb876;
   border-radius: 12px;
@@ -694,7 +668,7 @@
   max-width: 88vw;
 }
 #confirmSale::backdrop {
-  background: #040912bf;
+  background: #160f09bf;
 }
 #confirmSale h2 {
   margin: 0 0 12px;
@@ -709,7 +683,7 @@
 }
 #confirmSale button {
   padding: 10px 16px;
-  background: #203954;
+  background: var(--bronze);
   color: white;
   border-radius: 6px;
   border: none;
@@ -784,7 +758,7 @@
   gap: 8px;
   justify-content: space-between;
   padding-left: 12px;
-  background: #1f3850;
+  background: var(--raised);
   touch-action: none;
   cursor: grab;
   user-select: none;
@@ -797,7 +771,7 @@
   margin: 0;
   padding: 5px 7px;
   color: #ffe1a8;
-  background: #283d58;
+  background: var(--bronze);
   border-radius: 6px;
   border: none;
   font-size: 11px;
@@ -835,12 +809,5 @@
 #hud #messages [data-channel='Party'],
 #hud #messages [data-channel='Party'] b,
 #chat nav [data-lane='Party'] {
-  color: #74e6ff;
-}
-#hud #chat:has(#chatForm[hidden]) {
-  z-index: 9;
-  pointer-events: none;
-}
-#hud #chat #talk {
-  pointer-events: auto;
+  color: var(--gold);
 }
