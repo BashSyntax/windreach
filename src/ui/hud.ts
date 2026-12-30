@@ -1,3 +1,4 @@
+import { storyHunt, contractHunt, type Hunt } from '../questHunt.ts'
 import { book, claimable } from './journal.ts'
 import { stories, ready, tasks, recurringTarget, type Period } from '../journal.ts'
 function width(el: HTMLElement, n: number) {
@@ -389,6 +390,13 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     view.world.nav.cancel()
     navigator.travel(link.hero, goal, name, zone)
   }
+  function hunt(target: Hunt) {
+    if (link.hero.room) return notify('Return to the overworld first')
+    if (tab) toggle()
+    $('elder').hidden = $('shop').hidden = true
+    view.world.nav.cancel()
+    navigator.startHunt(link.hero, target)
+  }
   function guide(id: string) {
     const j = link.hero.journal
     if (!j) return
@@ -402,6 +410,8 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
         return link.act('journal', 'report:' + j.stage)
       }
       if (!j.accepted) link.act('journal', 'accept:' + j.stage)
+      const objective = storyHunt(j.stage)
+      if (objective) return hunt(objective)
       return travel(s.objectiveTarget, species[s.target]?.name ?? s.region.name)
     }
     const [period, n] = id.split(':'),
@@ -414,6 +424,8 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     }
     const [name, event, total] = tasks(k, c.level)[i]
     pin = { k, i, name, event, total, key: c.key }
+    const objective = contractHunt(link.hero, k, i)
+    if (objective) return hunt(objective)
     const target = recurringTarget(j, k, i)
     if (target.targetType === 'gather') {
       const node = link.state.nodes
@@ -713,9 +725,13 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
                 ? 'stable'
                 : b.dataset.route === 'shop'
                   ? 'shop'
-                  : b.dataset.route === 'objective'
-                    ? 'objective'
-                    : 'default',
+                  : p.quest === 6 &&
+                      !lesson(p) &&
+                      (b.dataset.route === 'objective' || navigator.report !== 6)
+                    ? 'slay'
+                    : b.dataset.route === 'objective'
+                      ? 'objective'
+                      : 'default',
           )
         return
       }
@@ -1011,9 +1027,11 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     if (navigator.active)
       set(
         'routePill',
-        (navigator.travelingZone ? 'Auto-Travel · ' : 'Auto-Questing · ') +
-          navigator.label +
-          ' · Tap / move to cancel',
+        navigator.phase
+          ? 'Auto-Quest: ' + navigator.status(h) + ' · Tap to cancel'
+          : (navigator.travelingZone ? 'Auto-Travel · ' : 'Auto-Questing · ') +
+              navigator.label +
+              ' · Tap / move to cancel',
       )
     trigger.classList.toggle('notice', !!badges || !!remaining || train || !!$('socialCount').textContent)
     if (!veil.hidden) {

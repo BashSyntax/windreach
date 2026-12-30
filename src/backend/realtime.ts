@@ -780,8 +780,9 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
       (this.pending ||
         this.urgent ||
         now - this.last >= 25000 ||
-        this.steps >= 1100 ||
-        this.runs.length >= 320)
+        // Changing aim can produce one run per tick. Count ticks, not turns,
+        // so fighting uses the same 25s save interval as walking.
+        this.steps >= 1100)
     ) {
       this.scheduled = true
       setTimeout(() => {
@@ -809,6 +810,12 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
       h.journal?.stage,
       h.journal?.count,
       h.journal?.accepted,
+      h.journal?.Daily.counts.kills,
+      h.journal?.Weekly.counts.elites,
+      h.journal?.Monthly.counts.kills,
+      h.journal?.Monthly.counts.elites,
+      h.journal?.Monthly.counts.archon,
+      h.journal?.Weekly.counts.kills,
     ].join('/')
   }
   private input(): Input {

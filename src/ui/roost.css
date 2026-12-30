@@ -707,3 +707,27 @@
     height: 26dvh;
   }
 }
+
+/* Leave the target health bar readable during a guided fight. */
+#hud:has(#target:not([hidden])) #routePill {
+  top: calc(180px * var(--s) + 6px);
+}
+#hud #assist.running #auto {
+  background: #155354;
+  color: #bffff2;
+  box-shadow: inset 0 0 0 1px #61eed2;
+}
+@media (max-height: 500px) {
+  #hud #routePill,
+  #hud:has(#target:not([hidden])) #routePill {
+    top: 104px;
+    font-size: 10px;
+    max-width: 44%;
+    padding: 5px 9px;
+  }
+}
+@media (max-width: 740px) and (min-height: 501px) {
+  #hud:has(#target:not([hidden])) #routePill {
+    top: 316px;
+  }
+}

@@ -64,6 +64,7 @@ try {
   }
   assert.equal(manifest.totalBytes, total)
   console.log('Verified production assets', { count: paths.length, total, compressed })
+  const hunt = process.argv.includes('--hunt')
   const mastery = process.argv.includes('--mastery')
   const continuity = process.argv.includes('--continuity')
   const dock = process.argv.includes('--dock'),
@@ -84,6 +85,7 @@ try {
     page.setDefaultTimeout(15000)
     const errors = [],
       updates = [],
+      realmPosts = [],
       visits = [],
       channels = new Set()
     let seeded = false,
@@ -183,10 +185,28 @@ try {
           return await send(session())
         }
         if (path.startsWith('/functions')) {
+          if (hunt)
+            realmPosts.push({
+              ticks: body.runs?.reduce((n, [len]) => n + len, 0),
+              commands: body.commands?.length,
+              ms: Date.now(),
+            })
           if (continuity && seeded && body.seq === 1) {
             await page.waitForTimeout(1400)
             assert.equal(await page.evaluate(() => window.spawnFrames.length), 0)
             assert.ok(await page.isVisible('#accountGate'))
+          }
+          if (hunt && body.seq === 1 && !seeded) {
+            seeded = true
+            await db.query(
+              `update characters set level=20, active_mount_id='0',stats=$2,currencies=currencies||'{"potions":30}',progress=progress||'{"bridle":2,"patrols":1,"journal":{"stage":1,"accepted":true,"count":0}}' where id=$1`,
+              [body.id, { STR: 0, INT: mobile ? 75 : 0, AGI: mobile ? 0 : 75, VIT: 20 }],
+            )
+            await db.query(
+              "insert into character_mounts(character_id,mount_id,rarity) values ($1,'0','C')",
+              [body.id],
+            )
+            await db.query('update character_quests set quest_id=7 where character_id=$1', [body.id])
           }
           if (mastery && body.seq === 1 && !seeded) {
             seeded = true
@@ -300,6 +320,83 @@ try {
       await click('#begin')
       await page.waitForFunction((n) => document.getElementById('name')?.textContent.includes(n), name)
       if (await page.isVisible('#enterFull')) await click('#enterFull button:last-child')
+      if (hunt) {
+        await page.waitForFunction(() =>
+          document.querySelector('#qname').textContent.includes('Tracks in the snow'),
+        )
+        await click('#questLog')
+        await click('[data-go=story]')
+        await page.waitForSelector('#routePill')
+        assert.ok(await page.isHidden('#overlay'))
+        await page.keyboard.press('ArrowLeft')
+        await page.waitForSelector('#routePill', { state: 'hidden' })
+        await click('#quest')
+        await page.waitForFunction(() => window.fixtureHero().riding >= 0)
+        await page.waitForFunction(
+          () => document.querySelector('#routePill').textContent.includes('Fighting Frost Stalker'),
+          undefined,
+          { timeout: 40000 },
+        )
+        await page.waitForSelector('#assist.running')
+        assert.equal(await page.innerText('#zone'), 'Frostveil Highlands')
+        assert.equal(await page.evaluate(() => window.fixtureHero().riding), -1)
+        await snap('hunt')
+        const overlaps = await page.evaluate(() => {
+          const pill = document.querySelector('#routePill').getBoundingClientRect()
+          return ['#target', '#quest', '#mountBar', '#auto', '#pad'].filter((id) => {
+            const b = document.querySelector(id)?.getBoundingClientRect()
+            return (
+              b &&
+              b.width &&
+              b.height &&
+              b.right > pill.left &&
+              b.left < pill.right &&
+              b.top < pill.bottom &&
+              b.bottom > pill.top
+            )
+          })
+        })
+        assert.deepEqual(overlaps, [])
+        await click('#auto')
+        await page.waitForSelector('#routePill', { state: 'hidden' })
+        assert.ok(!(await page.locator('#assist.running').count()))
+        const first = realmPosts.length
+        await page.evaluate(() => (window.framesSeen.length = 0))
+        await click('#quest')
+        await page.waitForFunction(() => window.fixtureHero().journal.count >= 5, undefined, {
+          timeout: 70000,
+        })
+        const fps = await page.evaluate(
+          () => (1000 * window.framesSeen.length) / window.framesSeen.reduce((a, b) => a + b, 0),
+        )
+        const saves = realmPosts.slice(first)
+        const calls = saves.filter(
+          (post, i) => post.commands || post.ms - realmPosts[first + i - 1].ms < 24500,
+        ).length
+        await page.waitForFunction(() =>
+          document.querySelector('#routePill').textContent.includes('Returning to Turn-In'),
+        )
+        assert.ok(!(await page.locator('#assist.running').count()))
+        console.log('Frost Stalker', { width, fps, calls, saves, errors })
+        await page.waitForSelector('#routePill', { state: 'hidden', timeout: 40000 })
+        assert.equal(await page.innerText('#zone'), 'Sanctuary Haven')
+        await snap('turnin')
+        for (const k of ['Daily', 'Weekly', 'Monthly']) {
+          await click('#questLog')
+          await click('[data-cycle=' + k + ']')
+          await click('[data-go="' + k + ':0"]')
+          await page.waitForSelector('#routePill')
+          assert.ok(await page.isHidden('#overlay'))
+          await page.waitForSelector('#assist.running')
+          await click('#routePill')
+          await page.waitForSelector('#assist.running', { state: 'detached' })
+        }
+        assert.deepEqual(errors, [])
+        assert.ok(fps >= 59)
+        assert.equal(calls, 0)
+        await page.close()
+        continue
+      }
       if (mastery) {
         const quest = async (text) =>
           page.waitForFunction((t) => document.querySelector('#qname')?.textContent.includes(t), text)

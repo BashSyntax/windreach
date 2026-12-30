@@ -1,4 +1,5 @@
-import { getDesiredCombatRange, isRanged } from './classes.ts'
+import type { Hunt } from './questHunt.ts'
+import { getDesiredCombatRange } from './classes.ts'
 import { rideChoice, lesson, trail, skyRings } from './mounts.ts'
 import { patrolComplete, matchesQuest, quests, type Hero, type Motion, type Foe } from './game.ts'
 import {
@@ -84,6 +85,12 @@ export class QuestNavigator {
   label = ''
   report = -1
   reportNpc = 0
+  phase?: 'traveling' | 'engaging' | 'hunting' | 'waiting' | 'returning'
+  private hunt?: Hunt
+  private reset = 0
+  private resumeManual = false
+  private engaged = false
+  private training = false
   private bridle = false
   private quest = -1
   private progress = 0
@@ -104,12 +111,16 @@ export class QuestNavigator {
   get active() {
     return !!this.mode
   }
-  start(p: Hero, choice: 'default' | 'shop' | 'objective' | 'stable' | 'bridle' = 'default') {
+  start(p: Hero, choice: 'default' | 'shop' | 'objective' | 'stable' | 'bridle' | 'slay' = 'default') {
+    const manual = this.resumeManual || this.auto.autoBattleSource === 'manual'
     this.cancel(p)
     if (patrolComplete(p) && (choice === 'default' || choice === 'objective')) return
+    this.resumeManual = manual
+    this.reset = p.resetSeq
     if (this.auto.enabled) this.auto.toggle(p)
     this.hooks.select('')
     const training = lesson(p)
+    this.training = training === 'level' || training === 'titanLevel'
     if (training === 'stable' || training === 'pilot') choice = 'stable'
     if (training === 'straps') choice = 'bridle'
     const returnTrip = choice === 'default' && this.report === p.quest
@@ -160,11 +171,17 @@ export class QuestNavigator {
       this.label = 'Ironwood Plains'
       this.destination = ironwood
     }
+    if (this.mode === 'boss' && choice === 'slay') {
+      this.mode = 'hunt'
+      this.destination = nest
+      this.label = 'Titan'
+    }
     if (training === 'ride' && choice !== 'stable') {
       this.mode = 'trail'
       this.label = 'Ground Trail'
       this.destination = trail[p.trail ?? 0]
     }
+    if (this.mode === 'hunt') this.phase = 'traveling'
     if (training === 'fly' && this.mode === 'scout') this.destination = skyRings[p.sky ?? 0]
     this.nodes = this.mode === 'scout' ? [] : route(p, this.destination)
     // From behind the Sanctum, travel around the perimeter on Skywing.
@@ -184,10 +201,32 @@ export class QuestNavigator {
     this.airborne =
       this.detour || this.mode === 'scout' || Math.abs(p.z) > 42 || p.x < arch.x - 2 || p.x > 194
   }
+  startHunt(p: Hero, hunt: Hunt) {
+    const manual = this.resumeManual || (this.auto.enabled && this.auto.autoBattleSource === 'manual')
+    this.travel(p, hunt.goal, hunt.name)
+    this.resumeManual = manual
+    this.mode = 'hunt'
+    this.phase = 'traveling'
+    this.hunt = hunt
+    this.quest = p.quest
+    this.loot = 0
+  }
+  status(p: Hero) {
+    if (this.phase === 'returning') return 'Returning to Turn-In'
+    if (this.phase === 'waiting') return 'Waiting for respawn · ' + this.label
+    if (this.phase === 'traveling') return 'Traveling to ' + this.label
+    if (this.phase === 'engaging') return 'Engaging ' + this.label
+    if (!this.hunt && this.training)
+      return 'Fighting ' + this.label + ' (Lv ' + p.level + '/' + (this.quest === 4 ? 5 : 7) + ')'
+    const count = this.hunt?.count(p) ?? (this.bridle ? (p.straps ?? 0) : p.progress)
+    const total = this.hunt?.total ?? (this.bridle ? 3 : quests[this.quest]?.count)
+    return 'Fighting ' + this.label + ' (' + Math.max(0, count) + '/' + total + ')'
+  }
   travel(p: Hero, goal: Point, label: string, zone = false) {
     this.cancel(p)
     if (this.auto.enabled) this.auto.toggle(p)
     this.hooks.select('')
+    this.reset = p.resetSeq
     this.travelingZone = zone
     this.mode = 'travel'
     this.label = label
@@ -197,9 +236,14 @@ export class QuestNavigator {
     this.last = undefined
     this.wait = this.stalled = 0
   }
-  cancel(p: Hero) {
+  cancel(p: Hero, completed = false) {
     if (!this.mode) return
     if (this.auto.enabled) this.auto.toggle(p)
+    if (completed && this.resumeManual) this.auto.toggle(p)
+    this.resumeManual = false
+    this.engaged = false
+    this.hunt = undefined
+    this.phase = undefined
     this.hooks.select('')
     this.target = ''
     this.auto.guidedWait = false
@@ -208,15 +252,38 @@ export class QuestNavigator {
     this.destination = undefined
     this.nodes = []
   }
-  tick(dt: number, p: Hero, foes: Foe[], m: Motion) {
-    const mode = this.mode
-    if (!mode) return
-    if (m.x || m.z || (m.lift && mode !== 'hunt')) return this.cancel(p)
-    if (p.validatingQuest || p.downed) return
+  checkCompletion(p: Hero) {
+    if (!this.mode) return
+    if (
+      p.downed ||
+      p.hp <= 0 ||
+      p.room ||
+      p.resetSeq !== this.reset ||
+      (this.engaged && !this.auto.enabled)
+    )
+      return this.cancel(p)
+    if (!this.hunt) return this.checkCampaign(p, this.mode)
+    const hunt = this.hunt,
+      count = hunt.count(p)
+    if (count === undefined) return this.cancel(p)
+    if (count < hunt.total) return
+    if (hunt.turnIn) {
+      const manual = this.resumeManual
+      this.travel(p, { x: town[0].x, z: town[0].z + 2.95 }, 'Elder Kael')
+      this.phase = 'returning'
+      this.resumeManual = manual
+    } else {
+      this.cancel(p, true)
+      this.hooks.announce(
+        hunt.prerequisite ? 'Archon defeated · Finish weekly claims' : 'Quest Complete — Ready to Claim!',
+      )
+    }
+  }
+  private checkCampaign(p: Hero, mode: Mode) {
     if (mode === 'hunt' && !this.bridle && patrolComplete(p)) {
       this.report = -1
       this.hooks.announce('Frontier Patrol completed · Visit Elder Kael to repeat')
-      this.cancel(p)
+      this.cancel(p, true)
       return
     }
     if (
@@ -225,7 +292,8 @@ export class QuestNavigator {
         p.quest !== this.quest ||
         (mode === 'hunt' &&
           !this.bridle &&
-          ((p.quest === 4 && lesson(p) !== 'level') || (p.quest === 6 && lesson(p) !== 'titanLevel'))) ||
+          ((p.quest === 4 && lesson(p) !== 'level') ||
+            (p.quest === 6 && this.training && lesson(p) !== 'titanLevel'))) ||
         (!p.quest && this.progress !== p.progress))
     ) {
       if (
@@ -240,9 +308,16 @@ export class QuestNavigator {
       }
       if (mode === 'hunt' && !p.growth.legacy)
         this.hooks.announce('Objective Complete! Click Quest Tracker to continue')
-      this.cancel(p)
+      this.cancel(p, true)
       return
     }
+  }
+  tick(dt: number, p: Hero, foes: Foe[], m: Motion) {
+    this.checkCompletion(p)
+    const mode = this.mode
+    if (!mode) return
+    if (m.x || m.z || (m.lift && mode !== 'hunt')) return this.cancel(p)
+    if (p.validatingQuest || this.hunt?.count(p) === -1) return
     this.progress = p.progress
     this.wait -= dt
     const mount = () => {
@@ -277,44 +352,76 @@ export class QuestNavigator {
         this.loot = this.auto.settings.loot ? 0.4 : 0
       }
       if ((this.loot -= dt) > 0) return
-      let nearest: Foe | undefined
+      let nearest: Foe | undefined, defender: Foe | undefined
       for (const f of foes) {
-        if (
-          !f.hp ||
-          f.evading ||
-          f.boss ||
-          (this.bridle ? f.level > 3 : !matchesQuest([4, 6].includes(p.quest) ? 3 : p.quest, f))
-        )
+        if (f.hp <= 0 || f.evading || f.wait || f.room) continue
+        const match = this.hunt
+          ? this.hunt.matches(f)
+          : this.bridle
+            ? f.level <= 3
+            : matchesQuest(this.training ? 3 : this.quest, f)
+        if (!match) {
+          if (
+            !f.boss &&
+            f.aggroTargetId === p.id &&
+            distance(p, f) < 14 &&
+            (!defender || distance(p, f) < distance(p, defender))
+          )
+            defender = f
           continue
-        if (f.id === this.target) {
+        }
+        if (f.id === this.target && this.phase === 'hunting') {
           nearest = f
           break
         }
         if (!nearest || distance(p, f) < distance(p, nearest)) nearest = f
       }
+      if (defender && (!nearest || distance(p, nearest) > 40)) nearest = defender
       if (nearest) {
         if (this.target !== nearest.id) {
           this.target = nearest.id
           this.nodes = route(p, nearest)
+          this.hooks.select('')
+          this.auto.target = ''
         }
         this.destination = nearest
         this.label = nearest.kind
-        if (this.auto.enabled) {
+        const near = distance(p, nearest) <= Math.max(15, getDesiredCombatRange(p.role))
+        this.phase = near ? 'engaging' : 'traveling'
+        this.auto.guidedWait = true
+        if (near && !p.flying && p.riding >= 0) {
+          mount()
+          return
+        }
+        if (
+          near &&
+          !p.flying &&
+          (this.auto.settings.move || distance(p, nearest) <= getDesiredCombatRange(p.role))
+        ) {
+          this.nodes = []
+          this.hooks.select(this.target)
+          if (!this.auto.enabled) this.auto.toggle(p)
+          this.engaged = true
+          this.auto.autoBattleSource = 'auto_quest'
+          this.auto.bridle = this.bridle
           this.auto.target = this.target
-          this.auto.guidedWait =
-            !this.auto.settings.move && distance(p, nearest) > getDesiredCombatRange(p.role)
-          if (!this.auto.guidedWait) return
-          this.auto.status = 'Approaching ' + nearest.kind
+          this.auto.guidedWait = false
+          this.phase = 'hunting'
+          return
         }
       } else {
+        if (this.target) this.hooks.select('')
         this.target = ''
-        const center = this.bridle ? meadow : [4, 6].includes(p.quest) ? ironwood : quests[p.quest].goal
+        const center =
+          this.hunt?.goal ?? (this.bridle ? meadow : this.training ? ironwood : quests[this.quest].goal)
         if (this.destination !== center) this.nodes = route(p, center)
         this.destination = center
-        this.label = 'Waiting for targets'
+        this.phase = distance(p, center) < 10 ? 'waiting' : 'traveling'
+        this.label = this.hunt?.name ?? quests[this.quest].name
         this.auto.target = ''
         this.auto.guidedWait = true
-        this.auto.status = this.label
+        this.auto.status = 'Waiting for targets'
+        if (this.phase === 'waiting' && !p.flying) return
       }
     }
     const goal = this.destination!
@@ -327,17 +434,19 @@ export class QuestNavigator {
       p.riding < 0 &&
       p.level >= 3 &&
       p.mounts.includes(rideChoice(p)) &&
-      d > 42 &&
+      d > (mode === 'hunt' ? 24 : 42) &&
       mode !== 'scout' &&
       mode !== 'trail' &&
       !this.detour &&
-      !this.auto.enabled
+      (!this.auto.enabled || this.auto.guidedWait)
     ) {
       mount()
     }
     if (mode === 'travel' && d < 2.6 && !p.flying && p.riding < 0) {
-      this.hooks.announce('Arrived · ' + this.label)
-      return this.cancel(p)
+      this.hooks.announce(
+        this.phase === 'returning' ? 'Elder Kael · Tap the tracker to report' : 'Arrived · ' + this.label,
+      )
+      return this.cancel(p, true)
     }
     m.pitch = 0
     if (mode !== 'trail' && p.riding >= 0 && !p.flying && (mode === 'scout' || d < 10)) {
@@ -356,7 +465,7 @@ export class QuestNavigator {
         return
       }
     } else {
-      if (this.airborne && rideChoice(p) >= 6 && !p.flying && (this.detour || d > 12)) {
+      if (this.airborne && mode !== 'hunt' && rideChoice(p) >= 6 && !p.flying && (this.detour || d > 12)) {
         mount()
         return
       }
@@ -371,20 +480,6 @@ export class QuestNavigator {
         }
       }
       if (!p.flying && p.y > floorAt(p.x, p.z) + 0.3) return
-      if (
-        mode === 'hunt' &&
-        this.target &&
-        d < (!isRanged(p.role) && this.auto.settings.move ? 10 : getDesiredCombatRange(p.role)) &&
-        !p.flying
-      ) {
-        this.nodes = []
-        this.hooks.select(this.target)
-        if (!this.auto.enabled) this.auto.toggle(p)
-        this.auto.guidedWait = false
-        this.auto.bridle = this.bridle
-        this.auto.target = this.target
-        return
-      }
     }
     while (this.nodes.length && distance(p, this.nodes[0]) < 2.2) this.nodes.shift()
     if (!this.detour && mode !== 'scout' && d < 0.24) {
@@ -418,7 +513,14 @@ export class QuestNavigator {
       if (!this.last || distance(this.last, p) > 0.45) {
         this.last = { x: p.x, z: p.z }
         this.stalled = 0
-      } else if ((this.stalled += dt) > 1.3 && d > 12) this.airborne = true
+      } else if ((this.stalled += dt) > 1.3 && d > 12) {
+        if (mode === 'hunt') {
+          // Rejoin the road past a blocked approach, including without a flyer.
+          const angle = heading(p, next)
+          this.nodes = [{ x: p.x + Math.cos(angle) * 4, z: p.z + Math.sin(angle) * 4 }, ...route(p, goal)]
+          this.last = undefined
+        } else this.airborne = true
+      }
     }
     const angle = heading(p, next) - m.yaw
     const speed = clamp((this.detour ? distance(p, next) : d) / (p.flying ? 28 : 3), 0, 1)

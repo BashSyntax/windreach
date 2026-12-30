@@ -112,11 +112,8 @@ let lastReset = 0
 function frame() {
   if (lastReset !== link.hero.resetSeq) {
     lastReset = link.hero.resetSeq
-    if (quest.mode === 'hunt') quest.start(link.hero, 'objective')
-    else {
-      quest.cancel(link.hero)
-      if (auto.enabled) auto.toggle(link.hero)
-    }
+    quest.cancel(link.hero)
+    if (auto.enabled) auto.toggle(link.hero)
     view.world.nav.cancel()
     view.world.clear()
     link.selected = ''
@@ -191,6 +188,7 @@ function frame() {
   }
   view.world.nav.beacon = auto.enabled ? undefined : quest.destination
   link.advance(dt)
+  quest.checkCompletion(link.hero)
   ui.update(dt)
   view.draw(dt)
   if (link.cloud && !entered) {
@@ -207,6 +205,7 @@ window.addEventListener(
       if (!ui.modal()) e.preventDefault()
       return
     }
+    if (!ui.modal() && quest.active && e.code.startsWith('Arrow')) quest.cancel(link.hero)
     const selected = link.selected
     if (
       !ui.modal() &&

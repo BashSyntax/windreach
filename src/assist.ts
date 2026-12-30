@@ -24,6 +24,7 @@ export const defaults = () => ({
 })
 export class Assist {
   enabled = false
+  autoBattleSource?: 'manual' | 'auto_quest'
   // Navigation owns movement while collecting drops or waiting for a respawn.
   guidedWait = false
   settings = defaults()
@@ -45,6 +46,7 @@ export class Assist {
     this.bridle = false
     this.guidedWait = false
     this.enabled = !this.enabled
+    this.autoBattleSource = this.enabled ? 'manual' : undefined
     this.boss = distance(p, nest) <= arenaRadius && p.quest >= 6
     this.target = ''
     this.pause = this.wait = this.notice = this.cadence = 0
@@ -65,6 +67,7 @@ export class Assist {
     this.cadence -= dt
     this.notice -= dt
     if (this.pause > 0) return
+    const guided = this.autoBattleSource === 'auto_quest'
     const cfg = this.settings
     const low = cfg.potion && p.hp * 100 < derived(p).hp * cfg.threshold
     const empty = low && !p.potions && !p.greater
@@ -94,21 +97,24 @@ export class Assist {
     }
     const training = !p.growth.legacy && ((p.quest === 4 && p.level < 5) || (p.quest === 6 && p.level < 7))
     const quest = training || [1, 3, 5].includes(p.quest) || (p.quest === 2 && p.growth.legacy)
-    const valid = p.room
-      ? foes.filter((f) => f.hp)
-      : foes.filter(
-          (f) =>
-            f.hp &&
-            !f.evading &&
-            (f.boss
-              ? this.boss && canFight(p)
-              : !this.boss &&
-                (this.bridle
-                  ? f.level <= 3
-                  : quest
-                    ? matchesQuest(training ? 3 : p.quest, f)
-                    : f.level <= p.level + 1 && distance(p, f) < 36)),
-        )
+    // The navigator owns the lock. Never fall back to another campaign target.
+    const valid = guided
+      ? foes.filter((f) => f.id === this.target && f.hp > 0 && !f.evading)
+      : p.room
+        ? foes.filter((f) => f.hp)
+        : foes.filter(
+            (f) =>
+              f.hp &&
+              !f.evading &&
+              (f.boss
+                ? this.boss && canFight(p)
+                : !this.boss &&
+                  (this.bridle
+                    ? f.level <= 3
+                    : quest
+                      ? matchesQuest(training ? 3 : p.quest, f)
+                      : f.level <= p.level + 1 && distance(p, f) < 36)),
+          )
     const f =
       valid.find((f) => f.special === 'stone') ??
       valid.find((f) => f.id === this.target) ??
@@ -148,6 +154,7 @@ export class Assist {
     else this.status = f ? 'Hunting ' + f.kind : 'No nearby targets'
     if (!f) {
       if (
+        !guided &&
         !p.room &&
         quest &&
         cfg.move &&
