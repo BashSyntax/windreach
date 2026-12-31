@@ -1,3 +1,4 @@
+import { activeSet } from './equipment.ts'
 import { buyBatch } from './shop.ts'
 import { beginReward, type QuestReward } from './questRewards.ts'
 import { element, frontierPacks, species } from './world/frontier.ts'
@@ -19,7 +20,7 @@ import {
   unlock,
   type StableAction,
 } from './mounts.ts'
-import { rangedImpact, techniques, type Role } from './classes.ts'
+import { bowLoose, rangedImpact, techniques, type Role } from './classes.ts'
 import { eject, moveFoe, verticalLimit } from './world/gateCollision.ts'
 import { slide } from './world/collision.ts'
 import type { SocialCommand, Notice, Roster } from './community.ts'
@@ -503,6 +504,8 @@ export type Effect = {
   damageOnly?: boolean
   landing?: boolean
   heal?: boolean
+  miss?: boolean
+  siphon?: boolean
   message?: string
 }
 export type Snapshot = {
@@ -1216,17 +1219,29 @@ export class Realm {
       moveFoe(m, Math.sin(p.yaw) * 1.75, -(Math.cos(p.yaw) * 1.75))
       constrainFoe(m)
     }
-    if (m.room) {
-      this.encounters.damage(m, p.id, amount)
-      this.events.push({ actor: p.id, skill, target: m.id, amount, crit, stage, damageOnly: true })
-      return
+    const previous = m.hp
+    if (m.room) this.encounters.damage(m, p.id, amount)
+    else m.hp = Math.max(0, m.hp - amount)
+    const dealt = previous - m.hp
+    if (dealt <= 0) return
+    this.events.push({ actor: p.id, skill, target: m.id, amount, crit, stage, damageOnly: true })
+    if (stats.lifesteal && p.hp < stats.hp) {
+      const healed = Math.min(stats.hp - p.hp, Math.max(1, Math.round((dealt * stats.lifesteal) / 100)))
+      p.hp += healed
+      this.events.push({
+        actor: p.id,
+        skill: 5,
+        target: p.id,
+        amount: Math.ceil(healed),
+        heal: true,
+        siphon: true,
+        damageOnly: true,
+      })
     }
+    if (m.room) return
     const team = this.assists.get(m.id) ?? new Set<string>()
     team.add(p.id)
     this.assists.set(m.id, team)
-    if (p.role === 'Warrior' && art) p.hp = Math.min(stats.hp, p.hp + Math.min(amount, m.hp) * art * 0.01)
-    m.hp = Math.max(0, m.hp - amount)
-    this.events.push({ actor: p.id, skill, target: m.id, amount, crit, stage, damageOnly: true })
     if (!m.hp) {
       m.warning = m.strike = 0
       m.wait = m.boss ? 55 : 18
@@ -1304,12 +1319,16 @@ export class Realm {
       return this.message(p, 'Mounts are unavailable in battle')
     }
     if (typeof k === 'string' && RPG.actions.some((a) => a === k)) {
+      const priorSet = activeSet(p.role, p.growth.gear)
       const before = RPG.derived(p),
         result = RPG.progress(p, k as RPG.ProgressAction, lock),
         after = RPG.derived(p)
       if (before.hp !== after.hp) p.hp = Math.min(after.hp, (p.hp * after.hp) / before.hp)
       if (before.mana !== after.mana) p.mp = Math.min(after.mana, (p.mp * after.mana) / before.mana)
-      if (result) this.message(p, result)
+      const active = activeSet(p.role, p.growth.gear)
+      if (active && (active.set !== priorSet?.set || active.count > priorSet.count))
+        this.message(p, 'Set Bonus Activated: ' + active.set.name + ' (' + active.count + '/3)')
+      else if (result) this.message(p, result)
       this.reconcile(p)
       return
     }
@@ -1549,7 +1568,7 @@ export class Realm {
         foes.find((f) => f.id === lock) ??
         (p.role === 'Mage' && k === 0 ? undefined : foes.sort((a, b) => distance(p, a) - distance(p, b))[0])
       if (target && distance(p, target) > 0.001) p.yaw = Math.atan2(target.x - p.x, p.z - target.z)
-      p.facingLock = 0.21
+      p.facingLock = p.role === 'Archer' ? Math.max(0.21, bowLoose(k, p.combo) + 0.04) : 0.21
       if (k === 2 && p.role === 'Archer') {
         p.dash = 0.19
         p.jumpGrace = 0.4
@@ -1620,7 +1639,13 @@ export class Realm {
         victim: aimed?.id,
         shots: 0,
       })
-      this.events.push({ actor: id, skill: k, stage: k === 0 ? p.combo : 1, endpoint: center })
+      this.events.push({
+        actor: id,
+        skill: k,
+        stage: k === 0 ? p.combo : 1,
+        endpoint: center,
+        target: aimed?.id,
+      })
       return
     }
     if (k !== 5 && k !== 6) {
@@ -2094,9 +2119,17 @@ export class Realm {
   hurt(target: Hero, m: Foe, base: number) {
     if (target.grace > 0) return
     const combat = RPG.derived(target)
-    if (combatRoll(target) * 100 < combat.evade) return this.message(target, 'Evaded')
-    if (target.role === 'Assassin' && target.roar && combatRoll(target) < 0.2)
-      return this.message(target, 'Evaded')
+    if (combatRoll(target) * 100 < combat.evade) {
+      this.events.push({
+        actor: m.id,
+        target: target.id,
+        skill: 7,
+        amount: 0,
+        miss: true,
+        damageOnly: true,
+      })
+      return
+    }
     const amount = Math.round(
       (base * (target.roar && target.role === 'Warrior' ? 0.75 : 1) * 100) / (100 + combat.def),
     )

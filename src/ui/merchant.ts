@@ -175,10 +175,13 @@ export function merchant(link: Link, signal: AbortSignal) {
  <button data-return ${count ? '' : 'disabled'}>← Return to Bag</button></section></div>
  <div class="inspector" data-scrollable="true">${
    item
-     ? itemTooltip({
-         ...item,
-         qty: item.gear ? 0 : right ? staged.get(current)! : item.qty - (staged.get(current) ?? 0),
-       }) +
+     ? itemTooltip(
+         {
+           ...item,
+           qty: item.gear ? 0 : right ? staged.get(current)! : item.qty - (staged.get(current) ?? 0),
+         },
+         h,
+       ) +
        (item.gear ? ' · ' + item.description : '') +
        ' <b>Unit Sell Price: ' +
        unitPrice(current, item.gear) +

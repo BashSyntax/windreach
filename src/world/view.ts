@@ -119,6 +119,8 @@ function rider(role: Hero['role']) {
     root.rotation.y += delta
     root.rotation.z = bank * blend
     root.rotation.x = mix(root.rotation.x, blend * poseState.pitch, ease(dt, 20))
+    if (role === 'Archer' && !riding && elapsed < 0.32 && skill !== 4) root.rotation.y = -yaw
+    model.dress(p.growth.gear)
     state.step = model.animate(
       t,
       dt,
@@ -137,14 +139,13 @@ function rider(role: Hero['role']) {
       p.growth.gear.find((g) => g.slot === 0 && g.worn)?.plus ?? 0,
       p.flying ? ('riderPose' in mount ? mount.riderPose : 'straddle') : ground?.riderPose,
     )
-    model.dress(p.growth.gear)
     const geom = trail.geometry,
       attr = geom.attributes.position
     const sweeping =
       role === 'Assassin'
         ? elapsed < (skill === 7 ? 0.78 : skill === 2 ? 0.46 : [1, 3, 0].includes(skill) ? 0.35 : 0)
         : elapsed < (skill === 7 ? 0.67 : skill === 1 ? 0.62 : skill === 3 ? 0.76 : skill === 0 ? 0.35 : 0)
-    if (sweeping) {
+    if (sweeping && (role === 'Assassin' || role === 'Warrior')) {
       attr.array.copyWithin(6, 0, 72)
       model.guard.getWorldPosition(sample)
       attr.setXYZ(0, sample.x, sample.y, sample.z)
@@ -471,7 +472,12 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
     const actor = e.actor === link.hero.id ? local : others.get(e.actor)
     if (!e.damageOnly && !e.landing && !e.chain) actor?.cast(id, e.stage)
     if ('role' in p && p.role !== 'Warrior' && !p.flying && !e.damageOnly && ![5, 6].includes(id)) {
-      magic.cast(p as Hero, e, p.role === 'Mage' ? actor?.model.tip : undefined)
+      magic.cast(
+        p as Hero,
+        e,
+        p.role === 'Mage' ? actor?.model.tip : actor?.model.bow?.rest,
+        e.target ? body(e.target) : undefined,
+      )
       return
     }
     if (id === 3 && !e.landing && !e.damageOnly) return

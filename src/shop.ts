@@ -4,6 +4,7 @@ import { distance, town } from './world/land.ts'
 
 // Negative IDs match inventory stacks. Positive IDs identify shop templates,
 // never an owned gear serial. Only the server allocates an actual serial.
+export const stockLevels = [1, 4, 8, 17, 25]
 export const products = [
   { id: -1, price: 5 },
   { id: -2, price: 12 },
@@ -13,16 +14,22 @@ export const products = [
   { id: -3, price: 5 },
   { id: -4, price: 18 },
   { id: -5, price: 125 },
+  ...[1, 2, 3, 4].flatMap((tier) =>
+    (tier === 1 ? [0, 1] : [0, 1, 2]).map((slot) => ({
+      id: tier * 10 + slot,
+      price: [0, 125, 650, 3600, 18000][tier] + (slot === 0 ? 50 : 0),
+    })),
+  ),
 ]
 export const product = (id: number) => products.find((p) => p.id === id)
 export const shopGear = (id: number, role: Profile['role']): Gear => ({
   id: 0,
-  slot: id === 1 ? 1 : 0,
-  level: 2,
-  tier: 0,
+  slot: id >= 10 ? id % 10 : id === 1 ? 1 : 0,
+  level: id >= 10 ? stockLevels[Math.floor(id / 10)] : 2,
+  tier: Math.floor(id / 10),
   plus: 0,
   worn: false,
-  job: id === 2 ? role : undefined,
+  job: role,
 })
 export type Cart = Map<number, number>
 export function cartSummary(p: Profile, cart: Cart) {
@@ -33,6 +40,8 @@ export function cartSummary(p: Profile, cart: Cart) {
     const item = product(id)
     if (!item || !Number.isSafeInteger(n) || n < 1) return { error: 'Invalid purchase' } as const
     if (id === -14 && p.level < 3) return { error: 'Requires Level 3' } as const
+    if (id >= 10 && p.level < stockLevels[Math.floor(id / 10)])
+      return { error: `Requires Level ${stockLevels[Math.floor(id / 10)]}` } as const
     total += item.price * n
     if (id > 0) slots += n
     lines.push([id, n, item.price].join(':'))
@@ -55,6 +64,8 @@ export function limitFor(p: Profile, cart: Cart, id: number) {
   if (!item || summary.error) return { max: 0, reason: summary.error ?? 'Invalid item' }
   const affordable = Math.floor(summary.remaining / item.price)
   if (id === -14 && p.level < 3) return { max: 0, reason: 'Requires Level 3' }
+  if (id >= 10 && p.level < stockLevels[Math.floor(id / 10)])
+    return { max: 0, reason: 'Requires Level ' + stockLevels[Math.floor(id / 10)] }
   if (!affordable) return { max: 0, reason: 'Insufficient Gold' }
   if (id > 0 && summary.free < affordable)
     return { max: summary.free, reason: summary.free ? 'Available bag slots: ' + summary.free : 'Bag Full' }
@@ -90,7 +101,7 @@ export function buyBatch(p: Hero, order: string) {
     if (id > 0) {
       const g = shopGear(id, p.role)
       for (let i = 0; i < n; i++) {
-        const gear: Gear = addGear(p, g.slot, g.level, g.tier, g.slot === 1)
+        const gear: Gear = addGear(p, g.slot, g.level, g.tier, id === 1)
         if (g.job) gear.job = g.job
         if (gear.worn) p.armor = true
       }

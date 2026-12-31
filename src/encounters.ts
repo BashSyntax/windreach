@@ -288,7 +288,7 @@ export class Encounters {
       .sort((a, b) => Number(b.choice === 'Need') - Number(a.choice === 'Need') || b.dice - a.dice)[0]
     const h = members.find((h) => h.name === win?.name)
     if (h) {
-      addGear(h, 0, h.level, r.item)
+      addGear(h, Math.floor(Math.random() * 3), h.level, r.item)
       h.dragonShards += 2
     }
     r.winner = h ? h.name + ' won ' + rarity[r.item] + ' gear + 2 Dragon Shards' : 'All passed'
@@ -355,7 +355,7 @@ export class Encounters {
         h.growth.stars += 4 + tier
         h.dragonShards += 3 + tier
         if (core) h.cores++
-        addGear(h, 0, h.level, gear)
+        addGear(h, Math.floor(Math.random() * 3), h.level, gear)
         r.summary.set(
           h.id,
           ranks[tier] +

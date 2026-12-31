@@ -37,6 +37,19 @@ In **Sell Items**, select inventory items, choose quantities and use **Add to Se
 
 On touchscreens, open **Chat** to read. Tap the message field to type. Choose **Party** or enter `/p` followed by a message. Drag the party header to move it and press **−** to collapse it.
 
+## Class gear and sets
+
+Weapons and armor belong to one class. Rare, Epic and Legendary helms also carry a class badge. Inspect a piece in **Inventory (B)** to see which matching pieces you wear. Two matching slots activate the first bonus. Completing **Weapon + Armor + Helm** keeps it and adds the third-piece bonus. **Character & Equip (C)** shows active bonuses, total Lifesteal and Evasion. A successful evade displays **MISS** and prevents the entire hit. Lifesteal uses the HP the enemy actually lost.
+
+| Class | Rare | Epic and Legendary |
+| --- | --- | --- |
+| Warrior | Ironbastion Vanguard | Dragonforged Bulwark |
+| Archer | Galehawk Ranger | Stormstrider Sovereign |
+| Mage | Astral Weaver | Starforged Archon |
+| Assassin | Nightveil Stalker | Bloodmoon Phantom |
+
+Mix Epic and Legendary pieces of the same set freely. Look for gear in monster drops, Vault rolls and raid chests. The Quartermaster's **Equipment** selector unlocks Uncommon purchases at level 4, Rare at 8, Epic at 17 and Legendary at 25. Traded pieces keep their original class.
+
 ## Dungeons and raids
 
 Open **Menu → Dungeons** or speak to the Vault Gatekeeper or Raid Herald in Haven. Dragonspire Vault requires level 5 and Obsidian Sanctum Heroic requires level 8. Enter solo or have the party leader request a 20-second ready check. Fill adds up to two companions. Defeat each wave to drop the next barrier. Roll within 15 seconds. Need outranks Greed, ties go to the earlier roll and AI companions pass. Personal loot is automatic.
@@ -238,6 +251,9 @@ Assassin fights around 3 blocks from an enemy. Shadow Step closes gaps of up to 
 | `npm run playtest:hud` | Check combat control spacing, keyboard lift, themed panels and 10 seconds of combat per viewport in Chrome using the local Supabase fixture |
 | `npm run playtest:online -- --ridge` | Check the completed tracker, maps, combat frame rate and HTTP activity in every new region |
 | `npm run playtest:online -- --presence` | Check private joins, two idle characters at the same spawn, desktop and touch selection, Settings, token refresh and recovery after a dropped socket in a local Chrome fixture |
+| `node tests/gearShots.mjs` | Capture the four class silhouettes, bow draw and release, and combat effects in Chrome at 1280×720 and 844×390 |
+| `node tests/online.mjs --equipment` | Check class restrictions, set activation, status, merchant layout and field combat feedback with the local Supabase fixture |
+| `node tests/online.mjs --hud --geared --no-energy-saver` | Measure desktop Archer and landscape touch Mage combat with full Rare gear in a disposable Chrome profile |
 | `npm run format` | Format TypeScript, CSS and tests |
 
 The browser test captures PNGs in `playtest/`, records a short frame-rate sample, and checks Warrior controls, target selection, social actions, combat XP, missing crafting materials, chat, flight, a level-up and save restoration. Mobile checks emulate touch and viewport size in desktop Chrome. Hardware performance varies.

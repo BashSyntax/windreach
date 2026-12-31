@@ -20,7 +20,7 @@ export function forgeShape(b: Batch, role: Role, t: number) {
     for (const s of sides) {
       for (let j = 0; j <= 6 + t; j++) {
         const u = j / (6 + t),
-          curve = 5 * u * u - (t ? (2.3 * Math.max(0, u - 0.72)) / 0.28 : 0)
+          curve = (t ? 5 : 3.25) * u * u - (t ? (2.3 * Math.max(0, u - 0.72)) / 0.28 : 0)
         box(
           0,
           s * (3 + u * (span - 3)),
@@ -38,9 +38,13 @@ export function forgeShape(b: Batch, role: Role, t: number) {
         if (t >= 3) box(0, s * (span - 5 + j * 1.75), -j * 0.87 - 1, 1.24, 1.3, 0.66, jewel)
       }
     }
-    box(0, 0, t ? 2.7 : 5, t >= 3 ? 0.39 : 0.15, span * 2, 0.23, t >= 3 ? jewel : 0xe7ceb1)
-    box(0, 0, -5, 0.38, 0.38, 16, 0xfff5d2)
-    box(0, 0, -13, 1, 1, 2, jewel)
+    box(0.74, 1, 0, 1.58, 0.45, 1.97, trim)
+    if (t === 4)
+      for (const s of sides)
+        for (let j = 0; j < 4; j++) {
+          box(0, s * (6 + j * 1.6), -1 - j * 1.24, 1.67, 2.25, 2.1, gold)
+          box(0, s * (5 + j * 1.57), -2 - j * 1.24, 1, 1.1, 1.4, jewel)
+        }
     return
   }
   if (role === 'Mage') {
@@ -57,6 +61,16 @@ export function forgeShape(b: Batch, role: Role, t: number) {
       if (t && j % 3 === 0) box(0, j * 2 - 11, 0, 2, 0.63, 2, t === 1 ? 0x96a1b0 : trim)
       if (t >= 2) box(Math.sin(j) * 0.95, j * 2 - 11, Math.cos(j) * 0.95, 0.82, 1.95, 0.86, jewel)
     }
+    if (t >= 3)
+      for (let j = 0; j < 20; j++) {
+        const a = (j * Math.PI) / 10
+        box(4.5 * Math.sin(a), 18 + 4.5 * Math.cos(a), 0, 1.14, 1.24, 0.84, trim)
+        box(3 * Math.cos(a), 18, 3 * Math.sin(a), 0.85, 0.86, 1.1, jewel)
+      }
+    if (t === 4)
+      for (const s of sides)
+        for (let j = 0; j < 5; j++)
+          box(s * (3 + j * 0.86), 17 + j * 1.45, 0, 1.31, 2.54, 1.65, j === 4 ? jewel : gold)
     if (!t) {
       box(0.74, 14, 0, 2, 3, 2, wood)
       box(1.72, 16, 0, 1.68, 2, 2, wood)
@@ -95,9 +109,10 @@ export function forgeShape(b: Batch, role: Role, t: number) {
       z = short ? [0, 0.3 * u, 2 * u * u, 2.8 * Math.sin(u * 3), 2.22 * u * u][t] : 0,
       w = (short ? 2 : 2.75) + t * 0.55 - (short ? 1.4 * u : 0)
     const width = w * Math.min(1, 4 * (1 - u))
-    if (t !== 4) box(0, y, z, width, step + 0.1, 1.04, alloy)
+    if (t < 3 || (t === 3 && u < 0.5)) box(0, y, z, width, step + 0.1, 1.04, alloy)
     else for (const s of sides) box(s * width * 0.31, y, z, width * 0.34, step + 0.1, 1.26, alloy)
-    if (t) box(0, y, z, (t === 4 ? 0.26 : 0.16) * width, step + 0.11, 1.23, t === 1 ? ash : jewel)
+    if (t && (t !== 3 || u < 0.5))
+      box(0, y, z, (t === 4 ? 0.26 : 0.16) * width, step + 0.11, 1.23, t === 1 ? ash : jewel)
     for (const s of sides) box(s * width * 0.49, y, z, 0.39, step + 0.12, 1.1, t >= 3 ? jewel : 0xeaf6ff)
     if (t && j % 3 === 1)
       box(short ? 0.45 * width : 0, y, z, short ? 1.35 : width * 0.61, 0.41, 1.45, t === 1 ? trim : jewel)
@@ -170,7 +185,8 @@ export function weaponAura(weapons: T.Mesh[], role: Role) {
       uniforms.hue.value.setHex(tones[band])
       geo.setDrawRange(0, [0, 4, 12, 22, 30, 48][band])
       for (const l of layers) {
-        l.shell.visible = l.motes.visible = band > 0
+        l.shell.visible = n > 0
+        l.motes.visible = band > 0
         l.outer.visible = band >= 4
         l.corona.visible = band === 5
         if (l.corona.visible) l.corona.rotation.set(1.08 + 0.26 * Math.sin(t * 2.5), t * 1.4, t * 0.66)

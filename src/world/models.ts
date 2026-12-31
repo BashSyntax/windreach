@@ -1,3 +1,5 @@
+import { armorRig, mageKit, rangerKit } from './armor.ts'
+import { bowRig } from './archery.ts'
 import { buildMount, builders } from '../mounts/builders/index.ts'
 import { forgeShape, weaponAura, lengths } from './weapon.ts'
 import type { Gear } from '../progression.ts'
@@ -20,7 +22,7 @@ export function knight(role: Role = 'Warrior') {
     archer = role === 'Archer',
     mage = role === 'Mage',
     ranged = archer || mage
-  const steel = rogue ? 0x292038 : 0x879eb4,
+  const steel = rogue ? 0x292038 : archer ? 0x82512e : mage ? 0x6148a2 : 0x879eb4,
     gold = rogue ? 0xbc75fb : 0xf5b841
   const red = rogue ? 0x44206b : archer ? 0x197b5b : mage ? 0x6038af : 0xd71927,
     crimson = rogue ? 0x190e2f : archer ? 0x084836 : mage ? 0x2c2059 : 0x891426
@@ -68,6 +70,13 @@ export function knight(role: Role = 'Warrior') {
       (b) => {
         b.box(0, -2.6, 0, 3.6, 5.4, 4, dark)
 
+        if (ranged) {
+          const guard = archer && s < 0
+          b.box(0, -0.54, 0, guard ? 6.3 : 4.86, 3.97, guard ? 6.34 : 5.37, guard ? leather : red)
+          b.box(0, -2.31, 0, guard ? 6.45 : 5, 0.56, guard ? 6.51 : 5.59, gold)
+          if (guard) b.box(0, 0.88, 0, 6.45, 1.35, 6.59, 0x426261)
+          return
+        }
         for (let i = 0; i < 3; i++) {
           const w = 5.98 - i * 0.62
           b.box(0, 0.55 - i * 1.52, 0, w, 1.85, w + 1.3, i === 0 ? edge : steel, 0.6)
@@ -83,6 +92,7 @@ export function knight(role: Role = 'Warrior') {
       (b) => {
         b.box(0, -9.3, 0, 3.46, 3.3, 3.8, leather)
         b.box(0, -6.34, 0, 4.25, 3, 4.34, steel)
+        if (mage || (archer && s < 0)) b.box(0, -6.31, 0, 4.44, 1.14, 4.51, mage ? 0x64efff : 0x387c53, 1.8)
         for (const i of [-5, -7.62]) b.box(0, i, 0, 4.42, 0.68, 4.54, gold)
       },
       0,
@@ -93,8 +103,18 @@ export function knight(role: Role = 'Warrior') {
     elbows.push(fore)
     arms.push(arm)
   }
-  bone(torso, (b) => {
-    b.box(0, 16, 0, 10, 10.5, 5.8, dark)
+  const chest = bone(torso, (b) => {
+    b.box(0, 16, 0, ranged ? 9.36 : 10, 10.5, 5.8, ranged ? crimson : dark)
+    if (ranged) {
+      for (const s of [-1, 1]) {
+        b.box(s * 4.3, 21.2, 0, 2.82, mage ? 6 : 4.75, 7.34, crimson)
+        b.box(s * 4.3, mage ? 23.95 : 23.37, 0, 2.96, 0.61, 7.58, gold)
+        if (mage) b.box(s * 2.45, 17, -3.42, 0.73, 7.5, 0.55, gold)
+      }
+      if (archer)
+        for (let j = 0; j < 9; j++)
+          b.box(4 - j, 20 - j * 0.81, -3.58, 1.51, 1.89, 0.61, j === 4 ? gold : leather)
+    }
     b.box(0, 18, 0, 10.65, 5.64, 6.24, steel)
     b.box(0, 13, 0, 10.7, 2.16, 6.6, leather)
     b.box(0, 13, -3.43, 2.4, 2.27, 0.56, gold)
@@ -105,15 +125,20 @@ export function knight(role: Role = 'Warrior') {
     }
     b.box(0, 21.76, 0, 11, 3.2, 8.29, red)
     b.box(-2, 21.22, 3.96, 9, 2.42, 2, crimson)
-    b.box(1.35, 22.19, 4, 7.7, 1.88, 2.15, 0xfa3330)
+    b.box(1.35, 22.19, 4, 7.7, 1.88, 2.15, ranged ? red : 0xfa3330)
   })
   const head = bone(
     torso,
     (b) => {
-      b.box(0, 5.35, 0, 11.1, 10.7, 9.59, 0xf6b77a)
+      b.box(0, ranged ? 6 : 5.35, 0, 11.1, ranged ? 9.4 : 10.7, 9.59, 0xf6b77a)
+      if (ranged) {
+        b.box(0, 1.15, 0, 9.46, 2.69, 9.11, 0xf6b77a)
+        b.box(0, 1.6, -4.63, 1.85, 0.28, 0.22, 0x924632)
+      }
       for (const s of [-1, 1]) {
         b.box(s * 2.65, 4.15, -4.86, 2.3, 2.1, 0.29, 0xffeee0)
-        b.box(s * 2.26, 4.24, -5.02, 1.45, 2.13, 0.32, 0x14738f)
+        b.box(s * 2.26, 4.24, -5.02, 1.45, 2.13, 0.32, mage ? 0x6524a9 : archer ? 0x0b785b : 0x14738f)
+        if (ranged) b.box(s * 2.48, 4.72, -5.23, 0.57, 0.6, 0.21, 0xf7ffff)
         b.box(s * 2.5, 5.57, -4.92, 2.8, 0.74, 0.34, leather)
         b.box(s * 5.68, 3.21, 0, 1.24, 2.6, 2, 0xe59a69)
         b.box(s * 5.8, 2, -0.5, 1, 0.9, 1, gold)
@@ -126,19 +151,38 @@ export function knight(role: Role = 'Warrior') {
         const x = (i - 3) * 1.78
         const y = r() * 2.2
         b.box(x, 4.7 + y, 4.74, 2, 5.1 + r() * 2, 1.4 + r() * 1.9, colors[i % 4], 0.58)
-        b.box(x, 9.32 + y, 3.61, 2.36, 4.43, 4.1 + r() * 1.9, colors[(i + 1) % 5], 0.65)
-        b.box(x + 0.38, 11.1 + y, -0.72, 2.4, 2.23, 6.34, colors[(i + 2) % 5])
-        b.box(x, 9.06 + y, -4.91, 2.36, 4.8, 1.79, colors[(i + 1) % 5])
+        b.box(x, (ranged ? 8.4 : 9.32) + y, 3.61, 2.36, 4.43, 4.1 + r() * 1.9, colors[(i + 1) % 5], 0.65)
+        b.box(x + 0.38, (ranged ? 9.3 : 11.1) + y, -0.72, 2.4, 2.23, 6.34, colors[(i + 2) % 5])
+        b.box(x, 9.06 + (ranged ? 0.44 : 1) * y, -4.91, 2.36, 4.8, 1.79, colors[(i + 1) % 5])
       }
-      b.box(-2.41, 13, -0.3, 4.45, 1.5, 5.44, 0x733519)
-      b.box(-3.9, 14.1, 0.65, 2.2, 1.5, 2.42, 0x854626)
+      if (!ranged) {
+        b.box(-2.41, 13, -0.3, 4.45, 1.5, 5.44, 0x733519)
+        b.box(-3.9, 14.1, 0.65, 2.2, 1.5, 2.42, 0x854626)
+      }
     },
     0,
     21.42,
     0,
   )
   if (ranged || rogue) {
-    bone(head, (b) => {
+    const hat = bone(head, (b) => {
+      if (mage) {
+        b.box(0, 11.6, 0, 20.2, 1.63, 17.4, crimson)
+        b.box(0, 11.25, 0, 20.44, 0.46, 17.66, gold)
+        for (let j = 0; j < 7; j++)
+          b.box(-j * j * 0.145, 13 + j * 1.47, 0, 14 - j * 1.96, 2.2, 13 - j * 1.78, j === 1 ? gold : red)
+        b.box(0, 14, -6.92, 2.23, 3, 1.72, 0x99ffff, 2)
+        return
+      }
+      if (archer) {
+        b.box(0, 11.84, 0.45, 13.52, 3.7, 13.27, red)
+        b.box(0.48, 13.82, 1.15, 11.18, 1.47, 10.16, red)
+        b.box(1.16, 14.59, 2.07, 8, 1, 7.6, crimson)
+        b.box(0, 10.24, -0.72, 14.12, 1.23, 13.93, crimson)
+        for (let i = 0; i < 5; i++)
+          b.box(5.27 + 0.81 * i, 10.88 + i * 1.26, i * 0.7, 1.58, 1.94, 1.54, i < 2 ? gold : 0xb4ffe1)
+        return
+      }
       b.box(0, 13, 0, 14, 4, 13, red)
       b.box(0, 7.2, 5, 14, 12, 5, crimson)
       for (const side of [-1, 1]) b.box(side * 6.4, 7, 0, 2.7, 12, 12, red)
@@ -152,31 +196,14 @@ export function knight(role: Role = 'Warrior') {
         }
         b.box(0, 11, -6.45, 13.6, 3, 3.2, red)
         b.box(0, 9, -7.1, 3, 3, 2, crimson)
-      } else if (mage) {
-        b.box(0, 11, 0, 18, 1.4, 17, gold)
-        for (let i = 0; i < 5; i++) b.box(-i * 0.55, 15 + i * 1.4, 0, 12 - 2 * i, 2, 10 - 1.5 * i, red)
-        b.box(0, 12, -7, 2.4, 3, 2, 0xbbfaff)
-      } else b.box(0, 10, -6, 13, 2, 3, crimson)
-    })
-    bone(torso, (b) => {
-      b.box(0, 16, -3.91, 9.8, 8, 0.65, red)
-      b.box(0, 19, -4.5, 2.4, 2.4, 0.6, mage ? 0xf6aaff : gold)
-      if (!mage && !rogue) {
-        b.box(-4, 18, 7, 4.4, 11, 4, leather)
-        b.box(-4, 22, 7, 5, 1, 4.5, gold)
-        for (let i = 0; i < 3; i++) {
-          b.box(-5 + i * 1.6, 25 + i, 7, 0.5, 6, 0.5, edge)
-          b.box(-5 + i * 1.6, 28 + i, 7, 1, 2, 1, 0xa9ffb9)
-        }
       }
     })
+    hat.name = mage ? 'Archmage hat' : archer ? 'Feathered cap' : 'Shadow hood'
   }
-  const skirt = mage
-    ? bone(torso, (b) => {
-        b.box(0, 9, 0, 11.4, 7, 7.8, crimson)
-        b.box(0, 6, 0, 12.5, 1.5, 8.4, gold)
-      })
-    : undefined
+  chest.name = role + ' cuirass'
+  const armor = armorRig(role, chest, arms, elbows, head)
+  const quiver = archer ? rangerKit(torso) : undefined
+  const robes = mage ? mageKit(torso, legs, elbows[0]) : undefined
   const cloak = part(torso, 0, 20.94, 3.73)
   const cloth: T.Mesh[] = []
   let parent: T.Object3D = cloak
@@ -184,19 +211,27 @@ export function knight(role: Role = 'Warrior') {
     const row = bone(
       parent,
       (b) => {
-        if (rogue) {
+        if (rogue || i >= 3) {
           for (const side of [-1, 1]) {
             b.box(side * (2.8 + i * 0.3), -1.71, 0, 4.1, 3.7, 1.2, side < 0 ? red : crimson)
-            b.box(side * (4.5 + i * 0.3), -1.71, 0.6, 0.64, 3.7, 0.5, i === 4 ? 0xff2254 : 0xb84ffe)
+            b.box(
+              side * (4.5 + i * 0.3),
+              -1.71,
+              0.6,
+              0.64,
+              3.7,
+              0.5,
+              !rogue ? gold : i === 4 ? 0xff2254 : 0xb84ffe,
+            )
           }
           return
         }
         const width = i > 2 ? 12 : 11
-        b.box(0, -1.71, 0, width, 3.64, 1.21, i < 2 ? red : 0xc51826, 0.81)
+        b.box(0, -1.71, 0, width, 3.64, 1.21, i < 2 ? red : crimson, 0.81)
         for (const s of [-1, 1]) {
           b.box(s * (width * 0.5 - 0.44), -1.71, 0.21, 1.18, 3.65, 1.62, crimson)
           b.box(s * (width * 0.5 - 1.15), -1.71, 0.79, 0.48, 3.6, 0.22, gold)
-          b.box(s * 3, -1.71, 0.62, 1.18, 3.57, 0.22, 0xdf1a23)
+          b.box(s * 3, -1.71, 0.62, 1.18, 3.57, 0.22, crimson)
         }
         if (i < 3) {
           // A stepped gold kite embroidered into the cloth.
@@ -207,10 +242,6 @@ export function knight(role: Role = 'Warrior') {
               for (const s of [-1, 1]) b.box(s * dx * 0.89, -0.48 - j * 0.85, 0.93, 0.97, 0.95, 0.45, sun)
             if (n === 4 || n === 5) b.box(0, -0.48 - j * 0.85, 0.89, 1.3, 1, 1.2, aqua)
           }
-        }
-        if (i === 4) {
-          b.box(0, -2.95, 0.8, 11, 0.7, 0.48, gold)
-          for (let j = -2; j <= 2; j++) b.box(j * 2.35, -3.6, 0, 2.25, r() * 1.31 + 0.55, 1.2, crimson)
         }
       },
       0,
@@ -230,14 +261,14 @@ export function knight(role: Role = 'Warrior') {
         2.13,
         1.98 - i * 0.145,
         1.12,
-        i % 2 ? 0xe62226 : 0xff3227,
+        i % 2 ? red : crimson,
       )
     }
   })
   const basic = (b: Batch) => forgeShape(b, role, 0)
   const left = rogue ? bone(elbows[0], basic, 0, -4.2, 0) : undefined
   const offhand = left ? { guard: part(left, 0, 2.4, 0), tip: part(left, 0, 12, 0) } : undefined
-  const blade = bone(elbows[1], basic, 0, -4.2, 0)
+  const blade = bone(elbows[archer ? 0 : 1], basic, 0, archer ? -5.1 : -4.2, 0)
   const orb = mage
     ? bone(
         blade,
@@ -262,6 +293,7 @@ export function knight(role: Role = 'Warrior') {
     return [copy]
   })
   holster.visible = false
+  const bow = archer ? bowRig(blade, torso, arms, elbows) : undefined
   const aura = weaponAura([blade, ...(left ? [left] : []), ...stowed], role)
   const auraMaterial = aura.material
   let equippedId = -1,
@@ -286,11 +318,17 @@ export function knight(role: Role = 'Warrior') {
   const rim = bone(blade, (b) => b.box(0, 0, 0, 2.4, 2.7, 2.5, 0xffb341), 0, 0, 0)
   rim.visible = false
   const trim = [
-    bone(torso, (b) => {
-      b.box(0, 16, -3.73, 10.5, 8, 0.65, steel)
-      for (const s of [-1, 1]) b.box(3 * s, 17, -4.25, 1.4, 6, 0.6, gold)
-    }),
     bone(head, (b) => {
+      if (ranged) {
+        const y = mage ? 9.86 : 10.91,
+          z = mage ? -6.56 : -7.13
+        b.box(0, y, 0, 14.72, 1.19, -2 * z, steel)
+        b.box(0, y, z, 2.22, 2.34, 1.11, gold)
+        b.box(0, y, z - 0.67, 1.27, 1.42, 0.55, aqua, 2)
+        for (const s of [-1, 1])
+          for (let i = 0; i < 3; i++) b.box(s * (1.66 + i), y + 0.51 * i, z, 1.14, 0.64, 0.59, gold)
+        return
+      }
       b.box(0, 9, 0, 14.5, 4, 14.5, steel)
       b.box(0, 7, -7.2, 14.6, 1, 0.8, gold)
       b.box(0, 12, 0, 2, 4, 10, red)
@@ -303,16 +341,16 @@ export function knight(role: Role = 'Warrior') {
   const dyes = [...trim, ...cloth].map((mesh, j) => {
     const colors = mesh.geometry.getAttribute('color'),
       base = colors.array.slice()
+    const slot = [2, 4, 5, 5][j] ?? 3
     let last = -2
     return () => {
-      const slot = j < 5 ? [1, 2, 4, 5, 5][j] : j < 5 + cloth.length ? 3 : 0
-      const tier = tiers[slot]
+      const tier = slot === 3 && tiers[3] < 0 && tiers[1] >= 2 ? tiers[1] : tiers[slot]
       if (last === tier) return
       last = tier
-      if (j < 5) mesh.visible = tier >= 0
+      if (j < 4) mesh.visible = tier >= 0
       const tone = new T.Color(tints[tier] ?? 0xffffff)
       for (let i = 0; i < colors.count; i++) {
-        const mix = tier < 0 || (slot === 0 && tier === 0) ? 0 : slot === 0 ? 0.38 : 0.68
+        const mix = tier < 0 ? 0 : slot === 3 ? 0.42 : 0.68
         const shade = Math.max(base[i * 3], base[i * 3 + 1], base[i * 3 + 2]) ** 0.35
         colors.setXYZ(
           i,
@@ -323,11 +361,17 @@ export function knight(role: Role = 'Warrior') {
     }
   })
   for (const m of trim) m.visible = false
+  let armed = true
   function dress(gear: Gear[]) {
     tiers.fill(-1)
     for (const i of gear) if (i.worn) tiers[i.slot] = i.tier
     const weapon = gear.find((i) => i.worn && !i.slot)
-    const armed = !!weapon
+    armed = !!weapon
+    const plate = gear.find((i) => i.worn && i.slot === 1)
+    armor(tiers[1], plate?.plus ?? 0)
+    cloak.scale.y = archer ? (tiers[1] >= 3 ? 0.84 : 0.63) : 1
+    cloth[3].visible = tiers[1] >= 2 || tiers[3] >= 0 || mage || rogue
+    scarf.scale.setScalar(rogue && tiers[1] >= 3 ? 1.4 : archer ? 0.78 : 1)
     if (weapon && (equippedId !== weapon.id || weaponTier !== weapon.tier)) {
       equippedId = weapon.id
       weaponTier = weapon.tier
@@ -474,14 +518,17 @@ export function knight(role: Role = 'Warrior') {
         body.position.y -= slam * 0.15
         direction
           .set(
-            -0.16 * thrust,
+            0.56 - 0.72 * thrust,
             1 + thrust * (lift ? 1 : -0.82),
-            -0.4 + thrust * (lift ? 0.47 : skill === 2 ? 0.24 : -1),
+            -0.29 + thrust * (lift ? 0.36 : skill === 2 ? 0.13 : -1),
           )
           .normalize()
         tip.position.y = 19 + 0.64 * Math.sin(t * 3)
       }
-      if (archer) blade.scale.z = 1 + draw * 0.4
+      if (mage) {
+        arms[1].rotation.x += 0.072 * Math.sin(t * 2.76)
+        elbows[0].rotation.x += 0.52
+      }
       if (orb) {
         orb.rotation.set(0.77, t * 2, 0.77)
         orb.position.y = 19 + 0.64 * Math.sin(t * 3)
@@ -522,7 +569,7 @@ export function knight(role: Role = 'Warrior') {
         knife.quaternion.setFromUnitVectors(up, direction).premultiply(local)
       }
     }
-    if (!left) {
+    if (!left && !archer) {
       local
         .copy(body.quaternion)
         .multiply(torso.quaternion)
@@ -544,9 +591,9 @@ export function knight(role: Role = 'Warrior') {
     const seat = saddles[seatId]
     seatedHip.visible = !!seat && riderPose !== 'stand_surf'
     holster.visible = !!seat
-    blade.visible = !seat
-    if (left) left.visible = !seat
-    if (skirt) skirt.visible = !seat
+    blade.visible = armed && !seat
+    if (left) left.visible = blade.visible
+    robes?.(t, age < 0.5 ? Math.sin(age * Math.PI * 2) : 0, !!seat)
     aura.update(t, enhancement)
     rim.visible = enhancement === 10
     if (seat) {
@@ -594,6 +641,16 @@ export function knight(role: Role = 'Warrior') {
         knees[j].rotation.set(knees[j].rotation.x, 0, 0)
       }
     }
+    if (bow) {
+      const stance = bow.animate(t, age, skill, stage, weaponTier, walk, !!seat)
+      if (!seat) {
+        head.rotation.y = -torso.rotation.y * 0.94
+        hips.rotation.y -= 0.27 * stance
+        legs[0].rotation.x += stance * (stage === 2 ? 0.38 : 0.19)
+        legs[1].rotation.x -= stance * 0.18
+        body.rotation.x -= stage === 3 ? 0.077 * stance : 0
+      }
+    }
     scarf.rotation.z = 0.12 + 0.16 * Math.sin(t * 3.6)
     scarf.rotation.y = 0.17 * Math.sin(t * 2) + turn
     return landed
@@ -609,6 +666,10 @@ export function knight(role: Role = 'Warrior') {
     tip,
     dress,
     auraMaterial,
+    blade,
+    chest,
+    bow,
+    quiver,
     glitter: aura.glitter,
     offhand,
     hips,

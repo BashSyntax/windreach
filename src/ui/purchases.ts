@@ -1,7 +1,7 @@
 import type { Hero } from '../game.ts'
 import { breakdown, rarity } from '../progression.ts'
-import { cartSummary, limitFor, product, products, shopGear, type Cart } from '../shop.ts'
-import { entry, inventory, itemIcon, itemSlot, rarityInk, type Entry } from './items.ts'
+import { cartSummary, limitFor, product, products, stockLevels, shopGear, type Cart } from '../shop.ts'
+import { entry, gearDetails, inventory, itemIcon, itemSlot, rarityInk, type Entry } from './items.ts'
 
 const categories = ['All', 'Consumables', 'Equipment', 'Materials', 'Mounts']
 const stackNames = new Map([
@@ -12,7 +12,7 @@ function catalogue(h: Hero) {
   const stacks = inventory(h, true)
   return products.map(({ id, price }) => {
     const item = id > 0 ? entry(h, shopGear(id, h.role)) : stacks.find((i) => i.id === id)!
-    const name = id === 1 ? 'Leather Armor' : (stackNames.get(id) ?? item.name)
+    const name = stackNames.get(id) ?? item.name
     const owned = item.gear
       ? h.growth.gear.filter(
           (g) =>
@@ -33,11 +33,14 @@ export function purchases(
   checkout: () => void,
 ) {
   const cart: Cart = new Map()
-  let category = 0,
+  let tier = 0,
+    category = 0,
     selection: Selection = { source: 'stock', id: -1 },
     editing = false
+  const visible = (i: Entry) => (!category || i.category === category) && (!i.gear || i.gear.tier === tier)
   function reset() {
     cart.clear()
+    tier = 0
     category = 0
     selection = { source: 'stock', id: -1 }
     editing = false
@@ -55,8 +58,8 @@ export function purchases(
     return `<div class="waresInfo">
     <span class="waresIcon" style="--tone:${rarityInk[item.tier]}">${itemIcon(h, item)}</span>
     <div class="waresCopy">
-      <strong style="color:${rarityInk[item.tier]}">${item.name}</strong> <small>${rarity[item.tier]} · ${label}</small>
-      <div>${desc}</div>
+      <div><strong style="color:${rarityInk[item.tier]}">${item.name}</strong> <small>${rarity[item.tier]} · ${label}</small></div>
+      <div>${desc}</div>${item.gear ? gearDetails(h, item.gear) : ''}
       ${offer ? `<div class="offerStats"><b>Unit Price: ${offer.price} Gold</b><span>Owned: ${offer.owned}</span>${pending ? `<b>Staged: ${n} · ${n * offer.price} Gold</b>` : `<span>Max Affordable: ${limit.max}</span>`}</div>` : `<b>Owned: ${item.qty || 1}</b>`}
     </div></div>
     ${
@@ -104,8 +107,8 @@ export function purchases(
     const total = [...cart].reduce((a, [id, n]) => a + n * product(id)!.price, 0)
     return `<nav class="wareFilters" aria-label="Shop categories">${categories.map((name, i) => `<button data-category="${i}" aria-pressed="${category === i}">${name}</button>`).join('')}</nav>
     <div class="counter">
-      <section><h3>NPC Shop Inventory</h3><div class="sellGrid stockGrid" data-scrollable="true">${stock
-        .filter((i) => !category || i.category === category)
+      <section><h3>${category === 2 || !category ? `<select class="stockTier" aria-label="Equipment tier">${rarity.map((name, i) => '<option value="' + i + '" ' + (tier === i ? 'selected' : '') + '>' + name + ' gear · Lv ' + stockLevels[i] + '</option>').join('')}</select>` : 'NPC Shop Inventory'}</h3><div class="sellGrid stockGrid" data-scrollable="true">${stock
+        .filter(visible)
         .map((i) =>
           itemSlot(h, i, `data-stock="${i.id}" title="${i.name}"`, active('stock', i.id), false, {
             price: i.price,
@@ -136,6 +139,14 @@ export function purchases(
     return valid && n === Number(raw) ? n : 0
   }
   function bind() {
+    const select = box.querySelector<HTMLSelectElement>('.stockTier')
+    if (select)
+      select.onchange = () => {
+        tier = Number(select.value)
+        editing = false
+        selection = { source: 'stock', id: tier ? tier * 10 : 1 }
+        redraw()
+      }
     const form = box.querySelector<HTMLFormElement>('#buyQuantity')
     if (!form) return
     const input = form.querySelector('input')!
@@ -174,7 +185,7 @@ export function purchases(
         category = +d.category
         selection = {
           source: 'stock',
-          id: catalogue(getHero()).find((i) => !category || i.category === category)!.id,
+          id: catalogue(getHero()).find(visible)!.id,
         }
       } else if (d.stock) selection = { source: 'stock', id: +d.stock }
       else if (d.owned) selection = { source: 'bag', id: +d.owned }

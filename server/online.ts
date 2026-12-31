@@ -472,6 +472,10 @@ export async function advance(q: Query, uid: string, input: Input, clock?: numbe
         const other = person(cmd.to)
         const result = negotiate(trades, me, blocked.has(cmd.to) ? undefined : other, cmd, now)
         if (result.swap && other) {
+          // Persist class bindings on legacy gear before SQL moves it to a new owner.
+          for (const [i, offer] of result.swap.offers.entries()) {
+            if (offer.items.some((id) => id > 0)) before.delete(result.swap.ids[i])
+          }
           await save(me)
           await save(other)
           const [row] = await q('select public.rpc_execute_trade($1::jsonb) result', [result.swap])

@@ -1,3 +1,4 @@
+import { activeSet, bonusText, classRestriction, gearSet, setSlots } from '../equipment.ts'
 import { closeButton } from './close.ts'
 import * as R from '../progression.ts'
 import { needed, type Hero } from '../game.ts'
@@ -53,7 +54,24 @@ export function weaponIcon(job: Hero['role'], t: number) {
           : blade
   return `<svg viewBox="0 0 64 64" aria-hidden="true"><g stroke="${rim}" stroke-width="1.3" fill="${c}">${shape}</g></svg>`
 }
+function armorIcon(role: Hero['role'], t: number) {
+  const shoulders = [
+    'M8 18L20 12 24 23 12 28Z',
+    'M6 15L20 10 24 23 6 31Z',
+    'M4 11L20 8 26 21 14 31 4 27 9 22Z',
+    'M3 4L16 12 23 8 26 22 9 36 11 24 3 29Z',
+    'M3 3L15 14 19 5 26 19 19 31 6 37 10 24 2 28Z',
+  ][t]
+  const motif = {
+    Warrior: 'M23 24H41L39 37L32 43L25 37Z',
+    Archer: 'M18 17L45 42L42 47L16 23Z',
+    Mage: 'M32 20L41 31L32 45L23 31Z',
+    Assassin: 'M19 23L32 31L45 23L32 43Z',
+  }[role]
+  return `<svg viewBox="0 0 64 64" aria-hidden="true"><g stroke="#fff0c3" stroke-width="1.4" stroke-linejoin="round" fill="${rarityInk[t]}"><path d="M18 14L25 9L32 16L39 9L46 14L42 42L${role === 'Mage' ? '50 59 36 55 32 46 28 55 14 59' : '46 50 32 55 18 50'}L22 42Z"/><path d="${shoulders}"/>${role !== 'Archer' ? '<path transform="translate(64) scale(-1 1)" d="' + shoulders + '"/>' : ''}<path fill="#271e20" d="${motif}"/><path d="M20 43H44V48H20Z" fill="#ac7133"/>${t >= 2 ? '<path d="M32 26L36 32 32 38 28 32Z" fill="#ffdc78"/>' : ''}${t === 4 ? '<path d="M21 8L26 3 32 11 38 3 43 8 32 18Z" fill="#ffcb58"/>' : ''}</g></svg>`
+}
 function art(type: number, tier: number, job?: Hero['role']) {
+  if (type === 1 && job) return armorIcon(job, tier)
   if (type === 0 && job) return weaponIcon(job, tier)
   const color =
     type === 6
@@ -223,9 +241,35 @@ function tile(h: Hero, i: Entry, id: number, slot = false) {
     id === i.id,
   )
 }
-export function itemTooltip(i: Entry) {
+export function gearDetails(h: Hero, g: R.Gear) {
+  const job = classRestriction(g, h.role)
+  const badge = job
+    ? '<b class="classSeal' + (job === h.role ? '' : ' wrong') + '">' + job + ' Only</b>'
+    : 'All Classes'
+  const set = gearSet(g, h.role)
+  if (!set) return badge
+  const pieces = setSlots.map((_, i) => {
+    const piece = R.worn(h, i)
+    return !!piece && gearSet(piece, h.role) === set
+  })
+  const n = pieces.filter(Boolean).length
+  return (
+    badge +
+    `<div class="gearSet"><strong>SET: ${set.name.toUpperCase()} (${n}/3)</strong>
+  <div class="setPieces">${setSlots.map((label, i) => '<span class="' + (pieces[i] ? 'lit' : '') + '">' + (pieces[i] ? '✓ ' : '◇ ') + label + '</span>').join('')}</div>
+  <div class="${n >= 2 ? 'lit' : ''}">(2) ${bonusText(set.two)}</div>
+  <div class="${n >= 3 ? 'lit' : ''}">(3) ${bonusText(set.three)}</div></div>`
+  )
+}
+function summary(h: Hero) {
+  const active = activeSet(h.role, h.growth.gear)
+  const stats = R.derived(h)
+  return `<div class="setStats"><span>Evasion (Miss) <b>${stats.evade.toFixed(1)}%</b></span><span>Lifesteal <b>${stats.lifesteal}%</b></span></div>
+ <div class="gearSet activeSets"><strong>Active Set Bonuses</strong>${active ? `<div class="lit">${active.set.name} (${active.count}/3)</div><div>${bonusText(active.bonuses)}</div>` : '<div>Equip two pieces of the same set.</div>'}</div>`
+}
+export function itemTooltip(i: Entry, h?: Hero) {
   const g = i.gear
-  return `<strong style="color:${rarityInk[i.tier]}">${i.name}</strong> · ${R.rarity[i.tier]} · ${typeNames[i.type]} ${g ? 'Lv ' + g.level + ' · +' + g.plus + '<section>' + diff(g) + '</section>' : '×' + i.qty + ' · ' + i.description}`
+  return `<strong style="color:${rarityInk[i.tier]}">${i.name}</strong> · ${R.rarity[i.tier]} · ${typeNames[i.type]} ${g ? 'Lv ' + g.level + ' · +' + g.plus + '<section>' + diff(g) + '</section>' + (h ? gearDetails(h, g) : '') : '×' + i.qty + ' · ' + i.description}`
 }
 function diff(i: R.Gear, other?: R.Gear) {
   const v = R.value(i),
@@ -258,7 +302,7 @@ function inspect(h: Hero, i: Entry) {
                 ? '<button data-tab="stable">Stables</button>'
                 : '<button data-tab="forge">Open forge</button>'
   return `<div class="inspect itemInfo"><div class="frameArt" style="--tone:${frame[i.tier]}">${itemIcon(h, i)}<button data-lock="${i.id}" title="${lock ? 'Unlock' : 'Lock'} item">${lock ? '🔒' : '🔓'}</button></div>
- <h3 style="color:${rarityInk[i.tier]}">${i.name}</h3><em>${R.rarity[i.tier]}</em> ${g ? 'Item Lv. ' + g.level + ' · +' + g.plus : '×' + i.qty} · ${g && (g.job || !g.slot) ? 'Class: ' + (g.job ?? h.role) : 'All Classes'}
+ <h3 style="color:${rarityInk[i.tier]}">${i.name}</h3><em>${R.rarity[i.tier]}</em> ${g ? 'Item Lv. ' + g.level + ' · +' + g.plus : '×' + i.qty} · ${g ? gearDetails(h, g) : 'All Classes'}
  <p>${i.description}</p>
  ${
    g
@@ -312,10 +356,10 @@ export function sheet(h: Hero, slot: number, attributes: string) {
   return `<div class="pack"><section class="figure"><div class="identity"><div><strong>${h.name}</strong>　<em>LV. ${h.level}</em><small>${h.role.toUpperCase()} · ${h.level >= 10 ? 'Grandmaster ' : h.level >= 6 ? 'Elite ' : h.level >= 3 ? 'Veteran ' : ''}${job}</small></div><b>✦ CP ${stats.cp}</b></div>
  <progress value="${h.xp}" max="${needed(h.level)}"></progress>
  <div class="stage">${column([0, 2, 1])}<div id="paper"></div>${column([3, 5, 4])}</div>
- <div class="readout"><span>HP ${stats.hp}</span><span>MP ${stats.mana}</span><span>ATK ${stats.atk} (+${Math.round((stats.atk - base.atk) * 100) / 100})</span><span>DEF ${stats.def} (+${Math.round((stats.def - base.def) * 100) / 100})</span><span>CRIT ${stats.crit.toFixed(1)}%</span><span>SPD ${stats.speed.toFixed(1)}%</span></div>
+ <div class="readout"><span>HP ${stats.hp}</span><span>MP ${stats.mana}</span><span>Attack ${stats.atk} (+${Math.round((stats.atk - base.atk) * 100) / 100})</span><span>Defense ${stats.def} (+${Math.round((stats.def - base.def) * 100) / 100})</span><span>Crit ${stats.crit.toFixed(1)}%</span><span>SPD ${stats.speed.toFixed(1)}%</span></div>
  <small>✧ ${h.growth.ranks.slice(5).filter(Boolean).length} active passives　·　${h.xp} / ${needed(h.level)} XP</small>
  <div class="choices"><button data-best class="primary">✦ Auto-Equip Best</button><button data-strip>Unequip All</button></div></section>
- <section class="viewer">${
+ <section class="viewer">${summary(h)}${
    slot < 0
      ? attributes
      : `<button data-attributes>Upgrade Stats · ${R.points(h)} pts</button>${equipped ? inspect(h, entry(h, equipped)) : ''}

@@ -3,7 +3,7 @@ import * as R from '../progression.ts'
 import { kits, type Hero } from '../game.ts'
 import type { Link } from '../link.ts'
 import { roleIcon } from './icons.ts'
-import { bag, filters, sheet, weaponIcon, rarityInk } from './items.ts'
+import { bag, filters, sheet, itemIcon, entry, gearDetails, rarityInk } from './items.ts'
 import { paperdoll } from './doll.ts'
 
 const num = (n: number) => Math.round(n * 100) / 100
@@ -34,7 +34,7 @@ function equipment(h: Hero, items: R.Gear[], selected = 0) {
   return items
     .map(
       (i) =>
-        `<button class="piece" data-piece="${i.id}" style="--tier:${rarityInk[i.tier]}" aria-pressed="${i.id === selected}">${!i.slot ? weaponIcon(i.job ?? h.role, i.tier) : sigil(h, [0, 1, 4, 5, 6, 1][i.slot])}<span>${R.slots[i.slot]} <b>+${i.plus}</b><small>Lv. ${i.level} · ${R.rarity[i.tier]}</small></span></button>`,
+        `<button class="piece" data-piece="${i.id}" style="--tier:${rarityInk[i.tier]}" aria-pressed="${i.id === selected}">${itemIcon(h, entry(h, i))}<span>${R.slots[i.slot]} <b>+${i.plus}</b><small>Lv. ${i.level} · ${R.rarity[i.tier]}</small></span></button>`,
     )
     .join('')
 }
@@ -54,7 +54,8 @@ function status(h: Hero, draft: number[]) {
     damage: 'Crit dmg %',
     speed: 'Attack speed %',
     move: 'Move m/s',
-    evade: 'Evade %',
+    evade: 'Evasion (Miss %)',
+    lifesteal: 'Lifesteal %',
   }
   return `<section><h3>Attributes　<span class="gain">${left} points left</span></h3>
  ${R.attributes.map((a, i) => `<div class="attr"><div><strong>${a}　${stats[i]}</strong> ${{ Warrior: [0, 3], Mage: [2], Archer: [1, 0], Assassin: [1, 0] }[h.role].includes(i) ? '<em>Recommended for ' + h.role + '</em>' : ''}<small>${['Physical attack · Crit damage', 'Speed · Crit · Evasion · Bow and dagger power', 'Magic · Mana · Spell power', 'HP · Defense · Regeneration'][i]}</small></div>${[1, 5].map((n) => `<button data-add="${i},${n}" ${left < n ? 'disabled' : ''}>+${n}</button>`).join('')}</div>`).join('')}
@@ -132,6 +133,7 @@ function forge(h: Hero, item?: R.Gear, confirm = false) {
  <button class="primary" data-forge="${item.id},${r.n}" ${r.ok && !(r.tier === 3 && item.locked) ? '' : 'disabled'}>${r.tier === 3 && item.locked ? 'Unlock item first' : r.ok ? 'Upgrade / Forge +' + r.n : 'Missing materials or gold'}</button>
  ${confirm ? `<div class="decision" role="alertdialog" aria-modal="true"><section>${closeButton('Cancel enhancement', 'data-cancel')}<h3>Attempt +${r.n} Upgrade (${r.chance}% Success)?</h3>If it fails, ${R.itemName(item, h.role)} +${item.plus} will be PERMANENTLY DESTROYED.<div class="choices"><button data-cancel>Cancel</button><button class="danger" data-risk="${item.id},${r.n}" ${r.ok && !(r.tier === 3 && item.locked) ? '' : 'disabled'}>Risk & Forge</button></div></section></div>` : ''}`
  }
+ ${gearDetails(h, item)}
  </section></div>`
 }
 
@@ -188,7 +190,25 @@ export function progressionUI(
       ms,
     ).onfinish = () => (flash.hidden = true)
   }
+  const activation = document.createElement('aside')
+  activation.className = 'setToast'
+  activation.setAttribute('role', 'status')
   function feedback(text: string) {
+    if (text.startsWith('Set Bonus Activated:') && (screen === 'status' || screen === 'bag')) {
+      sound(5)
+      activation.textContent = '✦ ' + text
+      refresh()
+      const viewer = content.querySelector('.viewer')
+      if (!viewer) return false
+      viewer.prepend(activation)
+      viewer.scrollTop = 0
+      activation.getAnimations().forEach((a) => a.cancel())
+      activation.animate(
+        [{ opacity: 0 }, { opacity: 1, offset: 0.08 }, { opacity: 1, offset: 0.88 }, { opacity: 0 }],
+        2200,
+      ).onfinish = () => activation.remove()
+      return true
+    }
     if (text.startsWith('Skill learned')) {
       sound(5)
       show(text, 950)
@@ -294,6 +314,7 @@ export function progressionUI(
     const grid = content.querySelector('.gridBag'),
       viewer = content.querySelector('.viewer')
     if (grid) grid.scrollTop = gridScroll
+    if (viewer && activation.getAnimations().length) viewer.prepend(activation)
     if (viewer) viewer.scrollTop = viewerScroll
     const list = content.querySelector('.forgeList')
     if (list) list.scrollTop = scroll

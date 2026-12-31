@@ -125,6 +125,12 @@ Pada roster tujuan klik **Import Local Character**, isi nickname dan kode transf
 
 Checkpoint rutin dikirim setiap 25 detik (sekitar 2,4 POST/menit per pemain), ditambah login, aksi ekonomi, progres penting, perubahan grup dan penyimpanan saat keluar. Posisi, animasi dan chat menggunakan Realtime. Ping mengukur waktu sampai server mengakui `track` saat bergabung. Klien mengirim heartbeat Broadcast setiap dua detik saat permainan aktif, termasuk saat pemain diam. Server memvalidasi rangkaian input dengan batas waktu dan menyimpan perubahan monster per karakter. Vault dan Ignis punya checkpoint per instance. Undangan dan ready check menggunakan koordinasi sosial.
 
+### Perlengkapan kelas dan bonus set setelah migrasi 012
+
+Tidak ada migrasi SQL baru. Kolom JSONB `character_items.stats` menyimpan kelas item di `job`. Saat karakter dimuat, senjata, armor, dan helm Rare ke atas yang belum memiliki kelas mengikuti kelas pemiliknya. Server menyimpan kelas asal sebelum transaksi tukar barang.
+
+Jalankan `npm test`, `npm run build`, dan `node tests/online.mjs --equipment` di root repo. Untuk proyek Supabase yang sudah ditautkan, jalankan `npx supabase functions deploy realm` sebelum `git push origin main`. Fungsi ini mengimpor simulasi pertarungan, validasi perlengkapan, dan katalog Quartermaster. Setelah Vercel selesai, muat ulang kedua klien dan periksa perubahan armor, senjata, dan efek enhancement dari akun kedua. Untuk mode LAN, jalankan ulang server Node.
+
 ### Update Realtime dari migrasi 011 ke 012
 
 Pastikan proyek yang ditautkan sesuai dengan URL Supabase di Vercel, **Allow public access** mati, dan perubahan yang akan dirilis ada di `main`. Jika 001–011 sudah terpasang, jalankan dari root repo.

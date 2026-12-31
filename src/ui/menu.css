@@ -741,3 +741,79 @@
   justify-self: end;
   padding: 8px 14px;
 }
+.classSeal,
+.gearSet strong,
+.gearSet .lit,
+.setStats b {
+  color: var(--gold);
+}
+.classSeal {
+  display: inline-block;
+  border: 1px solid #997249;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+}
+.classSeal.wrong {
+  color: #ff9e82;
+  border-color: #bd5942;
+}
+.gearSet,
+.setStats {
+  text-align: left;
+  background: linear-gradient(115deg, #392a1b, #15110e);
+  border: 1px solid #795534;
+  border-radius: 7px;
+  padding: 8px 10px;
+  margin: 7px 0;
+  font:
+    500 12px/1.55 Inter,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  color: #b9a898;
+  white-space: normal;
+}
+.gearSet .lit {
+  text-shadow: 0 0 8px #ffb13355;
+}
+.gearSet strong {
+  font:
+    700 12px Cinzel,
+    serif;
+}
+.gearSet.activeSets {
+  color: var(--ivory);
+}
+.setStats,
+.setPieces {
+  display: flex;
+  gap: 4px 9px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.setPieces {
+  margin: 3px 0;
+  border-bottom: 1px solid #ad834e5e;
+  padding-bottom: 4px;
+}
+.readout,
+.metrics {
+  font-variant-numeric: tabular-nums;
+}
+#trade .details:has(.gearSet) {
+  max-height: clamp(80px, 23vh, 186px);
+  overflow-y: auto;
+  touch-action: pan-y;
+}
+.setToast {
+  background: linear-gradient(110deg, #4b3014, #251d11);
+  border: 1px solid #d89d4b;
+  color: #ffe0a1;
+  padding: 7px;
+  line-height: 1.35;
+  font-size: 12px;
+  text-align: center;
+  border-radius: 6px;
+  margin-bottom: 5px;
+}

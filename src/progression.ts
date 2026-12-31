@@ -1,4 +1,5 @@
 import type { Profile, Hero } from './game.ts'
+import { activeSet, armorNames, classRestriction, exclusive, gearSet } from './equipment.ts'
 import type { Role } from './classes.ts'
 import { distance, town } from './world/land.ts'
 export const attributes = ['STR', 'AGI', 'INT', 'VIT']
@@ -30,10 +31,19 @@ export type Gear = {
   locked?: boolean
   job?: Role
 }
-export const itemName = (g: Gear, role: Role) =>
-  ['Haven', 'Meadow', 'Ironwood', 'Astral', 'Sunforged'][g.tier] +
-  ' ' +
-  (g.slot ? slots[g.slot] : weapons[g.job ?? role])
+export const itemName = (g: Gear, role: Role) => {
+  const job = g.job ?? role
+  const set = gearSet(g, role)
+  const kind =
+    g.slot === 0
+      ? weapons[job]
+      : g.slot === 1
+        ? set
+          ? armorNames[job].split(' ')[1]
+          : armorNames[job]
+        : slots[g.slot]
+  return (set?.name ?? ['Haven', 'Meadow', 'Ironwood', 'Astral', 'Sunforged'][g.tier]) + ' ' + kind
+}
 export const initialGrowth = (legacy = false) => ({
   legacy,
   stackLocks: [] as number[],
@@ -57,17 +67,26 @@ export function sanitizeEquipment(p: Profile) {
   let seen = 0
   for (let i = g.gear.length - 1; i >= 0; i--) {
     const item = g.gear[i]
+    if (exclusive(item.slot, item.tier)) item.job ??= p.role
     if (!item.worn) continue
+    if (!compatible(p, item)) {
+      item.worn = false
+      continue
+    }
     const bit = 1 << item.slot
     if (seen & bit) item.worn = false
     seen |= bit
   }
-  for (const item of g.pending) if (item.worn) item.worn = false
+  for (const item of g.pending) {
+    if (exclusive(item.slot, item.tier)) item.job ??= p.role
+    item.worn = false
+  }
 }
 export function addGear(p: Profile, slot: number, level: number, tier: number, wear = false) {
   const g = p.growth
-  const item = {
+  const item: Gear = {
     id: ++g.serial,
+    job: exclusive(slot, tier) ? p.role : undefined,
     slot,
     level,
     tier,
@@ -88,8 +107,10 @@ export function restoreGrowth(p: Profile, old?: Growth) {
   if (p.armor) addGear(p, 1, 2, 0, true)
   if (p.cloak) addGear(p, 3, 6, 3, true)
   if (p.charm) addGear(p, 4, 3, 1, true)
+  sanitizeEquipment(p)
 }
-export const worn = (p: Profile, slot: number) => p.growth.gear.find((i) => i.slot === slot && i.worn)
+export const worn = (p: Profile, slot: number) =>
+  p.growth.gear.find((i) => i.slot === slot && i.worn && compatible(p, i))
 export const enhancement = [100, 105, 110, 117, 125, 135, 146, 158, 171, 185, 200]
 export const statKeys = ['atk', 'def', 'hp', 'mp', 'crit', 'spd'] as const
 export const statUnit = (key: (typeof statKeys)[number]) => (key === 'crit' || key === 'spd' ? '%' : '')
@@ -149,7 +170,7 @@ export function derived(p: Profile, stats = p.growth.stats, gear = true, passive
     haste = 0
   if (gear)
     for (const item of p.growth.gear)
-      if (item.worn) {
+      if (item.worn && compatible(p, item)) {
         const v = value(item)
         attack += v.atk
         armor += v.def
@@ -158,6 +179,7 @@ export function derived(p: Profile, stats = p.growth.stats, gear = true, passive
         precision += v.crit
         haste += v.spd
       }
+  const bonuses = gear ? activeSet(r, p.growth.gear)?.bonuses : undefined
   // Preserve small forge bonuses until final combat damage is rounded.
   const hundredths = (v: number) => Math.round(v * 100) / 100
   const atk = hundredths(
@@ -166,16 +188,24 @@ export function derived(p: Profile, stats = p.growth.stats, gear = true, passive
       (p.blade - 1) * 5 +
       attack +
       (mage ? int * 2 : str * (bow || rogue ? 1 : 2) + (bow || rogue ? agi * 2 : 0))) *
-      (1 + master * 0.025),
+      (1 + master * 0.025) *
+      (1 + (bonuses?.atk ?? 0) / 100),
   )
-  const def = hundredths((armor + vit * 2) * (1 + body * 0.04)),
-    hp = Math.round((120 + (p.level - 1) * 20 + health + vit * 10) * (1 + body * 0.025)),
-    mana = Math.round(80 + int * 5 + energy)
-  const crit = Math.min(65, hundredths(agi * 0.5 + keen * 1.2 + precision)),
-    damage = 150 + keen * 3 + (mage ? 0 : str * 1.5),
-    speed = hundredths(100 + agi * 1.2 + (bow ? art * 2 : 0) + haste),
+  const def = hundredths((armor + vit * 2) * (1 + body * 0.04) * (1 + (bonuses?.def ?? 0) / 100)),
+    hp =
+      Math.round((120 + (p.level - 1) * 20 + health + vit * 10) * (1 + body * 0.025)) + (bonuses?.hp ?? 0),
+    mana = Math.round(80 + int * 5 + energy + (bonuses?.mp ?? 0))
+  const crit = Math.min(65, hundredths(agi * 0.5 + keen * 1.2 + precision + (bonuses?.crit ?? 0))),
+    damage = 150 + keen * 3 + (bonuses?.damage ?? 0) + (mage ? 0 : str * 1.5),
+    speed = hundredths(100 + agi * 1.2 + (bow ? art * 2 : 0) + haste + (bonuses?.speed ?? 0)),
     move = 6.3 + Math.min(2, agi * 0.025)
-  const evade = Math.min(40, agi * 0.3 + (rogue ? art * 1.5 : 0))
+  const evade = Math.min(
+    60,
+    Math.min(40, agi * 0.3 + (rogue ? art * 1.5 : 0)) +
+      (bonuses?.evade ?? 0) +
+      (rogue && 'roar' in p && p.roar ? 20 : 0),
+  )
+  const lifesteal = (bonuses?.lifesteal ?? 0) + (r === 'Warrior' ? art : 0)
   const cp = Math.round(
     atk * 4 +
       def * 3 +
@@ -187,11 +217,12 @@ export function derived(p: Profile, stats = p.growth.stats, gear = true, passive
       speed -
       100 +
       evade * 3 +
+      (bonuses?.lifesteal ?? 0) * 4 +
       move * 5 +
       art * 6 +
       (passive ? p.growth.ranks.slice(0, 5).reduce((a, b) => a + b, 0) * 4 : 0),
   )
-  return { atk, def, hp, mana, crit, damage, speed, move, evade, cp }
+  return { atk, def, hp, mana, crit, damage, speed, move, evade, lifesteal, cp }
 }
 export const abilityRank = (p: Profile, k: number) => p.growth.ranks[active.indexOf(k)] ?? 0
 export const skillMultiplier = (rank: number) => 1 + Math.max(0, rank - 1) * 0.12
@@ -296,7 +327,7 @@ export function spoils(p: Hero, level: number) {
     if (level >= 17 || Math.random() < 0.25) g.supplies[2]++
   }
   const ilvl = boss ? 7 + Math.floor(Math.random() * 4) : level
-  const item = {
+  const item: Gear = {
     id: ++g.serial,
     slot: Math.floor(Math.random() * slots.length),
     level: ilvl,
@@ -317,6 +348,7 @@ export function spoils(p: Hero, level: number) {
     plus: 0,
     worn: false,
   }
+  item.job = classRestriction(item, p.role)
   if (g.pending.length < p.bagCapacity) g.pending.push(item)
   else p.lootGold += sale(item)
 }

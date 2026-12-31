@@ -1,3 +1,6 @@
+import { knight } from '../src/world/models.ts'
+import { disposeTree } from '../src/world/mesh.ts'
+import { addGear } from '../src/progression.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { database, alice, bob } from './postgres.ts'
@@ -350,5 +353,42 @@ test('A same-account character, multi-tab presence, late move, hello deduplicati
     assert.equal(c.t.directory.get(bob)?.x, 8)
   } finally {
     c.t.close()
+  }
+})
+test('Remote Archer swaps both silhouettes and enhancement without losing a full draw', async () => {
+  const c = fixture(),
+    model = knight('Archer')
+  try {
+    await c.t['wake']()
+    await c.subscribe()
+    const p = spawn(bob, { ...starter('Ranger'), role: 'Archer' })
+    const armor = addGear(p, 1, 9, 1, true)
+    const state = () => c.handlers.get('state')!({ payload: { id: bob, meta: peerSnapshot(p) } })
+    state()
+    const remote = c.t.directory.get(bob)!
+    model.dress(remote.growth.gear)
+    model.animate(3, 0.016, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.24, 3)
+    const { blade, chest } = model
+    const weapon = blade.geometry,
+      body = chest.geometry,
+      angle = model.torso.rotation.y
+    assert.ok(model.bow!.nockOffset > 0)
+    armor.tier = 4
+    armor.plus = 8
+    Object.assign(p.growth.gear[0], { tier: 4, plus: 10 })
+    state()
+    assert.equal(c.t.directory.get(bob), remote)
+    model.dress(remote.growth.gear)
+    assert.notEqual(blade.geometry, weapon)
+    assert.notEqual(chest.geometry, body)
+    assert.equal(model.torso.rotation.y, angle)
+    assert.ok(model.bow!.shaft.visible)
+    model.animate(3.01, 0.01, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.25, 3, -1, remote.growth.gear[0].plus)
+    assert.equal(model.auraMaterial.uniforms.power.value, 5)
+    assert.equal(remote.growth.gear[1].plus, 8)
+    assert.ok(model.bow!.nockOffset > 0)
+  } finally {
+    c.t.close()
+    disposeTree(model.root, true)
   }
 })

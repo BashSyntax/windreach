@@ -141,7 +141,8 @@ export function tradeUI(link: Link, announce: (s: string) => void, signal: Abort
           '</footer>')
     const show = (e: Event) => {
       const el = (e.target as Element).closest<HTMLElement>('[data-tip]')
-      if (el) box.querySelector('.details')!.innerHTML = itemTooltip(tips[Number(el.dataset.tip)])
+      if (el)
+        box.querySelector('.details')!.innerHTML = itemTooltip(tips[Number(el.dataset.tip)], link.hero)
     }
     box.onpointerover = box.onclick = show
     const step = box.querySelector<HTMLButtonElement>('[data-step]')

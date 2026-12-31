@@ -8,6 +8,7 @@ import { verifyPurchase } from './purchases.mjs'
 import { huntReceipts } from './huntCases.ts'
 import { verifyCinema, seedCinema } from './cinema.mjs'
 import { verifyGates } from './gates.mjs'
+import { seedEquipment, verifyEquipment } from './gearUI.mjs'
 import { verifyHud } from './hud.mjs'
 import { simulateTurnstile, verifyAuth } from './turnstile.mjs'
 import { seedRewards, verifyRewards, closeReward } from './questRewards.mjs'
@@ -100,7 +101,9 @@ try {
   const shopOnly = process.argv.includes('--shop')
   const receiptsOnly = process.argv.includes('--receipts')
   const cinemaOnly = process.argv.includes('--cinema')
+  const equipmentOnly = process.argv.includes('--equipment')
   const hudOnly = process.argv.includes('--hud')
+  const geared = hudOnly && process.argv.includes('--geared')
   const gatesOnly = process.argv.includes('--gates')
   const rewardsOnly = process.argv.includes('--rewards')
   const mountsOnly = process.argv.includes('--mounts')
@@ -109,24 +112,26 @@ try {
   const continuity = process.argv.includes('--continuity')
   const dock = process.argv.includes('--dock'),
     ridge = continuity || dock || process.argv.includes('--ridge')
-  const widths = cinemaOnly
-    ? [1280, 740, 844, 915, 390]
-    : hudOnly || gatesOnly
-      ? [740, 844, 915, 390, 1280]
-      : mountsOnly
-        ? [390, 844, 1280]
-        : receiptsOnly || shopOnly || continuity || mastery
-          ? [1280]
-          : ridge || rewardsOnly
-            ? [1280, 844, 390]
-            : [1280, 844]
+  const widths = geared
+    ? [1280, 844]
+    : cinemaOnly
+      ? [1280, 740, 844, 915, 390]
+      : equipmentOnly || hudOnly || gatesOnly
+        ? [740, 844, 915, 390, 1280]
+        : mountsOnly
+          ? [390, 844, 1280]
+          : receiptsOnly || shopOnly || continuity || mastery
+            ? [1280]
+            : ridge || rewardsOnly
+              ? [1280, 844, 390]
+              : [1280, 844]
   const authWidths = missing || blocked ? [390] : [1280, 844, 568, 390, 360, 320]
   for (const width of authOnly ? authWidths : widths) {
     const mobile = width !== 1280,
       area = ridge ? regions[widths.indexOf(width)] : undefined,
       uid = mobile && width !== 844 ? crypto.randomUUID() : mobile ? bob : alice,
       name =
-        hudOnly || gatesOnly || cinemaOnly
+        equipmentOnly || hudOnly || gatesOnly || cinemaOnly
           ? 'Rider' + width
           : width === 390
             ? 'Selene'
@@ -321,8 +326,19 @@ try {
             )
             await db.query('update character_quests set quest_id=3 where character_id=$1', [body.id])
           }
+          if (equipmentOnly && body.seq === 1 && !seeded) {
+            seeded = true
+            await seedEquipment(db, body.id)
+          }
           if (hudOnly && body.seq === 1 && !seeded) {
             seeded = true
+            if (geared) {
+              await seedEquipment(db, body.id)
+              await db.query(
+                'update character_items set is_equipped=true where character_id=$1 and serial_no=3',
+                [body.id],
+              )
+            }
             await db.query(
               `update characters set level=12,active_mount_id='0',world_pos='{"x":108,"z":-15}',currencies=currencies||'{"potions":72}',progress=progress||'{"bridle":2}' where id=$1`,
               [body.id],
@@ -493,7 +509,7 @@ try {
       await page.getByText('Check your email', { exact: false }).waitFor()
       await click('#guestPlay')
       await page.fill('#nickname', name)
-      await click('[data-role="' + (mobile ? 'Mage' : 'Archer') + '"]')
+      await click('[data-role="' + (mobile && !equipmentOnly ? 'Mage' : 'Archer') + '"]')
       await click('#begin')
       await page.waitForFunction((n) => document.getElementById('name')?.textContent.includes(n), name)
       if (await page.isVisible('#enterFull')) await click('#enterFull button:last-child')
@@ -579,7 +595,24 @@ try {
         await page.close()
         continue
       }
+      if (equipmentOnly) {
+        await verifyEquipment(page, width)
+        assert.deepEqual(errors, [])
+        await page.close()
+        continue
+      }
       if (hudOnly) {
+        if (geared) {
+          const equipped = await page.evaluate(() =>
+            window
+              .fixtureHero()
+              .growth.gear.filter((g) => g.worn && g.tier === 2)
+              .map((g) => g.slot)
+              .sort(),
+          )
+          assert.deepEqual(equipped, [0, 1, 2])
+          console.log('Active Rare set', width, equipped)
+        }
         const fps = await verifyHud(page, visits, errors)
         if (fps !== undefined) hudPerformance.push({ width, fps })
         await page.close()

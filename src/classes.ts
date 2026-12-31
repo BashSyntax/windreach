@@ -59,6 +59,13 @@ export const rangedRange = 16
 export const getDesiredCombatRange = (role: Role) =>
   isRanged(role) ? rangedRange : role === 'Assassin' ? 3.2 : 3.4
 
+// Recovery is part of the cycle. Flight starts on the loose, before the damage tick.
+export function bowCycle(skill: number, stage: number) {
+  if (skill === 0) return stage === 3 ? 0.45 : stage === 2 ? 0.248 : 0.272
+  return skill === 1 ? 0.4 : skill === 2 ? 0.088 : skill === 7 ? 0.16 : 0.255
+}
+export const bowLoose = (skill: number, stage: number) => bowCycle(skill, stage) * 0.62
+
 // Shared seconds from cast to first impact for the simulation and projectile trails.
 export function rangedImpact(skill: number, stage: number, archer: boolean) {
   if (skill === 0) return stage === 3 ? 0.36 : 0.24

@@ -438,6 +438,7 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
           tier,
           plus,
           level: h.level,
+          job: role,
           worn: true,
         }))
         h.armor = h.growth.gear.some((g) => g.slot === 1)

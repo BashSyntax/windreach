@@ -1,5 +1,7 @@
 import * as T from 'three'
-import { rangedImpact } from '../classes.ts'
+import { feathered } from './archery.ts'
+import { Batch } from './mesh.ts'
+import { bowLoose, rangedImpact } from '../classes.ts'
 import type { Effect, Hero } from '../game.ts'
 import { clamp } from './land.ts'
 
@@ -12,6 +14,21 @@ export function spells(scene: T.Scene) {
   )
   mesh.frustumCulled = false
   scene.add(mesh)
+  const shape = new Batch()
+  feathered(shape)
+  const arrows = new T.InstancedMesh(
+    shape.mesh().geometry,
+    new T.MeshBasicMaterial({ vertexColors: true }),
+    64,
+  )
+  arrows.frustumCulled = false
+  arrows.name = 'Wind arrows'
+  arrows.count = 0
+  scene.add(arrows)
+  const flight = new T.Vector3(),
+    forward = new T.Vector3(0, 0, -1),
+    offset = new T.Vector3()
+  const orientation = new T.Quaternion()
   const slots = Array.from({ length: 32 }, () => ({
     age: 100,
     skill: 0,
@@ -21,6 +38,8 @@ export function spells(scene: T.Scene) {
     actor: '',
     yaw: 0,
     archer: false,
+    rest: undefined as T.Object3D | undefined,
+    launchAge: -1,
     start: new T.Vector3(),
     end: new T.Vector3(),
   }))
@@ -29,8 +48,9 @@ export function spells(scene: T.Scene) {
     at = new T.Vector3(),
     from = new T.Vector3()
   let cursor = 0
-  function cast(p: Hero, e: Effect, tip?: T.Object3D) {
+  function cast(p: Hero, e: Effect, tip?: T.Object3D, target?: { x: number; y: number; z: number }) {
     from.set(p.x, p.y + 1.54, p.z)
+    if (p.role === 'Archer' && !tip && e.skill !== 4) return
     if (tip && !e.chain) tip.getWorldPosition(from)
     for (const end of e.chain ?? [e.endpoint ?? p]) {
       const s = slots[cursor++ % slots.length]
@@ -38,13 +58,15 @@ export function spells(scene: T.Scene) {
       s.skill = e.skill
       s.stage = e.stage ?? 1
       s.archer = p.role === 'Archer'
+      s.rest = s.archer ? tip : undefined
+      s.launchAge = -1
       s.rogue = p.role === 'Assassin'
       s.chain = !!e.chain
       s.actor = p.id
       s.yaw = p.yaw
       s.start.copy(from)
       if (e.origin) s.start.set(e.origin.x, p.y + 1, e.origin.z)
-      s.end.set(end.x, p.y + 1, end.z)
+      s.end.set(end.x, (target?.y ?? p.y) + 1, end.z)
       from.copy(s.end)
     }
   }
@@ -59,6 +81,7 @@ export function spells(scene: T.Scene) {
   }
   function update(dt: number, heroes: Hero[]) {
     mesh.count = 0
+    arrows.count = 0
     // Persistent wards are driven by replicated buff state, independent of the cast ring buffer.
     for (const hero of heroes) {
       if (hero.role !== 'Mage' || hero.roar <= 0) continue
@@ -338,17 +361,80 @@ export function spells(scene: T.Scene) {
           }
         continue
       }
-      const n = archer && k === 1 ? 21 : archer && k === 7 ? 5 : k === 0 && s.stage === 2 ? 2 : 1
+      if (archer) {
+        const loose = bowLoose(k, s.stage)
+        if (t < loose) continue
+        // Read the grip only after the current frame's rider pose has been solved.
+        if (s.rest) {
+          s.rest.getWorldPosition(a)
+          s.rest = undefined
+          s.launchAge = t
+        }
+        const power = k === 0 && s.stage === 3
+        const elapsed = t - s.launchAge,
+          duration = Math.max(0.025, delay - s.launchAge)
+        const segment = (a.distanceTo(b) * 0.007) / duration
+        flight.subVectors(b, a).normalize()
+        orientation.setFromUnitVectors(forward, flight)
+        if (power && elapsed < 0.2)
+          for (let i = 0; i < 24; i++) {
+            const r = 0.25 + elapsed * 3,
+              phi = (i * Math.PI) / 12
+            offset
+              .set(Math.cos(phi) * r, Math.sin(phi) * r, -0.2 - elapsed)
+              .applyQuaternion(orientation)
+              .add(a)
+            color.setHex(i % 2 ? 0x73efff : 0xffda74).multiplyScalar(2 - elapsed * 9)
+            cube(offset.x, offset.y, offset.z, 0.073, 0.073, 0.073)
+          }
+        const count = k === 1 ? 21 : k === 7 ? 5 : k === 0 && s.stage === 2 ? 2 : 1
+        for (let i = 0; i < count; i++) {
+          const time = elapsed - i * (k === 1 ? 0.016 : 0.12)
+          if (time < 0 || time > duration + 0.065) continue
+          if (k === 1 && i) {
+            flight.set(0, -1, 0)
+            orientation.setFromUnitVectors(forward, flight)
+          }
+          for (let j = 0; j < 8; j++) {
+            const u = (time - j * 0.007) / duration
+            if (u < 0 || u > 1) continue
+            at.lerpVectors(a, b, u)
+            if (k === 1 && i)
+              at.set(b.x + Math.sin(i * 3.7) * 3.3, b.y + (1 - u) * 11, b.z + Math.cos(i * 2.4) * 3.4)
+            if (j === 0 && arrows.count < 64) {
+              dummy.position.copy(at)
+              dummy.quaternion.copy(orientation)
+              dummy.scale.setScalar(power ? 0.103 : 0.081)
+              dummy.updateMatrix()
+              arrows.setMatrixAt(arrows.count++, dummy.matrix)
+            }
+            const size = (power ? 0.115 : s.stage === 2 ? 0.084 : 0.058) * (1 - j / 9)
+            color.setHex(power && j % 2 ? 0xffbd42 : 0x6fffff).multiplyScalar(1.9 - j * 0.18)
+            if (mesh.count < 1024) {
+              dummy.position.copy(at)
+              dummy.quaternion.copy(orientation)
+              dummy.scale.set(
+                size,
+                size,
+                Math.max(size, Math.min(1.32, k === 1 && i ? (11 * 0.007) / duration : segment)),
+              )
+              dummy.updateMatrix()
+              mesh.setMatrixAt(mesh.count, dummy.matrix)
+              mesh.setColorAt(mesh.count++, color)
+            }
+          }
+        }
+        continue
+      }
+      const n = k === 0 && s.stage === 2 ? 2 : 1
       for (let i = 0; i < n; i++)
         for (let j = 0; j < 8; j++) {
           const u = (t - i * (n > 5 ? 0.016 : 0.12) - j * 0.011) / delay
           if (u < 0 || u > 1) continue
           at.lerpVectors(a, b, u)
-          if (archer && k === 1)
-            at.set(b.x + Math.sin(i * 3.7) * 3.3, b.y + (1 - u) * 11, b.z + Math.cos(i * 2.4) * 3.4)
-          if (!archer && k === 7) at.set(b.x, b.y + 16 * (1 - u * u), b.z)
-          if (k === 1 && !archer) at.y += Math.sin(u * Math.PI) * 3
-          if (!archer) {
+          if (k === 7) at.set(b.x, b.y + 16 * (1 - u * u), b.z)
+          if (k === 1) at.y += Math.sin(u * Math.PI) * 3
+          {
             if (k === 0) at.y += Math.sin(Math.PI * u) * 1.35
             if (n === 2) {
               const angle = u * Math.PI * 4 + i * Math.PI,
@@ -375,35 +461,27 @@ export function spells(scene: T.Scene) {
               )
               .multiplyScalar(j === 0 ? 1.8 : 0.8)
           }
-          const size =
-            (1 - j / 9) *
-            (archer
-              ? k === 3
-                ? 0.36
-                : 0.14
-              : k === 7
-                ? 1.75
-                : k === 1
-                  ? 0.82
-                  : s.stage === 3
-                    ? 0.88
-                    : 0.49)
-          cube(
-            at.x,
-            at.y,
-            at.z,
-            size,
-            archer && k === 1 ? 0.95 : size,
-            archer && k !== 1 ? 1.3 : !archer && j > 0 ? Math.max(size, 0.91) : size,
-            yaw,
-          )
+          const size = (1 - j / 9) * (k === 7 ? 1.75 : k === 1 ? 0.82 : s.stage === 3 ? 0.88 : 0.49)
+          cube(at.x, at.y, at.z, size, size, j > 0 ? Math.max(size, 0.91) : size, yaw)
         }
     }
+    arrows.visible = !!arrows.count
+    if (arrows.visible) arrows.instanceMatrix.needsUpdate = true
     mesh.visible = !!mesh.count
     if (mesh.visible) {
       mesh.instanceMatrix.needsUpdate = true
       mesh.instanceColor!.needsUpdate = true
     }
   }
-  return { cast, update, dispose: () => mesh.dispose() }
+  return {
+    cast,
+    update,
+    arrows,
+    dispose() {
+      mesh.dispose()
+      arrows.geometry.dispose()
+      arrows.material.dispose()
+      arrows.dispose()
+    },
+  }
 }

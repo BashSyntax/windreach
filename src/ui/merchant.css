@@ -157,6 +157,56 @@
   min-width: 0;
   gap: 14px;
 }
+#merchant .stockTier {
+  max-width: 100%;
+  font: 700 12px var(--sans);
+  background: var(--coal);
+  color: var(--gold);
+  border: 1px solid var(--bronze);
+  border-radius: 5px;
+  padding: 3px;
+}
+@media (min-width: 591px) {
+  #merchant .waresCopy:has(.gearSet) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(202px, 44%);
+    column-gap: 8px;
+    align-items: center;
+    width: 100%;
+  }
+  #merchant .waresCopy .gearSet {
+    grid-column: 2;
+    grid-row: 1/5;
+    padding: 5px 7px;
+    margin: 0;
+  }
+  #merchant .waresCopy .gearSet strong {
+    font-size: 12px;
+  }
+  #merchant .waresCopy .classSeal {
+    justify-self: start;
+  }
+  #merchant .buyInspector:has(.gearSet) .waresInfo {
+    max-height: clamp(88px, calc(100dvh - 248px), 156px);
+    overflow-y: auto;
+    touch-action: pan-y;
+  }
+}
+@media (max-height: 500px) and (min-width: 591px) {
+  #merchant .waresCopy .gearSet {
+    font-size: 11px;
+    line-height: 1.36;
+  }
+  #merchant .waresCopy .gearSet strong {
+    font-size: 11px;
+  }
+  #merchant .buyInspector:has(#buyQuantity) .waresIcon {
+    display: none;
+  }
+  #merchant .waresCopy:has(.gearSet) .offerStats {
+    gap: 1px 5px;
+  }
+}
 .waresIcon {
   border: 1px solid var(--tone);
   border-radius: 8px;

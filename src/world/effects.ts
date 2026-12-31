@@ -325,6 +325,7 @@ export function effects(scene: T.Scene, camera: T.Camera, renderer: T.WebGLRende
               ? 0xffce77
               : colors[id],
     )
+    if (e.siphon || e.miss) s.tint.setHex(e.miss ? 0xffedaa : 0x39ff89)
     if (!options.reduced && id !== 9) {
       lamps[0].position.copy(s.origin)
       lamps[0].color.copy(s.tint)
@@ -346,23 +347,25 @@ export function effects(scene: T.Scene, camera: T.Camera, renderer: T.WebGLRende
       }
     })
     s.number.visible = false
-    if (e.amount) {
+    if (e.amount || e.miss) {
       const c = s.canvas.getContext('2d')!
       c.clearRect(0, 0, 256, 96)
       c.textAlign = 'center'
       c.font = 'bold ' + (e.crit ? 68 : 54) + 'px sans-serif'
       c.lineWidth = 9
       c.strokeStyle = '#181328'
-      c.fillStyle = e.heal
-        ? '#71ff94'
-        : e.crit
-          ? '#ffb434'
-          : id === 7
-            ? '#ff695f'
-            : id === 0
-              ? '#fff4cc'
-              : '#91edff'
-      const text = (e.heal ? '+' : '') + e.amount + (e.crit ? '!' : '')
+      c.fillStyle = e.miss
+        ? '#ffefbc'
+        : e.heal
+          ? '#71ff94'
+          : e.crit
+            ? '#ffb434'
+            : id === 7
+              ? '#ff695f'
+              : id === 0
+                ? '#fff4cc'
+                : '#91edff'
+      const text = e.miss ? 'MISS' : (e.heal ? '+' : '') + e.amount + (e.siphon ? ' HP' : e.crit ? '!' : '')
       c.strokeText(text, 128, 69)
       c.fillText(text, 128, 69)
       s.tex.needsUpdate = true
@@ -438,9 +441,9 @@ export function effects(scene: T.Scene, camera: T.Camera, renderer: T.WebGLRende
           lamp.position.copy(s.end)
           lamp.color.copy(s.tint)
           lamp.intensity = options.reduced ? 1 : 9
-          if (e.target && !e.heal) flashes.set(e.target, time + 0.105)
+          if (e.target && !e.heal && !e.miss) flashes.set(e.target, time + 0.105)
           if (e.actor === local || e.target === local) {
-            if (e.damageOnly || id !== 0) options.sound(id + 10)
+            if (!e.miss && !e.siphon && (e.damageOnly || id !== 0)) options.sound(id + 10)
             if (!options.reduced && e.amount && !e.heal) {
               trauma = Math.max(trauma, e.crit ? 0.19 : 0.094)
               dir = Math.atan2(s.end.x - s.origin.x, s.end.z - s.origin.z)
@@ -461,9 +464,11 @@ export function effects(scene: T.Scene, camera: T.Camera, renderer: T.WebGLRende
         mesh.visible = (!e.damageOnly || i >= 2) && f >= 0 && f < 1 && (!dust || (i === 2 && s.landing))
         if (i === 0 && id !== 4 && id !== 6) mesh.visible = false
         if (i === 3 && id !== 3 && id !== 7 && !e.crit) mesh.visible = false
+        if (e.miss || (e.siphon && i !== 2)) mesh.visible = false
         if (!mesh.visible) return
         const u = mesh.material.uniforms
-        u.age.value = f
+        u.age.value = e.siphon ? 0.17 * (1 - f) : f
+        if (e.siphon) mesh.position.y = s.end.y - 0.9 + f * 0.84
         u.power.value =
           (options.reduced ? 0.24 : 1) *
           (i === 3 ? 0.29 : dust ? 0.04 : i === 2 ? 0.13 : i === 0 ? 0.12 : id === 2 ? 0.22 : 0.48) *
@@ -484,7 +489,7 @@ export function effects(scene: T.Scene, camera: T.Camera, renderer: T.WebGLRende
       s.sparks.visible = life >= 0 && life < (debris || s.dissolve ? 0.9 : 0.49)
       if (s.sparks.visible) {
         const d = (1 - Math.exp(-life * 3)) * (dust ? (s.landing ? 1.7 : 0.41) : 2.7)
-        s.sparks.count = dust && !s.landing && !s.dissolve ? 6 : 30
+        s.sparks.count = e.siphon || e.miss ? 12 : dust && !s.landing && !s.dissolve ? 6 : 30
         s.sparks.position.copy(s.end)
         if (debris) {
           if (id === 2 || id === 7) {
@@ -494,13 +499,21 @@ export function effects(scene: T.Scene, camera: T.Camera, renderer: T.WebGLRende
           s.sparks.position.y = Math.max(0, floorAt(s.sparks.position.x, s.sparks.position.z)) + 0.15
           s.sparks.material.color.setHex(id === 7 ? 0xffbf45 : 0x946139)
         }
-        for (let j = 0; j < 30; j++) {
+        for (let j = 0; j < s.sparks.count; j++) {
           const angle = j * 2.4 + (debris && id === 1 ? life * 9 : 0)
           dummy.position.set(
             Math.cos(angle) * d,
             (dust ? -0.96 : 0) + d * (j % 7) * 0.29 - b * b * 6,
             Math.sin(angle) * d,
           )
+          if (e.miss || e.siphon) {
+            const radius = e.siphon ? 0.82 - life : 0.4 + life * 1.2
+            dummy.position.set(
+              Math.cos(angle) * radius,
+              life * 3 + (j % 4) * 0.23 - 0.72,
+              Math.sin(angle) * radius,
+            )
+          }
           if (debris) {
             const radius = id === 1 ? 2.3 + (j % 4) * 0.46 : id === 3 ? d * 1.9 : 0.5 + (j % 4) * 0.22
             dummy.position.set(
@@ -522,10 +535,10 @@ export function effects(scene: T.Scene, camera: T.Camera, renderer: T.WebGLRende
         }
         s.sparks.instanceMatrix.needsUpdate = true
       }
-      if (e.amount && b >= 0) {
+      if ((e.amount || e.miss) && b >= 0) {
         s.number.visible = b < 0.86
         s.number.position.copy(s.end)
-        s.number.position.y += 1.3 + b * 1.9
+        s.number.position.y += (e.miss ? 2.1 : 1.3) + b * 1.9
         const size =
           clamp(camera.position.distanceTo(s.end) * 0.165, 0.42, 8) *
           (1 - Math.exp(-b * 14) * Math.cos(30 * b))

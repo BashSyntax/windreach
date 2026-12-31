@@ -196,7 +196,7 @@ export function expeditionUI(link: Link, signal: AbortSignal) {
       !r.won
         ? ''
         : `<h2>${r.raid ? '✦ Raid Victory　' + clock(r.time) : '✦ Vault Cleared'}</h2>
-   ${r.raid ? 'MVP　' + leaders : rarity[r.item] + ' weapon + 2 Dragon Shards'}
+   ${r.raid ? 'MVP　' + leaders : rarity[r.item] + ' class gear + 2 Dragon Shards'}
    <p>${r.reward ?? ''}</p>
    ${r.rolls.map((a) => escape(a.name) + ' ' + a.choice + ' ' + (a.dice || '')).join('　')}
    <div>${r.lootTime ? Math.ceil(r.lootTime) + 's　' + (r.rolls.some((a) => a.name === h.name) ? 'Rolling…' : ['Need', 'Greed', 'Pass'].map((k) => button(k, k)).join(' ')) : (r.winner || '') + ' ' + button('leave', 'Return to Sanctuary Haven')}</div>`,
