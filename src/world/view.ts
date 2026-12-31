@@ -1,3 +1,4 @@
+import { TelegraphManager } from './telegraphs.ts'
 import { species } from './frontier.ts'
 import { lesson, trail, skyRings } from '../mounts.ts'
 import { arenas } from './arenas.ts'
@@ -42,6 +43,7 @@ function rider(role: Hero['role']) {
   let blend = 0,
     bank = 0
   let stage = 1,
+    actorTime = 0,
     elapsed = 2,
     skill = 0,
     dodge = 0
@@ -73,7 +75,8 @@ function rider(role: Hero['role']) {
   }
   const sample = new T.Vector3()
   let size = 0
-  function update(p: Hero, t: number, dt: number, pitch = 0) {
+  function update(p: Hero, dt: number, pitch = 0) {
+    const t = (actorTime += dt)
     // Keep the hero out of the subtree being retired, including direct mount swaps.
     if (model.root.parent !== root && (p.riding < 0 || p.riding !== (p.flying ? airId : groundId)))
       root.add(model.root)
@@ -323,23 +326,7 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
   // Static town warriors share the picking path but need only one draw per body.
   const pickable = new Map<string, { root: T.Group }>()
   // Pool separate indicators so simultaneous Ironhide slams remain readable.
-  function warningRing() {
-    const warning = new T.Mesh(
-      new T.RingGeometry(5.68, 6, 80),
-      new T.MeshBasicMaterial({ color: 0xff361b, transparent: true, depthWrite: false }),
-    )
-    warning.rotation.x = -Math.PI / 2
-    scene.add(warning)
-    const fill = new T.Mesh(
-      new T.CircleGeometry(5.68, 80),
-      new T.MeshBasicMaterial({ color: 0xff2500, transparent: true, depthWrite: false }),
-    )
-    warning.add(fill)
-    warning.layers.set(1)
-    fill.layers.set(1)
-    return { warning, fill }
-  }
-  const rings: ReturnType<typeof warningRing>[] = []
+  const decals = new TelegraphManager(scene)
   const npcs = new Map<string, T.Object3D>()
   const landmarks = [...town, ...portals],
     frustum = new T.Frustum(),
@@ -464,6 +451,21 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
   let phantomOrigin: Effect['origin']
   function fx(e: Effect) {
     if (e.skill === 1 && e.actor === link.hero.id && e.origin) phantomOrigin = e.origin
+    if (e.burst && distance(e.burst, link.hero) < e.burst.r + 14) {
+      decals.show(e.burst, !!link.hero.room, undefined, true)
+      vfx.options.sound(30)
+      if (!vfx.options.reduced) vfx.options.impact.trigger(true, e.actor)
+    }
+    if (e.amount && !e.heal && !vfx.options.reduced) {
+      if (
+        e.target === link.hero.id &&
+        !e.damageOnly &&
+        link.state.foes.some((m) => m.id === e.actor && (m.boss || species[m.level]?.elite || m.windup))
+      )
+        vfx.options.impact.trigger(true, e.actor, e.target)
+      if (e.actor === link.hero.id && [6, 13].includes(link.hero.castMount))
+        vfx.options.impact.trigger(true, e.actor, e.target)
+    }
     if (e.skill < 0) return
     const p = body(e.actor)
     if (!p) return
@@ -555,18 +557,26 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
       anchor.position.set(p.x, y, p.z)
       other.root.visible = true
       other.root.position.set(Math.cos(input.yaw) * overlap * 2, 0, Math.sin(input.yaw) * overlap * 2)
-      other.update(p, t, dt)
+      other.update(p, dt)
       anchor.updateMatrixWorld()
       live.add(p.id)
     }
-    let used = 0,
-      alertIndex = 0
+    let alertIndex = 0
     for (const tag of eliteLabels.values()) tag.visible = false
     for (const sign of alerts) sign.visible = false
-    for (const ring of rings) ring.warning.visible = false
+    const hazards = link.state.encounters?.room?.hazards
+    if (hazards)
+      for (const z of hazards) {
+        if (z.owner && !foes.some((m) => m.id === z.owner && m.hp)) continue
+        decals.show(
+          z,
+          true,
+          z.owner && z === hazards.find((h) => h.owner === z.owner) ? vfx.options.hum : undefined,
+        )
+      }
     for (const { mesh } of rigs.values()) mesh.visible = false
     enemies.clear()
-    arena(link.state, t, dt, arm, enemies)
+    arena(link.state, t, dt, arm, enemies, vfx.options.impact)
     for (const [id, rig] of rigs)
       if (id.startsWith('vault') && !foes.some((m) => m.id === id)) {
         rig.mesh.removeFromParent()
@@ -597,14 +607,22 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
         )
       }
       if (m.special === 'ignis' || m.special === 'stone') continue
-      if (m.level >= 6 && m.warning && m.blast) {
-        const { warning, fill } = rings[used] ?? (rings[used] = warningRing())
-        used++
-        warning.scale.setScalar(m.boss ? 1 : 0.5)
-        warning.visible = true
-        warning.position.set(m.blast.x, m.y + 0.06, m.blast.z)
-        warning.material.opacity = 0.85 + 0.15 * Math.sin(t * 18)
-        fill.material.opacity = 0.16 + 0.34 * (1 - m.warning / (m.boss ? 1.25 : 0.45))
+      if (m.hp && m.warning && m.blast && m.level >= 6) {
+        if (m.danger) decals.show(m.danger, false, range < 24 ** 2 ? vfx.options.hum : undefined)
+        else
+          decals.show(
+            {
+              ...m.blast,
+              kind: m.id,
+              r: m.boss ? 6 : 3,
+              left: m.warning,
+              duration: m.boss ? 1.25 : 0.45,
+              angle: 0,
+              yaw: 0,
+              ring: false,
+            },
+            false,
+          )
       }
       if (!m.hp && m.wait < (m.boss ? 55 : 18) - deathTime) continue
       let rig = rigs.get(m.id)
@@ -642,7 +660,7 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
       }
       const fx = rig.update(
         m,
-        dt,
+        vfx.options.impact.delta(m.id, dt),
         Math.hypot(mesh.position.x - beforeX, mesh.position.z - beforeZ),
         vfx.options.reduced,
         obscures,
@@ -712,14 +730,7 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
     const reduced = vfx.options.reduced
     const pose = local.state.pose
     rush = Math.max(pose.boost, pose.dive * 0.77)
-    const paused = vfx.update(
-      dt,
-      p.id,
-      rush,
-      p.charge > 0 || local.phantom(),
-      local.phantom(),
-      phantomOrigin,
-    )
+    vfx.update(dt, p.id, rush, p.charge > 0 || local.phantom(), local.phantom(), phantomOrigin)
     phantomOrigin = undefined
 
     t += dt
@@ -748,7 +759,7 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
     if (point.distanceToSquared(aim) > 2500) point.copy(aim)
     point.lerp(aim, ease(dt, 22))
     const yaw = input.yaw
-    flight = local.update(p, t, !p.speed && !p.vy ? dt - paused : dt, input.pitch - 0.158)
+    flight = local.update(p, vfx.options.impact.delta(p.id, dt), input.pitch - 0.158)
     breathLight.intensity = 0
     if (!reduced && (p.castMount === 5 || p.castMount === 7)) {
       local.jaw.getWorldPosition(breathLight.position)
@@ -826,7 +837,9 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
       }
     }
     terrainUpdate.clip(look, camera.position)
+    decals.end(dt)
     vfx.shake(shakePoint)
+    vfx.options.impact.tick(dt)
     camera.position.add(shakePoint)
     camera.lookAt(look)
     if (!reduced) camera.rotateZ(local.root.rotation.z * (-0.08 - rush * 0.13))
@@ -879,6 +892,7 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
     for (const [id, v] of others) despawn(id, v)
     marker.material.dispose()
     magic.dispose()
+    decals.dispose()
     vfx.dispose()
     for (const rig of rigs.values()) {
       rig.mesh.removeFromParent()

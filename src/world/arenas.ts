@@ -1,3 +1,4 @@
+import type { Impact } from './impact.ts'
 import * as T from 'three'
 import { center, portals } from '../encounters.ts'
 import type { Snapshot } from '../game.ts'
@@ -180,26 +181,6 @@ export function arenas(scene: T.Scene) {
   )
   dome.renderOrder = -1
   root.add(dome)
-  const zones = Array.from({ length: 12 }, () => {
-    const mat = new T.ShaderMaterial({
-      transparent: true,
-      depthWrite: false,
-      side: T.DoubleSide,
-      uniforms: { angle: { value: 0 }, ring: { value: 0 }, progress: { value: 0 } },
-      vertexShader:
-        'varying vec2 v;void main(){v=position.xz;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-      fragmentShader: `varying vec2 v;uniform float angle,ring,progress;void main(){
-     float d=length(v);float a=abs(atan(v.x,-v.y));
-     if(d>1.||d<ring||angle>0.&&a>angle)discard;
-     float rim=max(step(.958,d),1.-step(.022,abs(d-progress)));
-     if(angle>0.) rim=max(rim,step(angle-.035,a));
-     gl_FragColor=vec4(mix(vec3(1.,.018,.006),vec3(1.6,.55,.07),rim),.36+.6*rim);
-    }`,
-    })
-    const mesh = new T.Mesh(new T.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), mat)
-    root.add(mesh)
-    return mesh
-  })
   const rocks = Array.from({ length: 2 }, () => {
     const crystal = new T.Mesh(
       new T.OctahedronGeometry(1.5),
@@ -231,13 +212,15 @@ export function arenas(scene: T.Scene) {
   root.add(sparks)
   const dummy = new T.Object3D(),
     jaw = new T.Vector3()
-  let death = 0
+  let death = 0,
+    dragonTime = 0
   return function update(
     state: Snapshot,
     t: number,
     dt: number,
     arm: number,
     enemies: Map<string, T.Object3D>,
+    feel?: Impact,
   ) {
     const room = state.encounters?.room
     gates.forEach(({ disk }) => {
@@ -259,6 +242,8 @@ export function arenas(scene: T.Scene) {
     gem.rotation.y = t * 2
     death = room.won ? death + dt : 0
     if (room.raid) {
+      dragonTime += feel?.delta(boss.id, dt) ?? dt
+      const charge = boss.warning && boss.windup ? 1 - boss.warning / boss.windup : 0
       wyrm.root.position.set(
         boss.x - center,
         4.2 + (room.phase === 2 ? 2.8 : 0) - Math.min(4, death * 4),
@@ -266,12 +251,12 @@ export function arenas(scene: T.Scene) {
       )
       wyrm.root.scale.setScalar(2.38)
       wyrm.root.rotation.set(
-        Math.min(1.2, death) + (room.breakTime > 0 ? 0.48 : 0) + (boss.strike ? 0.18 : 0),
+        Math.min(1.2, death) - charge * 0.18 + (room.breakTime > 0 ? 0.48 : 0) + (boss.strike ? 0.18 : 0),
         -boss.yaw,
         Math.min(1.55, death * 1.8),
       )
       const fire = room.hazards.find((z) => z.kind === 'Dragonfire Breath')
-      wyrm.animate(t, 0.35, fire ? (fire.left / fire.duration - 0.5) * 1.7 : 0)
+      wyrm.animate(dragonTime, 0.35, fire ? (fire.left / fire.duration - 0.5) * 1.7 : 0)
       if (fire) root.worldToLocal(wyrm.jaw.getWorldPosition(jaw))
       if (boss.hp) enemies.set(boss.id, wyrm.root)
       rocks.forEach((rock, i) => {
@@ -291,18 +276,6 @@ export function arenas(scene: T.Scene) {
         m.position.set(a.x - center, 0.09 * Math.sin(t * 9 + i), a.z)
         m.rotation.set(a.clock > 1 ? 0.31 : 0, -a.yaw, 0)
       }
-    })
-    zones.forEach((m, i) => {
-      const z = room.hazards[i]
-      m.visible = !!z
-      if (!z) return
-      m.position.set(z.x - center, 0.095, z.z)
-      m.rotation.y = -z.yaw
-      m.scale.setScalar(z.r)
-      const u = m.material.uniforms
-      u.angle.value = z.angle / 2
-      u.ring.value = z.ring ? 1 - 3 / z.r : 0
-      u.progress.value = 1 - z.left / z.duration
     })
     sparks.count = room.won ? 160 : room.raid ? 85 : 30
     for (let i = 0; i < sparks.count; i++) {

@@ -1,3 +1,4 @@
+import { AudioEngine } from '../audio/audioEngine.ts'
 import { crossing, levels } from '../world/gates.ts'
 import './gates.css'
 import { closeButton, closeIcon } from './close.ts'
@@ -216,18 +217,21 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     elapsed = 1,
     prevName = '',
     previousQuest = -1,
-    previousStatus = '',
-    muted = localStorage.quiet === '1'
-  let context: AudioContext | undefined
-  const unlock = () => {
-    if (muted) return
-    if (!context) context = new AudioContext()
-    if (context.state === 'suspended') void context.resume()
-  }
-  window.addEventListener('pointerdown', unlock, { signal })
-  window.addEventListener('keydown', unlock, { signal })
+    previousStatus = ''
+  const audio = new AudioEngine(signal),
+    prefs = audio.prefs
+  view.options.impact.enabled = prefs.feel
+  view.options.hum = (duration) => audio.hum(duration)
+  document.addEventListener(
+    'click',
+    (e) => {
+      if (e.target instanceof Element && e.target.closest('button')) audio.play('click')
+    },
+    { capture: true, signal },
+  )
   let water: GainNode | undefined
   function stream() {
+    const { context } = audio
     if (!context || context.state !== 'running') return
     if (!water) {
       const ctx = context,
@@ -246,18 +250,19 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
       filter.Q.value = 0.56
       water = ctx.createGain()
       water.gain.value = 0
-      source.connect(filter).connect(water).connect(ctx.destination)
+      source.connect(filter).connect(water).connect(audio.sfx)
       source.start()
     }
-    water.gain.setTargetAtTime(muted ? 0 : view.ambience.water * 0.062, context.currentTime, 0.22)
+    water.gain.setTargetAtTime(prefs.mute ? 0 : view.ambience.water * 0.062, context.currentTime, 0.22)
   }
-  let noise: AudioBuffer | undefined
+
   view.options.sound = sound
   let air: GainNode | undefined,
     lastAir = 0
   view.options.wind = (gain) => {
+    const { context, noise } = audio
     if (!context || !noise || context.state !== 'running') return
-    if (!air && gain > 0.05 && !muted) {
+    if (!air && gain > 0.05 && !prefs.mute) {
       const source = context.createBufferSource(),
         filter = context.createBiquadFilter()
       source.buffer = noise
@@ -266,68 +271,29 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
       filter.frequency.value = 840
       air = context.createGain()
       air.gain.value = 0
-      source.connect(filter).connect(air).connect(context.destination)
+      source.connect(filter).connect(air).connect(audio.sfx)
       source.start()
     }
-    const level = muted || gain < 0.01 ? 0 : gain * 0.28
+    const level = prefs.mute || gain < 0.01 ? 0 : gain * 0.28
     if (air && level !== lastAir) {
       lastAir = level
       air.gain.setTargetAtTime(level, context.currentTime, 0.08)
     }
   }
-  function sound(skill: number, climb = 0) {
-    if (!context || muted || context.state !== 'running') return
-    const ctx = context
-    if (!noise) {
-      noise = ctx.createBuffer(1, ctx.sampleRate * 0.45, ctx.sampleRate)
-      const data = noise.getChannelData(0)
-      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1
-    }
-    const src = ctx.createBufferSource(),
-      filter = ctx.createBiquadFilter(),
-      env = ctx.createGain()
-    src.buffer = noise
-    const now = ctx.currentTime,
-      duration = skill === 9 ? 0.39 : skill === 21 ? 0.41 : skill >= 10 ? 0.24 : 0.17
-    filter.type = 'bandpass'
-    filter.frequency.setValueAtTime(
-      (skill === 21 ? 1600 : skill === 9 ? 230 + 130 * climb : skill >= 10 ? 700 : 2700) *
-        (0.94 + Math.random() * 0.12),
-      now,
+  function sound(skill: number) {
+    audio.play(
+      skill === 30
+        ? 'slam'
+        : skill === 9
+          ? 'wings'
+          : skill === 21
+            ? 'miss'
+            : skill === 5
+              ? 'heal'
+              : skill === 13 || skill === 14
+                ? 'fail'
+                : 'steel',
     )
-    filter.frequency.exponentialRampToValueAtTime(
-      skill === 20 ? 74 : skill === 21 ? 50 : skill === 9 ? 65 + 50 * climb : 140,
-      now + duration,
-    )
-    env.gain.setValueAtTime(0.001, now)
-    env.gain.exponentialRampToValueAtTime(skill === 21 ? 0.55 : 0.28, now + duration * 0.22)
-    env.gain.exponentialRampToValueAtTime(0.001, now + duration)
-    src.connect(filter).connect(env).connect(ctx.destination)
-    src.start()
-    src.stop(now + duration)
-    if (skill === 9) return
-    const hz =
-      skill >= 10
-        ? [1480, 990, 89, 58, 76, 440, 147, 1120][skill - 10] || 90
-        : [520, 330, 115, 82, 94, 440, 147, 740][skill] || 100
-    for (const n of [1, 1.5]) {
-      const wave = ctx.createOscillator(),
-        amp = ctx.createGain()
-      wave.type = skill === 4 ? 'sawtooth' : skill <= 2 || skill === 7 ? 'triangle' : 'sine'
-      const t = ctx.currentTime + (n - 1) * 0.11
-      wave.frequency.setValueAtTime(hz * n, t)
-      wave.frequency.exponentialRampToValueAtTime(
-        hz * n * (skill >= 10 || [0, 1, 2, 7].includes(skill) ? 0.24 : 1.51),
-        t + 0.21,
-      )
-      amp.gain.setValueAtTime(0.001, t)
-      amp.gain.exponentialRampToValueAtTime(0.072, t + 0.018)
-      amp.gain.exponentialRampToValueAtTime(0.0001, t + 0.39)
-      wave.connect(amp)
-      amp.connect(ctx.destination)
-      wave.start(t)
-      wave.stop(t + 0.4)
-    }
   }
   const chat = chatPanel(link, talk, notify, () => sound(5))
   function message(name: string, text: string) {
@@ -511,7 +477,13 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     refreshBook?.(h)
     $('panel').scrollTop = 0
     if (tab === 'settings')
-      content.innerHTML = `<section id="connection">
+      content.innerHTML = `<section id="mix">
+ <h3>Audio</h3>
+ <label>Mute All<input id="mute" type="checkbox"></label>
+ ${['Master Volume', 'Music (BGM)', 'Sound Effects (SFX)'].map((name, i) => `<label>${name}<input id="${['master', 'music', 'sfx'][i]}" type="range" min="0" max="100"><output></output></label>`).join('')}
+ <h3>Combat Feel</h3>
+ <label>Camera Shake &amp; Hit-Stop<input id="feel" type="checkbox"></label>
+ </section><section id="connection">
       <header><h3>Connection Diagnostics</h3><button id="reconnectRealm">Reconnect Realtime</button></header>
       <dl><dt>Backend</dt><dd id="backendName"></dd><dt>Channel</dt><dd id="channelName"></dd>
       <dt>Realtime State</dt><dd id="connectionState"></dd><dt>Self Tracked</dt><dd id="selfTracked"></dd>
@@ -521,8 +493,29 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
       <div class="controls"><b>Status / Skills</b><span>C / K</span><b>Move / sprint</b><span>WASD / Shift</span><b>Auto / Social</b><span>Z / O</span><b>Town interaction</b><span>Tap E</span><b>Turn / look</b><span>Q / E or drag</span><b>Zoom</b><span>Scroll</span>
       <b>Movie Mode / restore UI</b><span>Alt + H / Esc</span><b>Movie touch</b><span>Drag lower left to move, hold right edge to climb or descend</span><b>Jump / ascend</b><span>Space</span><b>Descend</b><span>C</span><b>Mount / dismount</b><span>F</span><b>Attack / skills</b><span>R / 1–5</span><b>Mount skills</b><span>G / T</span><b>Collect loot</b><span>L</span><b>Gather / potion</b><span>G or Shift + G / H</span><b>Walk / select</b><span>Click</span><b>Cycle / clear</b><span>Tab / Esc</span><b>Bag / journal / map / stables</b><span>B or I / J / M / V</span></div>
       <h3>Preferences</h3>
-      <button id="calm">Reduced motion and flashes · ${view.options.reduced ? 'On' : 'Off'}</button><button id="sound">Sound · ${muted ? 'Off' : 'On'}</button><button id="detail">Graphics · ${view.input.quality === 1 ? 'High' : 'Performance'}</button><button id="characters">Create New Character / Switch</button><button data-act="unstuck">Unstuck</button><button data-act="return">Return to Windreach</button>`
+      <button id="calm">Reduced motion and flashes · ${view.options.reduced ? 'On' : 'Off'}</button><button id="detail">Graphics · ${view.input.quality === 1 ? 'High' : 'Performance'}</button><button id="characters">Create New Character / Switch</button><button data-act="unstuck">Unstuck</button><button data-act="return">Return to Windreach</button>`
     if (tab === 'settings') {
+      for (const k of ['mute', 'feel'] as const) {
+        const input = $<HTMLInputElement>(k)
+        input.checked = prefs[k]
+        input.onchange = () => {
+          prefs[k] = input.checked
+          view.options.impact.enabled = prefs.feel
+          audio.save()
+          if (!prefs.mute) audio.unlock()
+        }
+      }
+      for (const k of ['master', 'sfx', 'music'] as const) {
+        const input = $<HTMLInputElement>(k)
+        input.value = String(prefs[k])
+        const display = () => (input.nextElementSibling!.textContent = input.value + '%')
+        display()
+        input.oninput = () => {
+          prefs[k] = input.valueAsNumber
+          display()
+          audio.save()
+        }
+      }
       updateNetwork()
       $('reconnectRealm').onclick = () => link.reconnectRealtime()
       if (link.cloud) accountSettings(content, link.cloud)
@@ -840,12 +833,6 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
         localStorage.calm = view.options.reduced ? '1' : '0'
         b.textContent = 'Reduced motion and flashes · ' + (view.options.reduced ? 'On' : 'Off')
       }
-      if (b.id === 'sound') {
-        muted = !muted
-        localStorage.quiet = muted ? '1' : '0'
-        if (!muted) unlock()
-        b.textContent = 'Sound · ' + (muted ? 'Off' : 'On')
-      }
       if (b.id === 'detail') {
         view.input.quality = view.input.quality === 1 ? 0.73 : 1
         view.renderer.shadowMap.enabled = view.input.quality === 1
@@ -936,23 +923,10 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     badges = 0
   function update(dt: number) {
     expeditions.update(dt)
-    if (view.ambience.flutter && !muted && context && context.state === 'running') {
-      const ctx = context,
-        buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.38), ctx.sampleRate),
-        samples = buf.getChannelData(0)
-      for (let j = 0; j < samples.length; j++) {
-        const u = j / samples.length
-        samples[j] = (Math.random() - 0.5) * Math.sin(4 * Math.PI * u) ** 4 * (1 - u) * 0.21
-      }
-      const src = ctx.createBufferSource(),
-        low = ctx.createBiquadFilter()
-      low.frequency.value = 2100
-      src.buffer = buf
-      src.connect(low).connect(ctx.destination)
-      src.start()
-    }
+    if (view.ambience.flutter) audio.play('wings')
     if (banner > 0 && (banner -= dt) <= 0) $('arrival').hidden = true
     const h = link.hero
+
     movie.check()
     if (link.needsReload) return
     const yaw = view.input.yaw
@@ -970,6 +944,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
       if (e.questReward) {
         if (e.actor === h.id) {
           $('notifications').replaceChildren()
+          audio.play('quest')
           payouts.push(h, e.questReward)
           elapsed = 1
         }
@@ -986,18 +961,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
         ) {
           const id = e.reveal,
             pull = e.pull
-          if (context && !muted && !view.options.reduced) {
-            const oscillator = context.createOscillator(),
-              gain = context.createGain(),
-              now = context.currentTime
-            oscillator.frequency.setValueAtTime(130, now)
-            oscillator.frequency.exponentialRampToValueAtTime(930, now + 0.9)
-            gain.gain.setValueAtTime(0.035, now)
-            gain.gain.exponentialRampToValueAtTime(0.0001, now + 1)
-            oscillator.connect(gain).connect(context.destination)
-            oscillator.start(now)
-            oscillator.stop(now + 1)
-          }
+          audio.play('magic')
           ritual(
             id,
             e.message ?? '',
@@ -1030,6 +994,13 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
           flash.onfinish = () => (card.hidden = true)
         }
         if (e.message) {
+          if (e.message.includes('+5 stat points')) {
+            audio.play('level')
+            if (!view.options.reduced) view.options.impact.trigger(true)
+          }
+          if (/^(Sold |Purchased |Material purchased)/.test(e.message)) audio.play('coin')
+          if (/^(Weapon upgraded|ENHANCEMENT|CRAFT )/.test(e.message)) audio.play('forge')
+          if (/^FAILED/.test(e.message)) audio.play('fail')
           if (e.purchase && assist.shop.receipt(e.purchase, e.message)) continue
           if (e.message.includes(' won ') || e.message === 'All passed') {
             message('Realm', e.message)
@@ -1051,7 +1022,18 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
             ).onfinish = () => (card.hidden = true)
           } else if (e.message.startsWith('Skill learned') && !h.quest && !h.growth.legacy) sound(5)
           else if (!panels.feedback(e.message)) notify(e.message)
-        } else if (!e.damageOnly && !e.landing && e.actor === h.id) sound(e.skill)
+        } else if (e.miss) audio.play('miss')
+        else if (e.siphon || e.heal) audio.play('heal')
+        else if (e.actor === h.id && !e.chain && !e.landing) {
+          const pair = {
+            Warrior: ['slash', 'steel'],
+            Mage: ['magic', 'arcane'],
+            Archer: ['bow', 'arrow'],
+            Assassin: ['blades', 'steel'],
+          }[h.role]
+          audio.play(pair[Number(!!e.damageOnly)])
+          if (e.crit) audio.play('crit')
+        } else if (e.amount && e.target === h.id) audio.play('steel')
       }
     }
     link.events.length = 0
@@ -1109,6 +1091,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
             : goalFor(h))
     const route = navigator.destination ? [...navigator.nodes, navigator.destination] : undefined
     const at = zone(h.x, h.z)
+    audio.update(h.room ? 'Dungeon' : at)
     if (previous && previous.resetSeq === h.resetSeq && distance(previous, h) < 12) {
       const entry = crossing(previous, h)
       if (entry) {
@@ -1395,8 +1378,6 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     navigator,
     modal,
     update,
-    dispose: () => {
-      void context?.close()
-    },
+    dispose: () => {},
   }
 }

@@ -11,6 +11,8 @@ export const portals = [
 export const stages = ['Courtyard Guardians', 'Hall of Embers', 'Malakor, Vault Dredge-Lord']
 export type Hazard = Point & {
   kind: string
+  owner?: string
+  halfWidth?: number
   fromX?: number
   fromZ?: number
   r: number
@@ -103,6 +105,14 @@ function wave(r: Room) {
   } else enemy(r, stages[2], 0, -28, 2600 * f, 7, 'malakor')
 }
 export function hitsZone(z: Hazard, p: Point) {
+  if (z.halfWidth) {
+    const dx = p.x - z.x,
+      dz = p.z - z.z,
+      c = Math.cos(z.yaw),
+      s = Math.sin(z.yaw)
+    const along = dx * s - dz * c
+    return along >= 0 && along <= z.r && Math.abs(dx * c + dz * s) <= z.halfWidth
+  }
   const d = distance(z, p)
   return (
     d <= z.r &&
@@ -384,7 +394,19 @@ export class Encounters {
       yaw = m.yaw,
       duration = 1.55,
       ring = false,
-    ) => r.hazards.push({ kind, x: p.x, z: p.z, r: radius, angle, yaw, left: duration, duration, ring })
+    ) =>
+      r.hazards.push({
+        owner: m.id,
+        kind,
+        x: p.x,
+        z: p.z,
+        r: radius,
+        angle,
+        yaw,
+        left: duration,
+        duration,
+        ring,
+      })
     const meteors = (n: number) => {
       for (let i = 0; i < n; i++) {
         const a = i * 2.4
@@ -394,7 +416,7 @@ export class Encounters {
           4.4,
           0,
           0,
-          1.65 + i * 0.13,
+          1.32 + i * 0.08,
         )
       }
     }
@@ -402,15 +424,15 @@ export class Encounters {
     if (!r.raid) {
       if (m.special === 'warden')
         alternate ? zone('Repelling Ring', m, 9) : zone('Warden Cleave', m, 11, 2.3)
-      else if (m.hp / m.max <= 0.4 && r.attack % 3 === 0) zone('Enrage Shockwave', m, 17, 0, 0, 2, true)
+      else if (m.hp / m.max <= 0.4 && r.attack % 3 === 0) zone('Enrage Shockwave', m, 17, 0, 0, 1.8, true)
       else if (alternate) meteors(4)
       else zone('Sweeping Blade', m, 14, 2.6)
     } else if (r.phase === 1)
       alternate ? zone('Tail Slam', m, 20, 2.5, m.yaw + Math.PI) : zone('Magma Claw', m, 22, 2.3)
-    else if (r.phase === 2) alternate ? meteors(3) : zone('Dragonfire Breath', m, 31, 1.85, m.yaw, 2.3)
+    else if (r.phase === 2) alternate ? meteors(3) : zone('Dragonfire Breath', m, 31, 1.85, m.yaw, 1.8)
     else if (alternate) meteors(7)
-    else zone('Cataclysm Fury', m, 26, 0, 0, 2.4, true)
-    m.warning = r.hazards[0].duration
+    else zone('Cataclysm Fury', m, 26, 0, 0, 1.8, true)
+    m.warning = m.windup = r.hazards.findLast((z) => z.owner === m.id)!.duration
   }
   step(dt: number) {
     this.cooldown = Math.max(0, this.cooldown - dt)
@@ -435,6 +457,7 @@ export class Encounters {
       for (const h of members) h.revive = Math.max(0, h.revive - dt)
       r.time += dt
       const boss = r.foes[0]
+      if (!boss.hp) r.hazards = r.hazards.filter((z) => !z.owner)
       if (r.raid && !boss.hp) {
         this.finish(r)
         continue
@@ -544,8 +567,13 @@ export class Encounters {
         }
       }
       for (const z of r.hazards) {
-        z.left -= dt
+        if (z.owner && !boss.hp) {
+          z.left = 0
+          continue
+        }
+        z.left = Math.max(0, z.left - dt)
         if (z.left > 0) continue
+        if (z.owner) this.realm.events.push({ actor: z.owner, skill: -1, burst: z })
         for (const h of live)
           if (!h.downed && hitsZone(z, h)) {
             this.realm.hurt(h, boss, (z.r < 3 ? 9 : r.raid ? 56 : 29) * r.tier)

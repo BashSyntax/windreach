@@ -3,7 +3,7 @@ import { buyBatch } from './shop.ts'
 import { beginReward, type QuestReward } from './questRewards.ts'
 import { element, frontierPacks, species } from './world/frontier.ts'
 import type { TradeCommand, TradeNotice } from './trade.ts'
-import { Encounters, center as arenaX, type Overview } from './encounters.ts'
+import { hitsZone, type Hazard, Encounters, center as arenaX, type Overview } from './encounters.ts'
 import * as RPG from './progression.ts'
 import {
   roster as mounts,
@@ -434,6 +434,9 @@ export type Foe = Body & {
   victim?: string
   strike?: number
   warning?: number
+  danger?: Hazard
+  pattern?: number
+  windup?: number
   blast?: Point
   passive?: boolean
   stun?: number
@@ -493,6 +496,7 @@ export type Effect = {
   actor: string
   skill: number
   target?: string
+  burst?: Hazard
   endpoint?: Point
   origin?: Point
   chain?: Point[]
@@ -1211,6 +1215,7 @@ export class Realm {
     const interrupts = martial && !immovable && !m.poise && (skill === 2 || skill === 3)
     if (interrupts) {
       m.poise = 4
+      m.danger = undefined
       m.warning = 0
       m.cd = 0
       m.stun = skill === 2 ? 0.9 : 0.52
@@ -1243,6 +1248,7 @@ export class Realm {
     team.add(p.id)
     this.assists.set(m.id, team)
     if (!m.hp) {
+      m.danger = undefined
       m.warning = m.strike = 0
       m.wait = m.boss ? 55 : 18
       for (const id of team) {
@@ -1949,6 +1955,8 @@ export class Realm {
             alert: 0,
             evading: false,
             warning: 0,
+            danger: undefined,
+            pattern: undefined,
             poise: 0,
             ready: false,
             stun: 0,
@@ -1985,6 +1993,8 @@ export class Realm {
           alert: 0,
           cd: 0,
           warning: 0,
+          danger: undefined,
+          pattern: undefined,
           strike: 0,
           stagger: 0,
           stun: 0,
@@ -2007,6 +2017,7 @@ export class Realm {
       ) {
         m.evading = true
         m.aggroTargetId = undefined
+        m.danger = undefined
         m.warning = m.strike = m.stun = m.cd = m.alert = 0
         this.assists.delete(m.id)
       }
@@ -2055,10 +2066,18 @@ export class Realm {
       if (m.stun || (m.passive && m.hp === m.max)) continue
       if (m.warning && m.blast) {
         m.warning = Math.max(0, m.warning - dt)
+        if (m.danger) m.danger.left = m.warning
         if (!m.warning) {
+          if (m.danger) this.events.push({ actor: m.id, skill: -1, burst: m.danger })
           m.strike = 0.46
           for (const h of this.heroes.values()) {
-            if (m.boss) {
+            if (m.danger) {
+              if (
+                (m.boss ? canFight(h) : !h.room && !h.flying && !excluded(h) && Math.abs(h.y - m.y) < 4) &&
+                hitsZone(m.danger, h)
+              )
+                this.hurt(h, m, m.boss ? 64 : (7 + m.level * 1.6) * (m.level === 6 ? 1 : 1.55))
+            } else if (m.boss) {
               if (canFight(h) && distance(h, m.blast) < 6) this.hurt(h, m, 64)
             } else if (
               h.id === m.victim &&
@@ -2069,6 +2088,7 @@ export class Realm {
             )
               this.hurt(h, m, (7 + m.level * 1.6) * (species[m.level]?.elite ? 1.55 : 1))
           }
+          m.danger = undefined
         }
         continue
       }
@@ -2110,9 +2130,28 @@ export class Realm {
           continue
         }
         m.cd = m.boss ? 3.6 : 2.05
-        m.warning = m.boss ? 1.25 : m.level >= 6 ? 0.45 : 0.38
+        m.warning = m.level >= 6 ? 0.45 : 0.38
         m.victim = target.id
         m.blast = { x: target.x, z: target.z }
+        if (m.boss || m.level === 6 || species[m.level]?.elite) {
+          const pattern = m.pattern ?? (m.level === 24 ? 1 : m.level === 30 ? 2 : 0)
+          m.pattern = m.level === 6 ? 0 : (pattern + 1) % 3
+          const duration = (m.warning = m.windup = [1.25, 1.35, 1.65][pattern])
+          const origin = pattern ? m : m.blast
+          m.danger = {
+            owner: m.id,
+            kind: ['Ground Slam', 'Cleave Sweep', 'Piercing Beam'][pattern],
+            x: origin.x,
+            z: origin.z,
+            r: pattern === 0 ? (m.boss ? 6 : m.level === 6 ? 3 : 4) : pattern === 1 ? 9 : 14,
+            angle: pattern === 1 ? 2.1 : 0,
+            halfWidth: pattern === 2 ? 1.8 : undefined,
+            yaw: m.yaw,
+            ring: false,
+            left: duration,
+            duration,
+          }
+        }
       }
     }
   }

@@ -299,7 +299,7 @@ export function creature(level: number) {
     walk += ((travel > 0.005 ? 1 : 0) - walk) * (1 - Math.exp(-dt * 12))
     gait += Math.min(0.4, travel * (heavy ? 1.35 : 2.7))
     const state = phase(m, walk > 0.15, flinch)
-    const wind = m.warning ? smooth(1 - m.warning / (titan ? 1.25 : heavy ? 0.45 : 0.38)) : 0
+    const wind = m.warning ? smooth(1 - m.warning / (m.windup ?? (titan ? 1.25 : heavy ? 0.45 : 0.38))) : 0
     const strike = m.strike ?? 0
     const load = strike ? smooth((strike - 0.32) / 0.14) : wind
     const hit = strike ? smooth((0.46 - strike) / 0.1) * smooth(strike / 0.3) : 0
@@ -346,7 +346,9 @@ export function creature(level: number) {
       tint.needsUpdate = true
     }
     mat.emissive.setHex(wild ? accent : 0xffad67)
-    mat.emissiveIntensity = reduced ? 0 : recoil * 1.4 + (wild?.elite ? 0.08 + 0.04 * breath : 0)
+    mat.emissiveIntensity = reduced
+      ? 0
+      : recoil * 1.4 + (m.windup ? wind * 0.26 : 0) + (wild?.elite ? 0.08 + 0.04 * breath : 0)
     mat.opacity = obscures ? 0.2 : 1 - smooth((death - 0.34) / 0.56)
     const transparent = !!death || obscures
     if (mat.transparent !== transparent) {

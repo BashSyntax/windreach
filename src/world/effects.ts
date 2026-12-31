@@ -1,3 +1,4 @@
+import { Impact } from './impact.ts'
 import * as T from 'three'
 import { BloomEffect, EffectComposer, EffectPass, RenderPass, BlendFunction } from 'postprocessing'
 import { clamp, floorAt } from './land.ts'
@@ -283,15 +284,17 @@ export function effects(scene: T.Scene, camera: T.Camera, renderer: T.WebGLRende
       hit: false,
     }
   })
-  const pause = new ImpactPause()
-  let trauma = 0,
-    dir = 0,
-    time = 0,
+  const feel = new Impact()
+  let time = 0,
     ghostTime = 0
   const flashes = new Map<string, number>()
   const options = {
     reduced: matchMedia('(prefers-reduced-motion: reduce)').matches || localStorage.calm === '1',
     sound: (_id: number, _climb = 0) => {},
+    impact: feel,
+    hum:
+      (_duration: number): (() => void) =>
+      () => {},
     wind: (_gain: number) => {},
   }
   function cast(e: Effect, p: Body, target?: Body, jaw?: T.Object3D, step = 0) {
@@ -380,7 +383,7 @@ export function effects(scene: T.Scene, camera: T.Camera, renderer: T.WebGLRende
     origin?: Effect['origin'],
   ) {
     time += dt
-    trauma *= Math.exp(-dt * 13)
+    if (options.reduced) feel.clear()
     speed.visible = boost > 0.02 && !options.reduced
     speed.material.uniforms.time.value = time
     speed.material.uniforms.rush.value = boost
@@ -442,14 +445,7 @@ export function effects(scene: T.Scene, camera: T.Camera, renderer: T.WebGLRende
           lamp.color.copy(s.tint)
           lamp.intensity = options.reduced ? 1 : 9
           if (e.target && !e.heal && !e.miss) flashes.set(e.target, time + 0.105)
-          if (e.actor === local || e.target === local) {
-            if (!e.miss && !e.siphon && (e.damageOnly || id !== 0)) options.sound(id + 10)
-            if (!options.reduced && e.amount && !e.heal) {
-              trauma = Math.max(trauma, e.crit ? 0.19 : 0.094)
-              dir = Math.atan2(s.end.x - s.origin.x, s.end.z - s.origin.z)
-              if (e.actor === local) pause.trigger(time, e.crit ? 0.045 : id === 0 ? 0.025 : 0.04)
-            }
-          }
+          if (!options.reduced && e.actor === local) feel.hit(e)
         }
       }
       s.layers.forEach((mesh, i) => {
@@ -546,12 +542,10 @@ export function effects(scene: T.Scene, camera: T.Camera, renderer: T.WebGLRende
         s.number.material.opacity = clamp((0.86 - b) * 4)
       }
     }
-    return pause.consume(dt)
   }
   function shake(out: T.Vector3) {
-    return out
-      .set(Math.cos(dir) * Math.sin(time * 123), Math.sin(time * 94), Math.sin(dir) * Math.cos(time * 128))
-      .multiplyScalar(trauma)
+    const t = feel.phase
+    return out.set(Math.sin(t * 1.3), Math.sin(t), Math.cos(t * 1.1)).multiplyScalar(feel.amplitude)
   }
   return {
     cast,
@@ -561,8 +555,7 @@ export function effects(scene: T.Scene, camera: T.Camera, renderer: T.WebGLRende
     trails,
     flashes,
     reset() {
-      pause.reset()
-      trauma = 0
+      feel.clear()
     },
     composer,
     dispose() {
