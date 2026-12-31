@@ -1,3 +1,4 @@
+import type { Packet } from '../socialPlay.ts'
 import { mergeHunts } from './questMerge.ts'
 import { floorAt } from '../world/land.ts'
 import { roster } from '../mounts.ts'
@@ -61,10 +62,17 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
   private leader = ''
   private host = ''
   private encounterSample?: { at: number; id: string; stage: number; phase: number; foes: number[][] }
+  private nextDamage = 0
+  private lastDamage = -1
   private damage = new Map<string, number>()
   private effects: Effect[] = []
 
   private ready?: NonNullable<Reply['frame']['encounters']>['check']
+  onPlay?: (peer: Hero, packet: Packet) => void
+  play(packet: Packet) {
+    if (this.available && this.main?.state === 'joined')
+      void this.main.send({ type: 'broadcast', event: 'social_play', payload: { id: this.id, packet } })
+  }
   private main?: RealtimeChannel
   private inbox?: RealtimeChannel
   private zone?: RealtimeChannel
@@ -530,6 +538,18 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
       .on('broadcast', { event: 'chat' }, ({ payload }) => {
         if (this.main === main) this.chat(payload)
       })
+      .on('broadcast', { event: 'social_play' }, ({ payload }) => {
+        const peer = this.remotes.get(payload?.id),
+          packet = payload?.packet
+        if (
+          this.main === main &&
+          peer &&
+          packet &&
+          typeof packet === 'object' &&
+          (!('to' in packet) || packet.to === this.id)
+        )
+          this.onPlay?.(peer, packet)
+      })
       .on('broadcast', { event: 'raid' }, ({ payload }) => {
         if (this.main === main && this.remotes.has(payload?.id)) this.remoteRaid = payload.live === true
       })
@@ -831,6 +851,7 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
     this.zoneReady = false
     this.room = room
     this.damage.clear()
+    this.lastDamage = -1
     this.encounterSample = undefined
     this.zone = undefined
     if (!room) return
@@ -1006,6 +1027,13 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
             .slice(0, 6)
             .map((f) => [f.id, +f.x.toFixed(2), +f.z.toFixed(2), f.hp])
           const { position, ...meta } = peerSnapshot(h)
+          const score = room?.scores.find((s) => s.id === h.id)?.damage
+          const damage =
+            score !== undefined && score !== this.lastDamage && now >= this.nextDamage ? score : undefined
+          if (damage !== undefined) {
+            this.lastDamage = damage
+            this.nextDamage = now + 1000
+          }
           void channel.send({
             type: 'broadcast',
             event: 'move',
@@ -1015,7 +1043,7 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
               p: position,
               effects: this.outgoing.splice(0),
               mobs,
-              damage: room?.scores.find((s) => s.id === h.id)?.damage,
+              damage,
               room:
                 room && this.host === h.id
                   ? {

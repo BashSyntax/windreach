@@ -28,7 +28,6 @@ export function expeditionUI(link: Link, signal: AbortSignal) {
   }
   let folded = false,
     live = false,
-    showUntil = 0,
     last = '',
     fill = true,
     tier = 1,
@@ -124,7 +123,7 @@ export function expeditionUI(link: Link, signal: AbortSignal) {
       c = s.check
     hud.classList.toggle('inBattle', !!r)
     if (r || c) close()
-    if (!live && s.live) showUntil = performance.now() + 11000
+
     live = s.live
     const time = live ? 'LIVE' : clock(s.next)
     const pill = el('expeditionKey')
@@ -134,12 +133,6 @@ export function expeditionUI(link: Link, signal: AbortSignal) {
         'raidTime',
         live ? 'Awake now' : s.cooldown ? 'Summon in ' + clock(s.cooldown) : 'Next awakening ' + time,
       )
-    write(
-      'realmCall',
-      !r && live && !c && performance.now() < showUntil
-        ? `<strong>WORLD BOSS RAID</strong>　Ignis Dreadwyrm has awakened in the Caldera Rift! ${button('raid', 'Join raid')}`
-        : '',
-    )
     write(
       'prompt',
       c
@@ -178,13 +171,13 @@ export function expeditionUI(link: Link, signal: AbortSignal) {
       'scores',
       button('leave', 'Exit') +
         (r.raid
-          ? button('fold', folded ? 'DPS +' : 'DPS −') +
+          ? button('fold', folded ? 'Boss Contribution +' : 'Boss Contribution −') +
             (!folded
               ? list
                   .map((a, i) => {
                     if (i >= 5 && a.id !== h.id) return ''
                     const pct = (100 * a.damage) / total
-                    return `<div class="${a.id === h.id ? 'mine' : ''}" style="--share:${pct}%">${i + 1} ${{ Warrior: '⚔', Mage: '✦', Archer: '➶', Assassin: '⚡' }[a.role]} ${escape(a.name)} <b>${a.damage} · ${pct.toFixed(1)}%</b></div>`
+                    return `<div class="${a.id === h.id ? 'mine' : ''}" style="--share:${pct}%">#${i + 1} ${{ Warrior: '⚔', Mage: '✦', Archer: '➶', Assassin: '⚡' }[a.role]} ${escape(a.name)} <b>${a.damage} · ${pct.toFixed(1)}%</b></div>`
                   })
                   .join('') +
                 `<small>Damage　·　${clock(r.time)}　·　${Math.round(total / Math.max(1, r.time))} DPS</small>`

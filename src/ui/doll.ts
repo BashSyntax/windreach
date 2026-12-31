@@ -4,7 +4,7 @@ import { disposeTree } from '../world/mesh.ts'
 import type { Link } from '../link.ts'
 import { worn } from '../progression.ts'
 
-export function paperdoll(link: Link, signal: AbortSignal) {
+export function paperdoll(link: Pick<Link, 'hero'>, signal: AbortSignal) {
   const renderer = new T.WebGLRenderer({ alpha: true, antialias: true })
   const canvas = renderer.domElement,
     scene = new T.Scene(),

@@ -1,3 +1,6 @@
+import { socialPlay } from './play.ts'
+import type { AudioEngine } from '../audio/audioEngine.ts'
+import type { Point } from '../world/land.ts'
 import { closeButton } from './close.ts'
 import { tradeUI } from './trade.ts'
 import { rosterUI } from './roster.ts'
@@ -13,6 +16,8 @@ export function socialUI(
   view: ReturnType<typeof createView>,
   talk: (name?: string) => void,
   signal: AbortSignal,
+  travel: (p: Point, name: string) => void,
+  audio: AudioEngine,
 ) {
   const app = document.getElementById('hud')!
   app.insertAdjacentHTML(
@@ -41,6 +46,7 @@ export function socialUI(
     }
     timer = window.setTimeout(() => (toast.hidden = true), 3700)
   }
+  const play = socialPlay(link, view, signal, announce, travel, audio, blocked)
   const trade = tradeUI(link, announce, signal)
   const network = rosterUI(link, blocked, announce, talk, signal, (name, index) => {
     const p = link.directory.find((h) => h.name === name)
@@ -62,6 +68,7 @@ export function socialUI(
   function open(x: number, y: number, p = view.world.target()) {
     if (!p || !('name' in p) || p.entityKind !== 'player') return close()
     const name = p.name
+    const real = !p.id.startsWith('guide') && link.directory.some((h) => h.id === p.id)
     const render = () => {
       const pending = link.roster.pending.filter((r) => r.to === name)
       const rows = [
@@ -79,16 +86,15 @@ export function socialUI(
         'Whisper',
         blocked.has(name) ? 'Unblock' : 'Block',
         ...(!blocked.has(name) && !p.id.startsWith('guide') ? ['Trade'] : []),
+        ...(real && !blocked.has(name) ? ['Inspect', 'Duel'] : []),
       ]
       menu.innerHTML =
         '<header><strong></strong><small></small></header>' +
         rows
           .map(
             (row, i) =>
-              '<button data-social="' +
-              i +
-              '">' +
-              icon((['sun', 'up', 'book', 'chat', 'close', 'party'] as const)[i]) +
+              `<button data-social="${i}"${row === 'Duel' ? ' title="Challenge to Duel"' : ''}${row === 'Duel' && !play.duel.can(p) ? ' disabled aria-disabled="true"' : ''}>` +
+              icon((['sun', 'up', 'book', 'chat', 'close', 'party', 'eye', 'shield'] as const)[i]) +
               row +
               '</button>',
           )
@@ -133,6 +139,8 @@ export function socialUI(
         return
       }
       close()
+      if (action === '6' && real) play.inspect.open(p)
+      if (action === '7' && real) play.duel.challenge(p)
       if (action === '5') link.transact({ type: 'trade', op: 'request', to: name })
       if (action === '2') {
         const article = info.querySelector('article')!
@@ -230,12 +238,17 @@ export function socialUI(
     last = p.id
   }
   return {
+    play,
     open,
     update,
     blocked,
     network,
-    inspecting: () => info.open || !!document.querySelector('#trade[open]'),
+    inspecting: () => play.inspect.dialog.open || info.open || !!document.querySelector('#trade[open]'),
     escape() {
+      if (play.inspect.dialog.open) {
+        play.inspect.dialog.close()
+        return true
+      }
       if (!network.panel.hidden) {
         network.toggle()
         return true

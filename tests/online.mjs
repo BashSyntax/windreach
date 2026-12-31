@@ -42,7 +42,9 @@ const server = await preview({
 })
 // Low battery can cap even a blank tab at 30 Hz. For a full-rate HUD benchmark,
 // opt out in a disposable Chrome profile only. Keep normal launches unchanged.
-const benchmark = process.argv.includes('--hud') && process.argv.includes('--no-energy-saver')
+const benchmark =
+  (process.argv.includes('--hud') || process.argv.includes('--social')) &&
+  process.argv.includes('--no-energy-saver')
 const chromeDir = benchmark && mkdtempSync(join(tmpdir(), 'wind-hud-profile-'))
 if (chromeDir) {
   const prefs = JSON.stringify({ performance_tuning: { battery_saver_mode: { state: 0 } } })
@@ -96,6 +98,7 @@ try {
   }
   assert.equal(manifest.totalBytes, total)
   console.log('Verified production assets', { count: paths.length, total, compressed })
+  const socialOnly = process.argv.includes('--social')
   const presenceOnly = process.argv.includes('--presence')
   const hudPerformance = []
   const shopOnly = process.argv.includes('--shop')
@@ -327,9 +330,11 @@ try {
             )
             await db.query('update character_quests set quest_id=3 where character_id=$1', [body.id])
           }
-          if (equipmentOnly && body.seq === 1 && !seeded) {
+          if ((equipmentOnly || socialOnly) && body.seq === 1 && !seeded) {
             seeded = true
             await seedEquipment(db, body.id)
+            if (socialOnly)
+              await db.query(`update characters set world_pos='{"x":0,"z":7}' where id=$1`, [body.id])
           }
           if (hudOnly && body.seq === 1 && !seeded) {
             seeded = true
@@ -559,6 +564,12 @@ try {
         if (trackerOnly) await verifyTracker(page, db, errors)
         else await verifyRewards(page, db, errors)
         await page.close()
+        continue
+      }
+      if (socialOnly) {
+        const client = { page, errors, width }
+        if (!firstClient) firstClient = client
+        else await (await import('./social.mjs')).verifySocial(firstClient, client, push)
         continue
       }
       if (presenceOnly) {

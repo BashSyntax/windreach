@@ -1,0 +1,432 @@
+#hud :is(#peerInspect, #duelHud, #emotes section, #emoteKey, #bossMeter, #bossResult) {
+  pointer-events: auto;
+  background: linear-gradient(135deg, #291e16fa, #0e0e12fa 68%);
+  border: 1px solid #bf955a;
+  box-shadow:
+    inset 0 0 0 3px #100c0a,
+    0 5px 16px #0008;
+  color: #f9e4bb;
+  border-radius: 10px;
+  font:
+    600 13px/1.35 Inter,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+#hud #peerInspect {
+  margin: auto;
+  width: min(638px, 94vw);
+  max-height: 94dvh;
+  padding: 14px 18px;
+  overflow: auto;
+}
+#peerInspect::backdrop {
+  background: #090909a8;
+  backdrop-filter: blur(4px);
+}
+#peerInspect header,
+#peerInspect article,
+#peerStats,
+#duelHud section,
+#realmCall > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+#peerInspect header {
+  border-bottom: 1px solid #a5804f77;
+  padding: 0 0 10px;
+}
+#peerInspect header section {
+  flex: 1;
+  min-width: 0;
+}
+#peerInspect h2 {
+  margin: 2px 0 0;
+  font: 700 21px Cinzel;
+  overflow-wrap: anywhere;
+}
+#peerInspect small,
+#peerInspect header b,
+#peerInspect strong,
+#duelHud strong,
+#bossResult strong,
+#bossMeter button {
+  color: #ffd68c;
+  font: 700 13px Cinzel;
+}
+#peerInspect small {
+  font: 700 10px Inter;
+  letter-spacing: 2px;
+}
+#peerInspect article {
+  padding-top: 12px;
+  gap: 16px;
+}
+#peerInspect article > section {
+  flex: 1;
+  min-width: 0;
+}
+.peerDoll {
+  width: 37%;
+  height: 255px;
+  position: relative;
+  border-radius: 8px;
+  background:
+    radial-gradient(ellipse, #93653260, transparent 70%), linear-gradient(0deg, #be8b4320, transparent);
+  border: 1px solid #bb955440;
+}
+.peerDoll canvas {
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: grab;
+}
+.peerGear,
+.peerStats {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 5px;
+}
+#peerInspect .tile,
+.peerGear > span {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  width: 100%;
+  height: auto;
+  border-radius: 6px;
+  min-width: 0;
+}
+.peerGear > span {
+  color: #bba788;
+  background: #100e0c;
+  border: 1px solid #76543191;
+  font-size: 10px;
+}
+.peerStats {
+  grid-template-columns: repeat(5, 1fr);
+  font-size: 10px;
+  text-align: center;
+  color: #c9ac7a;
+  margin: 14px 0;
+}
+.peerStats b {
+  display: block;
+  color: #fff1d9;
+  font-size: 14px;
+  margin-top: 4px;
+}
+.peerSet {
+  border-top: 1px solid #a5804f77;
+  padding-top: 10px;
+  color: #93dfbf;
+  font-size: 12px;
+}
+.peerSet p,
+#duelHud p {
+  margin: 4px 0;
+  color: #fff0d0;
+}
+#peerInspect aside {
+  position: absolute;
+  inset: 6px;
+  background: #141011;
+  border: 1px solid #b68c50;
+  padding: 14px;
+  z-index: 2;
+  overflow: auto;
+}
+#peerInspect aside button {
+  float: right;
+}
+#peerInspect aside .gearSet {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+}
+#peerInspect .lit {
+  color: #97eec3;
+}
+#hud #emoteKey {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #ffda90;
+  padding: 8px;
+}
+#emoteKey svg {
+  width: 24px;
+}
+#emotes {
+  position: relative;
+}
+#emotes section {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 9px);
+  padding: 6px;
+  width: 154px;
+  z-index: 11;
+}
+#emotes section button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 8px;
+  color: #ffe5b5;
+}
+#emotes span {
+  color: #f7c263;
+  width: 20px;
+  font-size: 16px;
+}
+#emotes button:hover,
+#emotes[data-playing] #emoteKey {
+  background: #774728;
+}
+#hud:has(#chatForm:not([hidden])) #emotes {
+  display: none;
+}
+#duelHud,
+#bossMeter,
+#bossResult {
+  text-align: center;
+  padding: 9px;
+}
+#duelHud {
+  width: min(330px, 100%);
+}
+#duelHud section {
+  gap: 5px;
+  justify-content: center;
+  margin: 5px 0;
+}
+#duelHud section div {
+  flex: 1;
+  padding: 3px;
+  background: linear-gradient(90deg, #8b3632 var(--share), #312220 var(--share));
+  overflow-wrap: anywhere;
+}
+#duelHud section div + div {
+  background: linear-gradient(90deg, #215674 var(--share), #172734 var(--share));
+}
+#duelHud b {
+  display: block;
+}
+#hud :is(#duelHud, #bossResult, #realmCall) button:not(.wr-close-btn) {
+  padding: 6px 12px;
+  background: linear-gradient(#78522d, #38230e);
+  border: 1px solid #bd904e;
+  border-radius: 6px;
+  color: #ffe3aa;
+  font-weight: bold;
+  margin: 2px;
+}
+#hud #realmCall:not(:empty) {
+  display: grid;
+  justify-items: center;
+  pointer-events: auto;
+  gap: 4px;
+}
+#hud #realmCall > div {
+  gap: 3px;
+  justify-content: center;
+}
+#hud #realmCall .wr-close-btn {
+  padding: 0;
+  margin: 0;
+}
+#bossMeter,
+#bossResult {
+  position: absolute;
+  right: 0;
+  top: 175px;
+  z-index: 4;
+  max-width: 245px;
+}
+#bossMeter button {
+  padding: 4px;
+}
+#bossMeter section div,
+#bossResult section div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  background: linear-gradient(90deg, #835832 var(--share), #ffffff0b var(--share));
+  margin: 5px 0;
+  padding: 4px;
+  font-size: 11px;
+}
+#bossMeter section span,
+#bossResult section span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#bossMeter section b,
+#bossResult section b {
+  white-space: nowrap;
+}
+#bossMeter .mine,
+#bossResult .mine {
+  color: #ffda79;
+  outline: 1px solid;
+}
+#bossResult {
+  max-height: 45dvh;
+  overflow: auto;
+  top: 30%;
+}
+#hud:has(#overlay:not([hidden]), #veil:not([hidden]), #finder:not([hidden]))
+  :is(#bossMeter, #bossResult, #duelHud),
+#hud:has(#duelHud:not([hidden])) :is(#target, #realmCall:not(:empty)),
+body.movieMode #peerInspect {
+  display: none !important;
+}
+#hud #social button:disabled {
+  opacity: 0.45;
+}
+@media (max-height: 540px), (max-width: 950px) {
+  #hud #emoteKey {
+    width: 36px;
+    height: 36px;
+    padding: 5px;
+  }
+  #hud #bossMeter {
+    top: 110px;
+    padding: 3px;
+  }
+  #hud #bossMeter button,
+  #hud #duelHud,
+  #hud #realmCall:not(:empty) {
+    font-size: 11px;
+  }
+  #hud #bossMeter section {
+    max-height: 24dvh;
+    overflow: auto;
+  }
+  #hud #duelHud {
+    padding: 5px;
+  }
+  #hud #social button {
+    padding: 7px;
+  }
+  #peerInspect .peerDoll {
+    height: 207px;
+  }
+  #hud #peerInspect {
+    padding: 10px 14px;
+  }
+  #peerInspect header {
+    padding-bottom: 6px;
+  }
+  #peerInspect article {
+    padding-top: 8px;
+  }
+}
+@media (max-width: 575px) {
+  #peerInspect article {
+    flex-direction: column;
+  }
+  #peerInspect article > section {
+    width: 100%;
+  }
+  #peerInspect .peerDoll {
+    width: 100%;
+    height: 220px;
+  }
+  #peerInspect header {
+    gap: 6px;
+  }
+  #peerInspect h2 {
+    font-size: 16px;
+  }
+  #peerInspect header b {
+    font-size: 11px;
+  }
+  .peerStats {
+    font-size: 9px;
+  }
+  #hud #bossMeter {
+    top: 245px;
+  }
+  #hud #bossResult {
+    top: 39%;
+  }
+  #hud #bossMeter:not(:has(section[hidden])) {
+    top: 260px;
+  }
+}
+#hud #peerInspect .tile {
+  position: relative;
+  padding: 0;
+  min-height: 0;
+  border: 1px solid var(--tone);
+  background: radial-gradient(ellipse at bottom, color-mix(in srgb, var(--tone) 34%, transparent), #100e0e);
+  box-shadow: inset 0 0 9px #09070790;
+}
+#hud #peerInspect .tile i {
+  display: none;
+}
+#hud #peerInspect .tile:focus-visible {
+  outline: 2px solid #f9c97b;
+}
+#hud #emotes section {
+  left: auto;
+  right: 0;
+}
+#hud:has(#emotes section:not([hidden])) #mountDock {
+  visibility: hidden;
+}
+#hud:has(#emotes section:not([hidden])) #emotes {
+  z-index: 5;
+}
+@media (max-width: 575px) {
+  #hud #emotes section {
+    left: 0;
+    right: auto;
+  }
+  #hud #bossMeter {
+    position: static;
+    align-self: flex-end;
+  }
+}
+@media (max-height: 430px) {
+  #hud #emotes section {
+    width: 128px;
+    right: -10px;
+  }
+  #hud #emotes section button {
+    padding: 5px 8px;
+  }
+  #hud #social header {
+    padding: 3px 7px;
+  }
+  #hud #social button {
+    min-height: 0;
+    padding: 6px 8px;
+    height: 34px;
+  }
+}
+@media (max-height: 430px) {
+  #hud #emotes section {
+    right: -25px;
+    padding: 4px;
+    width: 118px;
+  }
+  #hud #emotes section button {
+    height: 26px;
+    padding: 2px 6px;
+    gap: 7px;
+  }
+  #hud #bossMeter {
+    top: calc(28dvh + 6px);
+  }
+  #hud #bossMeter section div {
+    padding: 2px;
+    margin: 2px 0;
+  }
+}

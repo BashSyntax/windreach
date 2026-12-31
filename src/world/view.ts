@@ -1,3 +1,5 @@
+import { duelRing, gesture, emoteOrnaments } from './socialStage.ts'
+import type { Pose } from '../socialPlay.ts'
 import { TelegraphManager } from './telegraphs.ts'
 import { species } from './frontier.ts'
 import { lesson, trail, skyRings } from '../mounts.ts'
@@ -37,6 +39,7 @@ function rider(role: Hero['role']) {
     ground: ReturnType<typeof groundMount> | undefined,
     seat = 0
   const root = new T.Group()
+  let ornaments: ReturnType<typeof emoteOrnaments> | undefined
   const magic = mountMagic(root)
   root.add(model.root, mount.root)
   mount.root.position.y = -1
@@ -225,6 +228,15 @@ function rider(role: Hero['role']) {
     get tips() {
       return mount.tipsWorld
     },
+    emote(pose?: Pose) {
+      const now = Date.now()
+      if (pose) {
+        gesture(model, pose, now)
+        if (!ornaments && (pose.name === 'Wave' || pose.name === 'Cheer'))
+          ornaments = emoteOrnaments(root, label('✧ Wave ✧', '#ffdc84'))
+      }
+      ornaments?.(pose, now)
+    },
     phantom: () =>
       role === 'Assassin' &&
       elapsed < (skill === 7 ? 0.68 : skill === 1 || (skill === 0 && stage === 3) ? 0.22 : 0),
@@ -326,6 +338,8 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
   // Static town warriors share the picking path but need only one draw per body.
   const pickable = new Map<string, { root: T.Group }>()
   // Pool separate indicators so simultaneous Ironhide slams remain readable.
+  const ring = duelRing(scene),
+    poses = new Map<string, Pose>()
   const decals = new TelegraphManager(scene)
   const npcs = new Map<string, T.Object3D>()
   const landmarks = [...town, ...portals],
@@ -558,6 +572,8 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
       other.root.visible = true
       other.root.position.set(Math.cos(input.yaw) * overlap * 2, 0, Math.sin(input.yaw) * overlap * 2)
       other.update(p, dt)
+      const pose = poses.get(p.id)
+      other.emote(pose)
       anchor.updateMatrixWorld()
       live.add(p.id)
     }
@@ -702,6 +718,7 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
       }
   }
 
+  let duelZoom = 0
   function draw(dt: number) {
     const p = link.presentation()
     const mode = lesson(p)
@@ -760,6 +777,8 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
     point.lerp(aim, ease(dt, 22))
     const yaw = input.yaw
     flight = local.update(p, vfx.options.impact.delta(p.id, dt), input.pitch - 0.158)
+    const emote = poses.get(p.id)
+    local.emote(emote)
     breathLight.intensity = 0
     if (!reduced && (p.castMount === 5 || p.castMount === 7)) {
       local.jaw.getWorldPosition(breathLight.position)
@@ -797,10 +816,12 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
       pet.animate(t * 0.73, 0.31)
     }
     const raid = link.state.encounters?.room?.raid
-    const pitch = input.pitch + flight * 0.158 + (p.room ? 0.16 : 0)
+    duelZoom = mix(duelZoom, ring.active ? 1 : 0, ease(dt, 6))
+    const pitch = clamp(input.pitch + duelZoom * 0.41, -0.3, 1.04) + flight * 0.158 + (p.room ? 0.16 : 0)
     const zoom = input.zoom * (camera.aspect < 1 ? 1.18 + flight * 0.37 : 1)
     const goal = clamp(
       (7.25 +
+        duelZoom * 7 +
         (raid ? 15 : p.room ? 6 : 0) +
         flight * 10 +
         impulse * 4 +
@@ -859,6 +880,7 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
     }
     if (import.meta.env.VITE_PLAYTEST === 'true')
       Object.assign(window, {
+        socialScene: { ring: ring.active, poses: Object.fromEntries(poses) },
         renderStats: renderer.info.render,
         orbit: arm,
         gateCameraDistance: camera.position.distanceTo(look),
@@ -892,6 +914,7 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
     for (const [id, v] of others) despawn(id, v)
     marker.material.dispose()
     magic.dispose()
+    ring.dispose()
     decals.dispose()
     vfx.dispose()
     for (const rig of rigs.values()) {
@@ -903,6 +926,8 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
     renderer.dispose()
   }
   return {
+    ring,
+    poses,
     resetPose() {
       vfx.reset()
       local.cast(5)

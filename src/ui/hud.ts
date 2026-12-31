@@ -589,6 +589,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     link.act('unstuck')
   }
   function finishChat(submit: boolean) {
+    if (submit && social.play.slash(input.value.trim())) submit = false
     if (submit && input.value.trim().toLowerCase() === '/unstuck') {
       unstuck()
       submit = false
@@ -842,7 +843,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     },
     { signal },
   )
-  const social = socialUI(link, view, (name) => (name ? chat.whisper(name) : talk()), signal)
+  const social = socialUI(link, view, (name) => (name ? chat.whisper(name) : talk()), signal, travel, audio)
   const modal = () =>
     link.needsReload ||
     payouts.visible() ||
@@ -923,6 +924,8 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     badges = 0
   function update(dt: number) {
     expeditions.update(dt)
+    for (const e of link.events) social.play.boss.event(e)
+    social.play.update()
     if (view.ambience.flutter) audio.play('wings')
     if (banner > 0 && (banner -= dt) <= 0) $('arrival').hidden = true
     const h = link.hero
@@ -1154,10 +1157,11 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
         badges ? badges + ' ready' : String(Number(!patrolComplete(h)) + Number(h.bridle === 1)),
       )
     }
-    set('health', Math.ceil(h.hp) + ' / ' + stats.hp)
-    set('mana', 'MP　' + Math.floor(h.mp) + ' / ' + stats.mana)
-    width($('hp'), h.hp / stats.hp)
-    width($('mp'), h.mp / stats.mana)
+    const vitals = social.play.duel.self ?? h
+    set('health', Math.ceil(vitals.hp) + ' / ' + stats.hp)
+    set('mana', 'MP　' + Math.floor(vitals.mp) + ' / ' + stats.mana)
+    width($('hp'), vitals.hp / stats.hp)
+    width($('mp'), vitals.mp / stats.mana)
     width($('xp').querySelector('i')!, h.xp / needed(h.level))
     label($('xp').querySelector('b')!, h.xp + ' / ' + needed(h.level) + ' XP')
     const actions = h.mounts.includes(h.riding) ? (mountSkills[h.riding] ?? []) : []
@@ -1312,21 +1316,26 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
             : 'Unlock in Skills [K] · Lv ' + gate.level,
         )
       }
+      const duel = social.play.duel
+      const remaining =
+        duel.match && duel.self
+          ? Math.max(0, (duel.self.cd[i] + duel.match.start - Date.now()) / 1000)
+          : h.cds[i]
       const cooldown =
         'conic-gradient(#0b0907c9 ' +
         Math.min(
           100,
-          (100 * h.cds[i]) / (i === 0 && h.combo ? comboTimes(h.role)[h.combo - 1] : skills[i].cd),
+          (100 * remaining) / (i === 0 && h.combo ? comboTimes(h.role)[h.combo - 1] : skills[i].cd),
         ) +
         '%,transparent 0)'
       if (b.dataset.cooldown !== cooldown) {
         b.dataset.cooldown = cooldown
         b.querySelector('i')!.style.background = cooldown
       }
-      label(b.querySelector('b')!, i && h.cds[i] > 0 ? Math.ceil(h.cds[i]).toString() : '')
+      label(b.querySelector('b')!, i && remaining > 0 ? Math.ceil(remaining).toString() : '')
       b.classList.toggle(
         'dim',
-        h.mp < fee(h, i, skills[i].cost) || (h.flying && i !== 0 && i !== 6 && i !== 5),
+        vitals.mp < fee(h, i, skills[i].cost) || (h.flying && i !== 0 && i !== 6 && i !== 5),
       )
       if (i === 0)
         label(

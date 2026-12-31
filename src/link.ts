@@ -1,3 +1,4 @@
+import type { Packet } from './socialPlay.ts'
 import type { TradeCommand, TradeNotice } from './trade.ts'
 import { LocalWebSocketTransport } from './backend/local.ts'
 import { SupabaseRealtimeTransport } from './backend/realtime.ts'
@@ -8,6 +9,11 @@ import { Realm, move, spawn, starter, still, profile } from './game.ts'
 import type { Action, Command, ServerMessage, Snapshot, Hero, Effect } from './game.ts'
 
 export class Link {
+  onPlay?: (peer: Hero, packet: Packet) => void
+  intercept?: (action: Action, lock: string) => boolean
+  broadcast(packet: Packet) {
+    if (this.socket instanceof SupabaseRealtimeTransport) this.socket.play(packet)
+  }
   trade?: TradeNotice
   transact(command: TradeCommand) {
     this.send(command)
@@ -89,6 +95,7 @@ export class Link {
     const ws = (this.socket = this.cloud
       ? new SupabaseRealtimeTransport(this.cloud, (s) => (this.status = s))
       : new LocalWebSocketTransport())
+    if (ws instanceof SupabaseRealtimeTransport) ws.onPlay = (peer, msg) => this.onPlay?.(peer, msg)
     ws.start(
       (m: ServerMessage) => {
         if (this.stopped || this.socket !== ws) return
@@ -186,6 +193,7 @@ export class Link {
     } else if (!this.id) this.elapsed = 0
   }
   act(action: Action, lock = this.selected) {
+    if (this.intercept?.(action, lock)) return
     if (this.solo) this.solo.act(this.id, action, lock)
     else if (this.id) this.send({ type: 'act', action, lock })
   }
