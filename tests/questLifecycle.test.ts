@@ -172,6 +172,17 @@ for (const [i, q] of registry.entries())
     }
     check(h)
     retry(r, h)
+    const receiptId =
+      q.kind === 'cycle'
+        ? q.period + ':' + h.journal![q.period].key + ':' + q.index
+        : q.id === 'patrol'
+          ? 'patrol:' + h.patrols
+          : q.id
+    const receipts = r.events.flatMap((e) => (e.questReward?.id === receiptId ? [e.questReward] : []))
+    assert.equal(receipts.length, 1)
+    const [receipt] = receipts
+    assert.ok(receipt.name && (receipt.xp || receipt.gold || receipt.unlock || receipt.mounts.length))
+    assert.equal(receipt.xp, q.id.startsWith('prepare-') ? 0 : expectedXP)
     for (const point of [town[0], meadow, town[0]]) {
       Object.assign(h, { x: point.x, z: point.z })
       r.act(h.id, 6)

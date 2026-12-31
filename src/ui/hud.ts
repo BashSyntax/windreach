@@ -1,4 +1,6 @@
 import { closeButton, closeIcon } from './close.ts'
+import { questRewards } from './questRewards.ts'
+import { tracker } from './questTracker.ts'
 import { storyHunt, contractHunt, type Hunt } from '../questHunt.ts'
 import { book, claimable } from './journal.ts'
 import { stories, ready, tasks, recurringTarget, type Period } from '../journal.ts'
@@ -34,7 +36,7 @@ import {
   type Action,
 } from '../game.ts'
 import type { Link } from '../link.ts'
-import { distance, zone, town } from '../world/land.ts'
+import { distance, meadow, zone, town } from '../world/land.ts'
 import type { createView } from '../world/view.ts'
 import { icon, portrait, roleIcon } from './icons.ts'
 import { atlasPanel, zoneDetails, cartography } from './map.ts'
@@ -105,7 +107,8 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     </div>
   </div>
 
-    <div id="questFrame"><button id="quest" title="Click to Auto-Navigate"><span id="questLog" title="Quests ▸">${icon('quest')}</span><div><h2 id="qname"></h2>
+    <div id="questFrame"><div id="questTools"><button id="questLog" aria-label="Quest journal" title="Quests ▸">${icon('quest')}</button><label title="Switch tracked quest">⌄<select id="trackedQuest" aria-label="Switch tracked quest"></select></label></div>
+    <button id="quest" title="Click to Auto-Navigate"><div><h2 id="qname"></h2>
     <small id="checks"></small><p id="task"></p><small id="goal"></small><small id="routeStatus"></small></div><b id="stopRoute" title="Stop route" hidden>${closeIcon}</b></button>
       <button id="foldQuest" aria-label="Collapse quest" aria-expanded="true">⌃</button>
     </div>
@@ -151,6 +154,8 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
   <button hidden id="smithKey" data-tab="forge"></button><aside hidden id="reveal"></aside>
     <div id="overlay" hidden><section id="panel" role="dialog" aria-modal="true" aria-labelledby="title"><header><h2 id="title"></h2>${closeButton('Close', 'id="close"')}</header><article id="content"></article></section></div>`
   new FullscreenManager(view.resize, signal)
+  const payouts = questRewards(signal, () => view.options.reduced)
+  const tracked = tracker($<HTMLSelectElement>('trackedQuest'), $('questFrame'), () => view.options.reduced)
   $('foldQuest').onclick = () => {
     const folded = app.classList.toggle('folded')
     $('foldQuest').textContent = folded ? '⌄' : '⌃'
@@ -388,17 +393,6 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
       $('statusKey').focus({ preventScroll: true })
     } else trigger.focus({ preventScroll: true })
   }
-  let pin:
-    | {
-        k: Period
-        i: number
-        name: string
-        event: ReturnType<typeof tasks>[number][1]
-        total: number
-        key: string
-      }
-    | undefined
-  let mainFocus = false
   function travel(goal: { x: number; z: number }, name: string, zone = false) {
     if (link.hero.room) return notify('Return to the overworld first')
     if (tab) toggle()
@@ -414,10 +408,15 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     navigator.startHunt(link.hero, target)
   }
   function guide(id: string) {
+    if (id === 'bridle') {
+      if (link.hero.room) return notify('Return to the overworld first')
+      if (navigator.active) return navigator.cancel(link.hero)
+      view.world.nav.cancel()
+      return navigator.start(link.hero, link.hero.bridle === 1 ? 'bridle' : 'stable')
+    }
     const j = link.hero.journal
     if (!j) return
-    mainFocus = false
-    pin = undefined
+    tracked.focus(id)
     if (id === 'story') {
       const s = stories[j.stage]
       if (!s) return
@@ -438,8 +437,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
       navigator.cancel(link.hero)
       return link.act('journal', k + ':' + c.key + ':' + i)
     }
-    const [name, event, total] = tasks(k, c.level)[i]
-    pin = { k, i, name, event, total, key: c.key }
+    const [name, event] = tasks(k, c.level)[i]
     const objective = contractHunt(link.hero, k, i)
     if (objective) return hunt(objective)
     const target = recurringTarget(j, k, i)
@@ -661,10 +659,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
       if (node.id === 'overlay' || b?.id === 'close') return toggle()
       if (!b) return
       if (b.dataset.claim) {
-        if (b.dataset.claim.startsWith('accept:')) {
-          mainFocus = false
-          pin = undefined
-        }
+        if (b.dataset.claim.startsWith('accept:')) tracked.focus('story')
         return link.act('journal', b.dataset.claim)
       }
       if (b.dataset.cycle) return
@@ -676,12 +671,11 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
         return travel(z.goal, z.name, true)
       }
       if (b.dataset.go) return guide(b.dataset.go)
-      if (b.dataset.route === 'objective') {
-        pin = undefined
-        mainFocus = true
+      if (b.dataset.route === 'objective') tracked.focus('campaign')
+      if (b.id === 'quest') {
+        const key = $<HTMLSelectElement>('trackedQuest').value
+        if (key && key !== 'campaign') return guide(key)
       }
-      if (b.id === 'quest' && pin) return guide(pin.k + ':' + pin.i)
-      if (b.id === 'quest' && $('quest').dataset.story === 'true') return guide('story')
       if (b.dataset.recipe) {
         inspected = +b.dataset.recipe
         confirmMount = 0
@@ -841,6 +835,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
   )
   const social = socialUI(link, view, (name) => (name ? chat.whisper(name) : talk()), signal)
   const modal = () =>
+    payouts.visible() ||
     expeditions.visible() ||
     link.hero.downed ||
     !veil.hidden ||
@@ -931,6 +926,13 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     const h = link.hero
     const yaw = view.input.yaw
     for (const e of link.events) {
+      if (e.questReward) {
+        if (e.actor === h.id) {
+          payouts.push(h, e.questReward)
+          elapsed = 1
+        }
+        continue
+      }
       view.fx(e)
       if (e.actor === h.id || e.target === h.id) {
         if (
@@ -1046,20 +1048,23 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
       previousQuest = h.quest
     }
     const reporting = !patrolComplete(h) && !lesson(h) && navigator.report === h.quest
-    const chapter = h.journal && stories[h.journal.stage]
-    if (pin && (!h.journal || pin.key !== h.journal[pin.k].key || h.journal[pin.k].claimed.includes(pin.i)))
-      pin = undefined
-    if (patrolComplete(h)) mainFocus = false
-    const story = !pin && !mainFocus && h.journal?.accepted ? chapter : undefined
+    const objective = tracked.update(h, payouts.visible())
+    const pin = objective?.pin
+    const bridle = objective?.key === 'bridle'
+    const story = objective?.key === 'story' && h.journal ? stories[h.journal.stage] : undefined
     const dest =
       navigator.destination ??
       (story
         ? h.journal!.count >= story.total
           ? town[0]
           : story.objectiveTarget
-        : reporting
-          ? town[navigator.reportNpc]
-          : goalFor(h))
+        : bridle
+          ? h.bridle === 1
+            ? meadow
+            : town[2]
+          : reporting
+            ? town[navigator.reportNpc]
+            : goalFor(h))
     const route = navigator.destination ? [...navigator.nodes, navigator.destination] : undefined
     const at = zone(h.x, h.z)
     if (last !== at) {
@@ -1155,7 +1160,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     )
     trigger.classList.toggle('guiding', !h.quest && !!h.progress && !h.growth.legacy)
     hide('loanBadge', lesson(h) !== 'fly' || h.mounts.some((i) => i >= 6))
-    set('qname', pin?.name ?? story?.name ?? q.name)
+    set('qname', pin?.name ?? objective?.name ?? '')
     const training = lesson(h)
     const steps =
       !h.growth.legacy &&
@@ -1180,7 +1185,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
           .map((s) => '✓ ' + s)
           .join(' ')
       : ''
-    set('checks', pin || story ? '' : checks)
+    set('checks', pin || story || bridle ? '' : checks)
     set(
       'task',
       pin
@@ -1189,12 +1194,16 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
             (ready(h.journal![pin.k], pin.k, pin.i)
               ? 'Claim ✓'
               : Math.min(pin.total, h.journal![pin.k].counts[pin.event] ?? 0) + '/' + pin.total)
-        : story
-          ? story.task + ' · ' + h.journal!.count + '/' + story.total
-          : !h.quest && h.growth.legacy
-            ? 'Speak with ' + (h.progress ? 'the Quartermaster' : 'Elder Kael')
-            : q.task +
-              (q.count > 1 || (h.quest === 6 && !lesson(h)) ? '　' + h.progress + '/' + q.count : ''),
+        : bridle
+          ? h.bridle === 1
+            ? 'Defeat a meadow beast'
+            : 'Talk to the Stable Master'
+          : story
+            ? story.task + ' · ' + h.journal!.count + '/' + story.total
+            : !h.quest && h.growth.legacy
+              ? 'Speak with ' + (h.progress ? 'the Quartermaster' : 'Elder Kael')
+              : q.task +
+                (q.count > 1 || (h.quest === 6 && !lesson(h)) ? '　' + h.progress + '/' + q.count : ''),
     )
     app.classList.toggle('mounted', h.flying)
     assist.update()
@@ -1207,8 +1216,8 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
         ' greater · ' +
         (h.potions + h.greater < 4 ? 'Buy in Haven · 5 gold' : '4s cooldown'),
     )
-    hide('quest', !pin && !story && patrolComplete(h))
-    hide('foldQuest', !pin && !story && patrolComplete(h))
+    hide('quest', !objective)
+    hide('foldQuest', !objective)
     hide('heading', !dest)
     $('quest').classList.toggle('routing', navigator.active)
     hide('stopRoute', !navigator.active)

@@ -896,6 +896,13 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
       if (h.level !== level || h.quest !== quest || room?.won !== won || room?.stage !== stage)
         this.urgent = true
       const frame = this.realm.forPlayer(this.realm.snapshot(), h)
+      // Predict the quest stop immediately. Only the committed checkpoint may
+      // display a payout, including a contract completed between regular saves.
+      if (frame.events.some((e) => e.questReward)) {
+        h.validatingQuest = true
+        this.urgent = true
+        frame.events = frame.events.filter((e) => !e.questReward)
+      }
       if (frame.encounters) {
         if (this.ready && this.ready.time > 0) {
           this.ready.time -= dt
@@ -1031,6 +1038,9 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
       h.journal?.stage,
       h.journal?.count,
       h.journal?.accepted,
+      h.journal?.Daily.claimed,
+      h.journal?.Weekly.claimed,
+      h.journal?.Monthly.claimed,
       h.journal?.Daily.counts.kills,
       h.journal?.Weekly.counts.elites,
       h.journal?.Monthly.counts.kills,
@@ -1179,12 +1189,6 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
             const { x, y, z, riding, flying, speed, vy } = server
             Object.assign(local, { x, y, z, riding, flying, speed, vy })
           }
-          if (local.awaitingTrail && server.trail === 3 && !pending.commands.length)
-            this.effects.push(
-              ...reply.frame.events.filter(
-                (e) => e.actor === this.id && e.message?.startsWith('Saddle Up complete'),
-              ),
-            )
           local.awaitingTrail = false
           replaceProfile(local, profile(server))
           this.hero!.validatingQuest = false
@@ -1216,6 +1220,7 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
         }
       }
       if (transition || pending.commands.length) this.effects.push(...reply.frame.events)
+      else this.effects.push(...reply.frame.events.filter((e) => e.questReward && e.actor === this.id))
       for (const msg of reply.messages)
         if (
           msg.type !== 'roster' ||

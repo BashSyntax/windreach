@@ -283,7 +283,7 @@ export class QuestNavigator {
     if (mode === 'hunt' && !this.bridle && patrolComplete(p)) {
       this.report = -1
       this.hooks.announce('Frontier Patrol completed · Visit Elder Kael to repeat')
-      this.cancel(p, true)
+      this.cancel(p)
       return
     }
     if (
@@ -296,19 +296,12 @@ export class QuestNavigator {
             (p.quest === 6 && this.training && lesson(p) !== 'titanLevel'))) ||
         (!p.quest && this.progress !== p.progress))
     ) {
-      if (
-        mode === 'hunt' &&
-        !this.bridle &&
-        p.quest !== 6 &&
-        !lesson(p) &&
-        (p.growth.legacy || p.quest !== 2)
-      ) {
+      // Only the old campaign offers a manual debrief on a second click.
+      if (mode === 'hunt' && !this.bridle && p.growth.legacy && p.quest !== 6) {
         this.report = p.quest
         this.reportNpc = 0
       }
-      if (mode === 'hunt' && !p.growth.legacy)
-        this.hooks.announce('Objective Complete! Click Quest Tracker to continue')
-      this.cancel(p, true)
+      this.cancel(p, mode !== 'hunt')
       return
     }
   }

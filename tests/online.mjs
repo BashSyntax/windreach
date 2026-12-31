@@ -6,11 +6,12 @@ import { database, alice, bob } from './postgres.ts'
 import { gateway, rendezvous } from './rendezvous.mjs'
 import { verifyPurchase } from './purchases.mjs'
 import { verifyHud } from './hud.mjs'
+import { seedRewards, verifyRewards, closeReward } from './questRewards.mjs'
 import { verifyMounts } from './mountShowcase.mjs'
 import { regions } from '../src/world/frontier.ts'
 import { mail } from '../server/whispers.ts'
 import { advance } from '../server/online.ts'
-import { mkdtempSync, rmSync, mkdirSync, readFileSync, readdirSync } from 'node:fs'
+import { mkdtempSync, rmSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { gzipSync } from 'node:zlib'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -30,7 +31,19 @@ const server = await preview({
   build: { outDir },
   preview: { host: '127.0.0.1', port: 4373, strictPort: true },
 })
-const browser = await chromium.launch({ channel: 'chrome' })
+// Low battery can cap even a blank tab at 30 Hz. For a full-rate HUD benchmark,
+// opt out in a disposable Chrome profile only. Keep normal launches unchanged.
+const benchmark = process.argv.includes('--hud') && process.argv.includes('--no-energy-saver')
+const chromeDir = benchmark && mkdtempSync(join(tmpdir(), 'wind-hud-profile-'))
+if (chromeDir) {
+  const prefs = JSON.stringify({ performance_tuning: { battery_saver_mode: { state: 0 } } })
+  mkdirSync(join(chromeDir, 'Default'))
+  writeFileSync(join(chromeDir, 'Local State'), prefs)
+  writeFileSync(join(chromeDir, 'Default', 'Preferences'), prefs)
+}
+const browser = chromeDir
+  ? (await chromium.launchPersistentContext(chromeDir, { channel: 'chrome' })).browser()
+  : await chromium.launch({ channel: 'chrome' })
 const db = await database()
 let desktop, firstClient
 const active = new Map()
@@ -75,6 +88,7 @@ try {
   const hudPerformance = []
   const shopOnly = process.argv.includes('--shop')
   const hudOnly = process.argv.includes('--hud')
+  const rewardsOnly = process.argv.includes('--rewards')
   const mountsOnly = process.argv.includes('--mounts')
   const hunt = process.argv.includes('--hunt')
   const mastery = process.argv.includes('--mastery')
@@ -87,7 +101,7 @@ try {
       ? [390, 844, 1280]
       : shopOnly || continuity || mastery
         ? [1280]
-        : ridge
+        : ridge || rewardsOnly
           ? [1280, 844, 390]
           : [1280, 844]
   for (const width of widths) {
@@ -240,6 +254,10 @@ try {
             await page.waitForTimeout(1400)
             assert.equal(await page.evaluate(() => window.spawnFrames.length), 0)
             assert.ok(await page.isVisible('#accountGate'))
+          }
+          if (rewardsOnly && body.seq === 1 && !seeded) {
+            seeded = true
+            await seedRewards(db, body.id)
           }
           if (shopOnly && body.seq === 1 && !seeded) {
             seeded = true
@@ -397,6 +415,11 @@ try {
       await click('#begin')
       await page.waitForFunction((n) => document.getElementById('name')?.textContent.includes(n), name)
       if (await page.isVisible('#enterFull')) await click('#enterFull button:last-child')
+      if (rewardsOnly) {
+        await verifyRewards(page, db, errors)
+        await page.close()
+        continue
+      }
       if (presenceOnly) {
         const client = {
           page,
@@ -538,6 +561,7 @@ try {
         await page.waitForFunction(() => !window.fixtureHero().validatingQuest)
         await page.waitForTimeout(1800)
         const paid = await saved()
+        await closeReward(page, /Saddle Up/)
         assert.equal(+paid.gold, +before.gold + 40)
         assert.equal(+paid.xp, +before.xp + 60)
         assert.equal(paid.seals[0], before.seals[0] + 1)
@@ -589,7 +613,8 @@ try {
       if (area) {
         await page.waitForFunction((n) => document.querySelector('#zone').textContent === n, area.name)
         await page.waitForTimeout(1600)
-        assert.ok((await page.isHidden('#quest')) && (await page.isHidden('#foldQuest')))
+        assert.equal(await page.innerText('#qname'), 'Beyond the last pine')
+        assert.equal(await page.locator('#trackedQuest option[value="campaign"]').count(), 0)
         if (continuity) {
           await page.keyboard.down('a')
           await page.waitForTimeout(950)
@@ -816,6 +841,7 @@ try {
       await page.waitForSelector('[data-train="5"]:enabled')
       await snap('passive')
       await click('[data-train="5"]')
+      await closeReward(page, /Awakening/)
       await page.waitForFunction(() => document.querySelector('#qname')?.textContent.includes('Verdant'))
       await click('#close')
       await page.keyboard.press('Escape')
@@ -920,6 +946,9 @@ try {
         await page.waitForTimeout(750)
         await click('#quest')
         // The fixture already owns +6 gear, so Forge receives retroactive credit.
+        await closeReward(page, /Thin the packs/)
+        await closeReward(page, /Verdant Meadow Hunt/)
+        await closeReward(page, /Art of the Forge/)
         await page.waitForFunction(
           () => /First Bridle|Saddle Up/.test(document.querySelector('#qname')?.textContent),
           null,
@@ -951,10 +980,12 @@ try {
         )
         await click('#quest')
         await quest('Saddle Up')
+        await closeReward(page, /First Bridle/)
         await click('#close')
         await click('#quest')
         await snap('pony')
         await quest('Wings Over')
+        await closeReward(page, /Saddle Up/)
         await page.waitForTimeout(300)
         await click('#quest')
         await page.waitForSelector('#loanBadge:not([hidden])')
@@ -963,6 +994,7 @@ try {
         await page.waitForTimeout(3600)
         await snap('fly')
         await quest('War Preparations')
+        await closeReward(page, /Wings Over/)
         assert.ok(await page.isHidden('#loanBadge'))
         await page.keyboard.press('Enter')
         await page.fill('#entry', '/unstuck')
@@ -1457,6 +1489,7 @@ try {
   for (const { width, fps } of hudPerformance) assert.ok(fps >= 59, width + ' sustained combat FPS ' + fps)
 } finally {
   await browser.close()
+  if (chromeDir) rmSync(chromeDir, { recursive: true, force: true })
   await server.close()
   await db.close()
   rmSync(outDir, { recursive: true, force: true })

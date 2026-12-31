@@ -93,7 +93,7 @@ for (const [i, s] of stories.entries())
 for (const period of periods)
   for (const [i, [name, event]] of tasks(period, 30).entries()) {
     if (!['elites', 'kills'].includes(event) && !(period === 'Monthly' && i === 3)) continue
-    test(period + ' · ' + name + ' stops at quota without claiming', () => {
+    test(period + ' · ' + name + ' stops at quota and only pure hunts auto-claim', () => {
       const { p, nav, auto, step, r, j, messages } = fixture('Mage')
       const c = j[period]
       c.counts[event] = tasks(period, 30)[i][2] - (event === 'weekly' ? 0 : 1)
@@ -103,9 +103,17 @@ for (const period of periods)
         step()
         if (auto.target) assert.ok(hunt.matches(r.foes.find((f) => f.id === auto.target)!))
       }
-      assert.ok(ready(c, period, i), JSON.stringify([nav.label, p.x, p.z, p.hp, p.resetSeq]))
       assert.ok(!nav.active && !auto.enabled && !auto.target)
-      assert.match(messages.at(-1)!, /Ready to Claim/)
+      if (event === 'weekly') {
+        assert.ok(ready(c, period, i))
+        assert.match(messages.at(-1)!, /Ready to Claim/)
+      } else {
+        assert.ok(c.claimed.includes(i))
+        assert.equal(ready(c, period, i), false)
+        const ticket = period + ':' + c.key + ':' + i
+        r.act(p.id, 'journal', ticket)
+        assert.equal(r.events.filter((e) => e.questReward?.id === ticket).length, 1)
+      }
     })
   }
 test('priority, self-defense, waiting for respawn and replacement', () => {

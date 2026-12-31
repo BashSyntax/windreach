@@ -1,4 +1,5 @@
 import { buyBatch } from './shop.ts'
+import { beginReward, type QuestReward } from './questRewards.ts'
 import { element, frontierPacks, species } from './world/frontier.ts'
 import type { TradeCommand, TradeNotice } from './trade.ts'
 import { Encounters, center as arenaX, type Overview } from './encounters.ts'
@@ -455,6 +456,7 @@ import {
   tasks,
   report,
   claim,
+  ready,
   record,
   creditStory,
   reconcileJournal,
@@ -483,6 +485,7 @@ export const extras = [
 ] as const
 export type Action = (typeof extras)[number] | number | 'gather' | 'forge' | 'brew' | 'return'
 export type Effect = {
+  questReward?: QuestReward
   purchase?: { order: string; ok: boolean }
   actor: string
   skill: number
@@ -870,22 +873,53 @@ export class Realm {
   message(p: Hero, message: string) {
     this.events.push({ actor: p.id, skill: -1, message })
   }
+  private completed(p: Hero, questReward: QuestReward) {
+    this.events.push({ actor: p.id, skill: -1, message: questReward.name + ' complete', questReward })
+  }
+  private unlockChapter(p: Hero) {
+    const j = p.journal
+    if (!j || j.accepted) return
+    const chapter = stories[j.stage]
+    if (chapter && p.level >= chapter.level && !claimed(p, storyId(j.stage))) j.accepted = true
+  }
+  private finishHunts(p: Hero) {
+    const j = p.journal
+    if (!j || p.downed) return
+    // The same claim ticket handles automatic payouts and manual journal actions.
+    for (const k of periods) {
+      const c = j[k]
+      for (const [i, [, event]] of tasks(k, c.level).entries()) {
+        if ((event === 'kills' || event === 'elites') && ready(c, k, i))
+          this.act(p.id, 'journal', k + ':' + c.key + ':' + i)
+      }
+    }
+  }
   award(p: Hero, xp: number, gold: number) {
     p.gold += gold
     p.xp += xp
     this.message(p, '+' + xp + ' XP' + (gold ? '   ·   +' + gold + ' gold' : ''))
     while (p.level < 100 && p.xp >= needed(p.level)) {
+      const gate = lesson(p)
       p.xp -= needed(p.level++)
       p.hp = RPG.derived(p).hp
       p.mp = RPG.derived(p).mana
       this.message(p, 'Level ' + p.level + ' reached! +5 stat points · Status [C]')
       reconcileLevels(p)
+      this.unlockChapter(p)
+      if (gate === 'level' && p.level === 5)
+        this.completed(p, beginReward(p)('prepare-flight', 'Prepare for flight', 0, 'Aerial training'))
+      if (gate === 'titanLevel' && p.level === 7)
+        this.completed(
+          p,
+          beginReward(p)('prepare-titan', 'Prepare for Titan’s Sanctum', 0, 'Titan’s Sanctum'),
+        )
       if (p.level === 3 && !claimed(p, 'bridle'))
         this.message(p, 'First Bridle unlocked · Visit the Stable Master with V')
     }
   }
   reconcile(p: Hero) {
     reconcileClaims(p, stories.length)
+    this.unlockChapter(p)
     if (p.quest === 7) {
       if (patrolComplete(p)) p.progress = 0
       else if (p.progress >= quests[7].count) this.advance(p, 7)
@@ -915,6 +949,7 @@ export class Realm {
     if (id && claimed(p, id)) return
     const q = questFor(p)
     if (++p.progress < q.count) return
+    const receipt = beginReward(p)
     p.progress = 0
     if (id) completeOnce(p, id)
     if (index === 7) {
@@ -952,8 +987,13 @@ export class Realm {
     this.award(p, q.xp, index === 0 ? (p.growth.legacy ? 35 : 0) : 15)
     reconcileLevels(p)
     if (!index && !p.growth.legacy) this.message(p, '✦ Awakening complete · Active and Passive unlocked!')
-    this.message(p, q.reward)
-    this.message(p, q.name + ' complete')
+    const reward = receipt(id ?? 'patrol:' + p.patrols, q.name, q.xp)
+    // Kael gives these supplies at the first dialogue, before the two skill unlocks.
+    if (!index && !p.growth.legacy && claimed(p, 'elder-gift')) {
+      reward.stacks.push({ id: -1, qty: 10 })
+      reward.gold += 35
+    }
+    this.completed(p, reward)
     if (index === 1 || index === 4) this.reconcile(p)
     if (index === 4 && !p.growth.legacy) this.message(p, 'Aerial Trial Complete! Return to Stable Master')
   }
@@ -1182,7 +1222,9 @@ export class Realm {
         if (wild) creditStory(ally, m.level)
         this.award(ally, wild ? m.level * (wild.elite ? 16 : 5) : m.boss ? 170 : 24, 0)
         RPG.spoils(ally, m.boss ? 7 : m.level)
+        const bridle = ally.bridle === 1 && !claimed(ally, 'bridle') ? beginReward(ally) : undefined
         mountLoot(ally, m.level, (text) => this.message(ally, text))
+        if (bridle && claimed(ally, 'bridle')) this.completed(ally, bridle('bridle', 'First Bridle', 0))
         ally.lootGold += wild ? m.level * (wild.elite ? 4 : 1) : m.boss ? 80 : 7
         if (Math.random() < 0.28) ally.lootPotions++
         if (!wild && !ally.armor && m.level >= 4 && Math.random() < 0.1) ally.lootArmor = true
@@ -1194,6 +1236,7 @@ export class Realm {
           (!m.boss || canFight(ally))
         )
           this.advance(ally, ally.quest)
+        this.finishHunts(ally)
       }
       // Nearby party members share the objective. Damage-based loot stays
       // with contributors, even when the server validates a solo journal.
@@ -1272,7 +1315,9 @@ export class Realm {
       if (k === 'craftMount' && Number(lock.split(',')[0]) >= 8 && !/^[89],confirm$/.test(lock))
         return this.message(p, 'Confirm dragon crafting')
       if (k === 'craftMount') lock = lock.split(',')[0]
+      const bridle = k === 'stable' && !claimed(p, 'bridle') ? beginReward(p) : undefined
       const result = stableAction(p, k as StableAction, Number(lock))
+      if (bridle && claimed(p, 'bridle')) this.completed(p, bridle('bridle', 'First Bridle', 0))
       const reveal = mounts.findIndex(
         (m) => result === 'Unlocked · ' + m.name || result.startsWith(m.name + ' duplicate'),
       )
@@ -1293,6 +1338,8 @@ export class Realm {
       return
     }
     if (k === 'journal') {
+      const receipt = beginReward(p),
+        stage = p.journal?.stage ?? 0
       const chapter = report(p, lock),
         reward = chapter ?? claim(p, lock)
       if (reward) {
@@ -1300,8 +1347,12 @@ export class Realm {
           RPG.addGear(p, 0, chapter.level, chapter.level === 30 ? 4 : chapter.level === 24 ? 3 : 2)
         const orbs = chapter ? 1 : lock.startsWith('Monthly') ? 3 : lock.startsWith('Weekly') ? 2 : 1
         p.orbs += orbs
-        this.message(p, 'Quest claimed · +' + orbs + ' Astral Mount Orb' + (orbs > 1 ? 's' : ''))
         this.award(p, reward.xp, reward.gold)
+        const [period, , index] = lock.split(':')
+        const k = period as (typeof periods)[number]
+        const name = chapter?.name ?? tasks(k, p.journal![k].level)[Number(index)][0]
+        this.completed(p, receipt(chapter ? storyId(stage) : lock, name, reward.xp))
+        this.unlockChapter(p)
       }
       return
     }
@@ -1816,10 +1867,11 @@ export class Realm {
           if (this.predicting && p.trail === trail.length - 1) p.awaitingTrail = true
           else p.trail++
           if (p.trail === trail.length && completeOnce(p, 'saddle-up')) {
+            const receipt = beginReward(p)
             reconcileLevels(p)
             p.seals[0]++
             this.award(p, 60, 40)
-            this.message(p, 'Saddle Up complete · Novice Seal earned')
+            this.completed(p, receipt('saddle-up', 'Saddle Up · Ground Mount Mastery', 60))
           }
         }
       }

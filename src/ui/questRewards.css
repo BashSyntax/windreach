@@ -1,0 +1,225 @@
+/* Keep the field visible without controls peeking out from behind the dialog.
+   Preserve the HUD's layout and active pin for the first frame after OK. */
+#hud:has(~ #questReward[open]) {
+  visibility: hidden;
+}
+#questReward {
+  --slot: 58px;
+  --space: 16px;
+  width: min(540px, calc(100vw - 36px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+  max-height: calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  overflow-y: auto;
+  margin: auto;
+  padding: var(--space) clamp(14px, 4vw, 28px) calc(var(--space) + 4px);
+  border: 1px solid var(--gold);
+  background: radial-gradient(ellipse at 50% 0, #d78a2736, transparent 57%), var(--surface), var(--ink);
+  box-shadow:
+    inset 0 0 0 4px #110b06,
+    inset 0 0 0 5px var(--bronze),
+    inset 0 0 32px #bb7b2721,
+    0 0 0 2px #241408,
+    0 0 0 3px var(--brass),
+    0 18px 55px #080300bf;
+  text-align: center;
+  font: 500 14px/1.3 var(--sans);
+  font-variant-numeric: tabular-nums;
+  color: var(--gold);
+}
+#questReward::backdrop {
+  background: radial-gradient(ellipse, #0b060226, #08040085);
+}
+#questReward .rewardHead > svg {
+  display: block;
+  margin: auto;
+  width: 136px;
+  color: var(--gold);
+  filter: drop-shadow(0 0 7px #ffb43e66);
+}
+#questReward h2 {
+  margin: 5px 0 3px;
+  font: 700 clamp(20px, 5vw, 30px)/1.12 var(--serif);
+  letter-spacing: 0.045em;
+  color: #ffdc86;
+  text-shadow:
+    0 2px #492309,
+    0 0 16px #f19c264d;
+}
+#questReward h3 {
+  margin: 0;
+  font: 700 17px/1.35 var(--sans);
+  color: var(--ivory);
+}
+#questReward strong {
+  display: inline-block;
+  margin-top: 6px;
+  padding: 2px 12px;
+  font: 700 12px var(--serif);
+  border: var(--frame);
+  border-radius: 20px;
+  color: #ffe1a0;
+  background: linear-gradient(#76421388, #36210d);
+}
+#questReward strong[hidden] {
+  display: none;
+}
+#questReward h4 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: var(--space) auto 12px;
+  color: var(--sand);
+  font: 700 13px var(--serif);
+  letter-spacing: 0.05em;
+}
+#questReward h4::before,
+#questReward h4::after {
+  content: '';
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--brass));
+  flex: 1;
+}
+#questReward h4::after {
+  transform: rotate(180deg);
+}
+#questReward ul {
+  margin: 0;
+  padding: 0;
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 12px 6px;
+  list-style: none;
+}
+#questReward li {
+  width: calc(20% - 5px);
+  min-width: 78px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  align-items: center;
+  font: 700 12px/1.3 var(--sans);
+  font-variant-numeric: tabular-nums;
+  color: var(--tone);
+  text-wrap: balance;
+}
+@media (max-width: 539px) {
+  #questReward li {
+    width: min(100px, calc(100% / 3 - 4px));
+    min-width: 88px;
+  }
+}
+@media (min-width: 540px) {
+  #questReward ul:has(> li:nth-child(6)) li {
+    width: calc(100% / 6 - 5px);
+    min-width: 0;
+  }
+}
+#questReward .prize {
+  width: var(--slot);
+  height: var(--slot);
+  padding: 6px;
+  border: 1px solid var(--tone);
+  border-radius: 7px;
+  background:
+    radial-gradient(ellipse at 50% 100%, color-mix(in srgb, var(--tone) 21%, transparent), transparent 82%),
+    var(--coal);
+  box-shadow:
+    var(--bevel),
+    inset 0 0 0 3px #090504,
+    0 2px 4px #050302;
+  position: relative;
+}
+#questReward .prize svg {
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 2px 2px #0009);
+}
+#questReward .prize b {
+  position: absolute;
+  right: 1px;
+  bottom: 1px;
+  padding: 0 3px;
+  border-radius: 4px;
+  font-size: 11px;
+  background: #0c0805e6;
+  color: var(--ivory);
+}
+#questReward button.primary {
+  display: block;
+  margin: var(--space) auto 0;
+  min-height: 46px;
+  width: min(196px, 90%);
+  font: 700 17px var(--serif);
+  color: #301b06;
+  border: 1px solid #ffeab6;
+  border-radius: 7px;
+  background: var(--gilded);
+  text-shadow: 0 1px #fff4be77;
+  box-shadow:
+    inset 0 0 0 2px #9a5f20,
+    0 2px 5px #0009;
+}
+@media (max-height: 480px) {
+  #questReward {
+    --space: 9px;
+    --slot: 46px;
+  }
+  #questReward .rewardHead > svg {
+    width: 94px;
+  }
+  #questReward h2 {
+    font-size: 23px;
+    margin: 2px auto;
+  }
+  #questReward h3 {
+    font-size: 15px;
+  }
+  #questReward h4 {
+    margin: 7px auto;
+  }
+  #questReward li {
+    gap: 4px;
+    font-size: 11px;
+  }
+}
+#questTools {
+  display: flex;
+  flex-direction: column;
+  width: 34px;
+  align-self: stretch;
+  color: var(--gold);
+}
+#questTools :is(button, label) {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  position: relative;
+}
+#questTools label {
+  border-top: 1px solid var(--bronze);
+  font-size: 17px;
+}
+#questTools label[hidden],
+#hud.folded #questTools label {
+  display: none;
+}
+#questTools select {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: auto;
+  cursor: pointer;
+  width: 100%;
+  height: 100%;
+}
+#questTools label:focus-within {
+  box-shadow: inset 0 0 0 1px var(--gold);
+}
+#questFrame #quest {
+  padding-left: 3px;
+}
+@media (max-width: 960px), (max-height: 540px) {
+  #questTools {
+    width: 24px;
+  }
+}
