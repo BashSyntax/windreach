@@ -1,3 +1,4 @@
+import { closeReward } from './questRewards.mjs'
 import { returning } from './fixture.mjs'
 import { DatabaseSync } from 'node:sqlite'
 import { starter } from '../src/game.ts'
@@ -61,9 +62,13 @@ try {
   await returning(page)
   await page.goto(server.resolvedUrls.local[0])
   const wait = async (id, text) =>
-    page.waitForFunction(([id, text]) => document.getElementById(id).innerText.includes(text), [id, text], {
-      timeout: 62000,
-    })
+    page.waitForFunction(
+      ([id, text]) => document.getElementById(id)?.innerText.includes(text),
+      [id, text],
+      {
+        timeout: 62000,
+      },
+    )
   await wait('messages', 'Welcome')
   const capture = async (name) => {
     await page.waitForTimeout(440)
@@ -80,13 +85,14 @@ try {
   await key('j')
   await page.locator('#content [data-route=objective]').click()
   await page.waitForSelector('#shop')
+  await closeReward(page, /Adventurer.s Readiness/i)
   await wait('quantity', '10')
   await capture('supply')
   await page.locator('#shop header .wr-close-btn').click()
   for (const cancel of ['w', 'Escape', 'ground', 'toggle']) {
     await click()
     await page.waitForSelector('#quest.routing')
-    if (cancel === 'ground') await page.mouse.click(560, 520)
+    if (cancel === 'ground') await page.mouse.click(865, 517)
     else if (cancel === 'toggle') await click()
     else await key(cancel)
     await page.waitForSelector('#quest:not(.routing)')
@@ -95,16 +101,28 @@ try {
   await click()
   await capture('route')
   await page.evaluate(() => (window.framesMeasured.length = 0))
-  await wait('routeStatus', 'Auto-Hunt')
+  await wait('routePill', 'Fighting')
   await page.waitForSelector('#target')
   await page.screenshot({ path: 'playtest/engage.png' })
   await wait('task', '1/5')
-  await wait('routeStatus', 'Return to Elder Kael')
+  // The fourth Meadow kill pays the daily hunt first.
+  await closeReward(page, /Thin the packs/i)
+  await page.waitForSelector('#questReward[open][data-quest="meadow"]', { timeout: 62000 })
   await measure('hunt')
+  await capture('meadow-reward')
+  while (await page.locator('#questReward[open]').count()) {
+    const id = await page.getAttribute('#questReward', 'data-quest')
+    await page.click('#questReward button')
+    await page.waitForFunction(
+      (id) => document.querySelector('#questReward[open]')?.dataset.quest !== id,
+      id,
+    )
+  }
   assert.ok(await page.locator('#autoStatus').isHidden())
-  await click()
-  await page.waitForSelector('#elder')
-  await capture('report')
+  assert.ok(await page.locator('#routePill').isHidden())
+  assert.ok(await page.locator('#elder').isHidden())
+  assert.equal(await page.textContent('#zone'), 'Verdant Meadow')
+  await wait('qname', 'Steel Mastery')
   const db = new DatabaseSync(join(tmp, 'characters.sqlite'))
   const token = 'prepared'
   db.prepare('INSERT INTO profiles(token,data) VALUES(?,?)').run(
@@ -134,13 +152,21 @@ try {
   await wait('qname', 'Trial of Titan')
   await click()
   await page.evaluate(() => (window.framesMeasured.length = 0))
-  await wait('arrival', 'Prepare potions')
+  // The tracker now engages the Titan. Cancel at the approach, before crossing the arch.
+  const approach = Date.now()
+  // Leave room for the mount to decelerate after the next server frame.
+  while (state.heroes.find((h) => h.name === 'Tester').x > -49) {
+    assert.ok(Date.now() - approach < 30000, 'Titan approach stalled')
+    await page.waitForTimeout(25)
+  }
+  await page.click('#routePill')
+  await page.waitForSelector('#routePill', { state: 'hidden' })
   await measure('staging')
   await capture('staging')
   await page.waitForTimeout(1800)
   const hero = state.heroes.find((h) => h.name === 'Tester')
   const boss = state.foes.find((f) => f.boss)
-  assert.ok(Math.abs(hero.x + 54) < 0.4 && Math.abs(hero.z) < 0.4 && !hero.speed)
+  assert.ok(hero.x > -58 && hero.x <= -49 && Math.abs(hero.z) < 1 && !hero.speed)
   assert.ok(!boss.warning && boss.hp === boss.max && boss.x === -98 && !hero.cds[0])
   assert.ok(await page.locator('#autoStatus').isHidden())
   console.log('Safely staged', hero.x, hero.z, hero.yaw)

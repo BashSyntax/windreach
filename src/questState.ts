@@ -22,9 +22,10 @@ export function reconcileLevels(p: Profile) {
   if (p.quest >= 6 && p.level >= 7) completeOnce(p, 'prepare-titan')
 }
 
-// Only use durable evidence. A pony or a seal can also come from unrelated loot.
-export function reconcileClaims(p: Profile, chapters: number) {
+// A durable receipt takes precedence over an older campaign or chapter cursor.
+export function reconcileCursors(p: Profile, chapters: number, other?: Profile) {
   for (let i = 0; i < campaignIds.length; i++) {
+    if (other && claimed(other, campaignIds[i])) completeOnce(p, campaignIds[i])
     if (i < p.quest) completeOnce(p, campaignIds[i])
     else if (i === p.quest && claimed(p, campaignIds[i])) {
       p.quest++
@@ -34,6 +35,7 @@ export function reconcileClaims(p: Profile, chapters: number) {
   const j = p.journal
   if (j)
     for (let i = 0; i < chapters; i++) {
+      if (other && claimed(other, storyId(i))) completeOnce(p, storyId(i))
       if (i < j.stage) completeOnce(p, storyId(i))
       else if (i === j.stage && claimed(p, storyId(i))) {
         j.stage++
@@ -41,6 +43,11 @@ export function reconcileClaims(p: Profile, chapters: number) {
         j.accepted = false
       }
     }
+}
+
+// Only use durable evidence. A pony or a seal can also come from unrelated loot.
+export function reconcileClaims(p: Profile, chapters: number) {
+  reconcileCursors(p, chapters)
   if (p.bridle === 2) completeOnce(p, 'bridle')
   if (claimed(p, 'bridle')) {
     p.bridle = 2

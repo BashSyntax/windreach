@@ -38,7 +38,7 @@ export class QuestNavigator {
   label = ''
   report = -1
   reportNpc = 0
-  phase?: 'traveling' | 'engaging' | 'hunting' | 'waiting' | 'returning'
+  phase?: 'traveling' | 'engaging' | 'hunting' | 'waiting'
   private hunt?: Hunt
   private reset = 0
   private resumeManual = false
@@ -165,7 +165,6 @@ export class QuestNavigator {
     this.loot = 0
   }
   status(p: Hero) {
-    if (this.phase === 'returning') return 'Returning to Turn-In'
     if (this.phase === 'waiting') return 'Waiting for respawn · ' + this.label
     if (this.phase === 'traveling') return 'Traveling to ' + this.label
     if (this.phase === 'engaging') return 'Engaging ' + this.label
@@ -220,17 +219,10 @@ export class QuestNavigator {
       count = hunt.count(p)
     if (count === undefined) return this.cancel(p)
     if (count < hunt.total) return
-    if (hunt.turnIn) {
-      const manual = this.resumeManual
-      this.travel(p, { x: town[0].x, z: town[0].z + 2.95 }, 'Elder Kael')
-      this.phase = 'returning'
-      this.resumeManual = manual
-    } else {
-      this.cancel(p, true)
-      this.hooks.announce(
-        hunt.prerequisite ? 'Archon defeated · Finish weekly claims' : 'Quest Complete — Ready to Claim!',
-      )
-    }
+    this.cancel(p, true)
+    this.hooks.announce(
+      hunt.prerequisite ? 'Archon defeated · Finish weekly claims' : 'Quest Complete — Ready to Claim!',
+    )
   }
   private checkCampaign(p: Hero, mode: Mode) {
     if (mode === 'hunt' && !this.bridle && patrolComplete(p)) {
@@ -249,11 +241,6 @@ export class QuestNavigator {
             (p.quest === 6 && this.training && lesson(p) !== 'titanLevel'))) ||
         (!p.quest && this.progress !== p.progress))
     ) {
-      // Only the old campaign offers a manual debrief on a second click.
-      if (mode === 'hunt' && !this.bridle && p.growth.legacy && p.quest !== 6) {
-        this.report = p.quest
-        this.reportNpc = 0
-      }
       this.cancel(p, mode !== 'hunt')
       return
     }
@@ -391,9 +378,7 @@ export class QuestNavigator {
       mount()
     }
     if (mode === 'travel' && !crossesBoundary(p, goal) && d < 2.6 && !p.flying && p.riding < 0) {
-      this.hooks.announce(
-        this.phase === 'returning' ? 'Elder Kael · Tap the tracker to report' : 'Arrived · ' + this.label,
-      )
+      this.hooks.announce('Arrived · ' + this.label)
       return this.cancel(p, true)
     }
     m.pitch = 0

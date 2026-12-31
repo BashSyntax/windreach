@@ -1,3 +1,4 @@
+import { mergeHunts } from './questMerge.ts'
 import { floorAt } from '../world/land.ts'
 import { roster } from '../mounts.ts'
 import { presentPlayers, characterId, playerTarget } from '../entities.ts'
@@ -87,6 +88,33 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
   private last = 0
   private failures = 0
   private paused = false
+  private away = false
+  private established = false
+  private lostOnReturn = false
+  get needsReload() {
+    return this.lostOnReturn
+  }
+  private suspend() {
+    this.away = true
+    this.flush()
+  }
+  private resume() {
+    if (this.stopped || document.hidden || !this.away) return
+    this.away = false
+    if (
+      this.established &&
+      (!this.available ||
+        this.main?.state !== 'joined' ||
+        !this.store.sdk.realtime.isConnected() ||
+        navigator.onLine === false ||
+        this.paused)
+    ) {
+      this.lostOnReturn = true
+      this.status('Disconnected')
+      return
+    }
+    void this.wake()
+  }
   private stateRevision = 0
   private scheduled = false
   private renewed = false
@@ -187,17 +215,26 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
     document.addEventListener(
       'visibilitychange',
       () => {
-        if (document.hidden) this.flush()
-        else void this.wake()
+        if (document.hidden || document.visibilityState === 'hidden') this.suspend()
+        else this.resume()
       },
       { signal },
     )
+    window.addEventListener(
+      'blur',
+      () => {
+        this.away = true
+      },
+      { signal },
+    )
+    window.addEventListener('focus', () => this.resume(), { signal })
+    window.addEventListener('pageshow', () => this.resume(), { signal })
     window.addEventListener('online', () => void this.wake(), { signal })
     window.addEventListener('offline', () => this.fail('CLOSED', 'Network offline'), { signal })
     window.addEventListener(
       'pagehide',
       (event) => {
-        this.flush()
+        this.suspend()
         if (!event.persisted) this.rememberExit()
       },
       { signal },
@@ -278,7 +315,7 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
     await sdk.realtime.setAuth(this.jwt)
   }
   private async connect() {
-    if (this.stopped || this.retry) return
+    if (this.stopped || this.retry || this.lostOnReturn) return
     const generation = this.generation
     try {
       await this.removing
@@ -532,6 +569,7 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
         clearTimeout(this.deadline)
         this.ping = Math.round(performance.now() - started)
         this.available = true
+        this.established = true
         this.failuresRT = 0
         if (!this.paused) this.status('Online')
         this.sendState('peer_hello')
@@ -833,7 +871,7 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
       })
   }
   send(m: Command) {
-    if (this.paused || this.stopped) return
+    if (this.paused || this.stopped || this.lostOnReturn) return
     if (m.type === 'move') {
       this.motion = m.motion
       this.moving = !!(m.motion.x || m.motion.z || m.motion.lift)
@@ -859,7 +897,7 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
     return Math.min(0.025, this.time)
   }
   sample(dt: number) {
-    if (this.stopped || this.paused || document.hidden) return
+    if (this.stopped || this.paused || this.lostOnReturn || document.hidden) return
     const now = performance.now(),
       h = this.hero
     if (h) {
@@ -902,6 +940,9 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
         h.validatingQuest = true
         this.urgent = true
         frame.events = frame.events.filter((e) => !e.questReward)
+        // Seal this tick now. If a 25s save is in flight, its finally block
+        // sends just the remaining input runs under the next sequence.
+        this.flush()
       }
       if (frame.encounters) {
         if (this.ready && this.ready.time > 0) {
@@ -1135,11 +1176,9 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
       }
       const reply: Reply = await response.json()
       if (this.stopped || revision !== this.stateRevision || this.session !== pending.session) return
-      if (
-        !Number.isSafeInteger(reply.version) ||
-        reply.version < this.store.version ||
-        !reply.frame.heroes.some((v) => v.id === this.id)
-      )
+      if (reply.version < this.store.version || (reply.ack !== undefined && reply.ack !== pending.seq))
+        throw Error('Stale checkpoint response')
+      if (!Number.isSafeInteger(reply.version) || !reply.frame.heroes.some((v) => v.id === this.id))
         return this.pause()
       this.renewed = false
       this.pending = undefined
@@ -1160,6 +1199,10 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
       // The response covers only the journal prefix sent by input(). Keep
       // advances made during the round trip until their own validation.
       const ahead = !transition && this.steps > 0 && this.progress(this.hero!) !== this.checkpointProgress
+      if (this.hero) {
+        if (ahead) mergeHunts(this.hero, server)
+        else mergeHunts(server, this.hero)
+      }
       if (transition) {
         this.realm = new Realm()
         this.realm.predicting = true
@@ -1191,6 +1234,7 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
           }
           local.awaitingTrail = false
           replaceProfile(local, profile(server))
+          if (!this.steps) local.combatSeed = server.combatSeed
           this.hero!.validatingQuest = false
         } else this.urgent = true
       }

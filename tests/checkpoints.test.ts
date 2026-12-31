@@ -127,6 +127,47 @@ function fixture() {
   t['hero'] = t['realm'].join(alice, starter())
   return t
 }
+test('stale acknowledgements cannot retire a pending final kill or its reward receipt', async (t) => {
+  Object.assign(globalThis, { document: { hidden: false }, localStorage: {} })
+  const c = fixture()
+  t.after(() => {
+    c.close()
+    Reflect.deleteProperty(globalThis, 'document')
+    Reflect.deleteProperty(globalThis, 'localStorage')
+  })
+  const h = c['hero']!
+  const stalker = c['realm'].foes.find((f) => f.level === 11)!
+  Object.assign(h, stalker.home, { level: 30, y: stalker.y })
+  Object.assign(h.journal!, { stage: 1, count: 5, accepted: true })
+  const stale = structuredClone(c['realm'].snapshot())
+  c['steps'] = 1
+  c['runs'] = [[1, still(), [{ type: 'act', action: 0, lock: stalker.id }]]]
+  c['realm'].hit(h, stalker, 0, 0, 100000)
+  const current = c['realm'].snapshot()
+  assert.ok(current.events.some((e) => e.questReward?.id === 'zone:1'))
+  const sent: Input[] = []
+  c['post'] = async (body) => {
+    const pending = body as Input
+    sent.push(pending)
+    if (sent.length === 1)
+      return Response.json({ frame: stale, version: 2, ack: pending.seq - 1, messages: [] })
+    if (sent.length === 2)
+      return Response.json({ frame: stale, version: 0, ack: pending.seq, messages: [] })
+    return Response.json({ frame: current, version: 2, ack: pending.seq, messages: [] })
+  }
+  for (let i = 0; i < 3; i++) {
+    c['next'] = 0
+    await c['poll']()
+    assert.equal(c.store.version, i === 2 ? 2 : 1)
+    assert.equal(h.journal!.stage, 2)
+    assert.ok(h.claimedQuestIds?.includes('zone:1'))
+    assert.equal(c['effects'].filter((e) => e.questReward?.id === 'zone:1').length, i === 2 ? 1 : 0)
+    assert.equal(c['pending'], i === 2 ? undefined : sent[0])
+  }
+  assert.equal(sent.length, 3)
+  assert.ok(sent.every((x) => x === sent[0]))
+})
+
 test('single flight, coalesced flush, stale response guard and bounded checkpoint retries', async () => {
   const globals = { document: { hidden: false }, localStorage: {} }
   Object.assign(globalThis, globals)

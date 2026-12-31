@@ -10,7 +10,6 @@ export type Hunt = {
   total: number
   matches: (f: Foe) => boolean
   count: (p: Hero) => number | undefined
-  turnIn?: boolean
   prerequisite?: boolean
 }
 
@@ -21,7 +20,6 @@ export function storyHunt(stage: number): Hunt | undefined {
     goal: s.objectiveTarget,
     name: species[s.target]!.name,
     total: s.total,
-    turnIn: true,
     matches: (f) => f.level === s.target,
     count: (p) => (p.journal?.stage === stage ? (p.journal.accepted ? p.journal.count : -1) : undefined),
   }

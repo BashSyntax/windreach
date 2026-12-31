@@ -96,7 +96,10 @@ for (const [i, q] of registry.entries())
     } else if (q.kind === 'cycle') {
       const c = h.journal![q.period],
         [, event, n] = tasks(q.period, c.level)[q.index]
-      record(h, event, n)
+      // Seed only this ticket. A monthly kill quota would also finish the
+      // shorter daily and weekly hunts on the next reconciliation.
+      if (event === 'kills' || event === 'elites') c.counts[event] = n
+      else record(h, event, n)
       if (q.period === 'Monthly' && q.index === 3) record(h, 'archon')
       const ticket = q.period + ':' + c.key + ':' + q.index
       retry = (world, hero) => world.act(hero.id, 'journal', ticket)

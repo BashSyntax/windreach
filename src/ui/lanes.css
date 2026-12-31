@@ -58,7 +58,6 @@
 #autoStatus,
 #arrival,
 #npc span,
-#mountBar button,
 #notifications div {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -250,7 +249,6 @@
 }
 #arrival,
 #loanBadge,
-#ride,
 #grit {
   padding: 5px 10px;
   font-size: 12px;
@@ -340,7 +338,7 @@
 #touch,
 #mountBar:empty,
 #prompts:not(:has(button:not([hidden]))),
-#mountDock:not(:has(button:not([hidden]), #ride:not([hidden]))) {
+#mountDock:not(:has(button:not([hidden]))) {
   display: none;
 }
 #commands,
@@ -380,11 +378,6 @@
   font-size: 13px;
   border-radius: 3px 10px;
 }
-#mountBar button {
-  background:
-    linear-gradient(var(--gold), var(--gold)) left bottom/var(--ready) 3px no-repeat,
-    var(--surface);
-}
 #prompts button {
   white-space: nowrap;
 }
@@ -401,10 +394,12 @@
   filter: drop-shadow(0 0 4px #45eb8144);
 }
 #npc {
-  max-width: 210px;
+  max-width: 244px;
 }
-#ride {
-  pointer-events: none;
+#npc span {
+  white-space: normal;
+  text-wrap: balance;
+  line-height: 1.2;
 }
 #controls {
   gap: 10px;
@@ -547,7 +542,8 @@
   font-size: 24px;
   color: var(--ink);
 }
-#hud:not(.mounted) :is(#lower, #boost) {
+#hud:not(.mounted) #boost,
+#hud:not(.airborne) #lower {
   display: none;
 }
 #quick .tip {
@@ -720,7 +716,6 @@
     font-size: 11px;
   }
   #clock,
-  #ride,
   #xp,
   #quick .tip,
   #hudBase kbd,
@@ -736,8 +731,7 @@
     padding-bottom: 4px;
     min-width: 0;
   }
-  #prompts button,
-  #mountBar button {
+  #prompts button {
     min-height: 40px;
     padding: 5px 9px;
     gap: 4px;

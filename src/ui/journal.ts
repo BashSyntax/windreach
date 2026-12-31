@@ -104,7 +104,7 @@ export function book(host: HTMLElement, nav: QuestNavigator) {
       const dispatch = s
         ? `<h3>Eastern campaign · ${j.stage + 1}/12</h3><article data-priority="${report ? 0 : 1}"><strong>Lv ${s.level} · ${s.name}</strong><p>Elder Kael · ${s.region.name}</p><p>${s.dispatch}</p><p>${s.task} · ${j.count}/${s.total}</p><progress value="${j.count}" max="${s.total}"></progress><small>1 Orb · ${s.xp} XP · ${s.gold} Gold · ${s.stars} Starlight Crystals${j.stage % 4 === 3 ? ' · Weapon' : ''}</small>
  ${!report && h.level >= s.level ? '<button data-go="story">Auto-Quest</button>' : ''}
- <button data-claim="${j.accepted ? 'report' : 'accept'}:${j.stage}" ${h.level < s.level || (j.accepted && j.count < s.total) ? 'disabled' : ''}>${h.level < s.level ? 'Unlocks at level ' + s.level : j.accepted ? 'Claim · Report to Elder Kael' : 'Accept dispatch'}</button></article>`
+ <button data-claim="${j.accepted ? 'report' : 'accept'}:${j.stage}" ${h.level < s.level || (j.accepted && j.count < s.total) ? 'disabled' : ''}>${h.level < s.level ? 'Unlocks at level ' + s.level : j.accepted ? (s.target ? (report ? 'Claim reward' : 'Auto-completes on final kill') : 'Claim · Report to Elder Kael') : 'Accept dispatch'}</button></article>`
         : '<h3>Eastern campaign · Completed</h3>'
       cards.innerHTML = report || j.accepted ? dispatch + journey : journey + dispatch
     } else {

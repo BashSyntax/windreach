@@ -180,7 +180,11 @@ export function cartography() {
     const story = p.journal?.accepted ? stories[p.journal.stage] : undefined
     const goal =
       route?.at(-1) ??
-      (story ? (p.journal!.count >= story.total ? town[0] : story.objectiveTarget) : goalFor(p))
+      (story
+        ? !story.target && p.journal!.count >= story.total
+          ? town[0]
+          : story.objectiveTarget
+        : goalFor(p))
     let frame = frames.get(canvas)
     if (!frame) {
       frame = []

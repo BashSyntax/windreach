@@ -100,6 +100,7 @@ function fixture() {
       },
     },
     realtime: {
+      isConnected: () => true,
       setAuth: async (jwt: string) => {
         await Promise.resolve()
         events.push('setAuth:' + jwt)
@@ -157,6 +158,25 @@ function fixture() {
     failure: (v: string) => status(v, Error('denied by policy')),
   }
 }
+test('tab return only requires a reload for an established session that cannot resume', async (t) => {
+  const c = fixture()
+  Object.assign(globalThis, { document: { hidden: false } })
+  t.after(() => {
+    c.t.close()
+    Reflect.deleteProperty(globalThis, 'document')
+  })
+  await c.t['wake']()
+  await c.subscribe()
+  c.t['suspend']()
+  c.t['resume']()
+  await c.t['wake']()
+  assert.equal(c.t.needsReload, false)
+  c.t['suspend']()
+  await c.failure('CLOSED')
+  assert.equal(c.t.needsReload, false)
+  c.t['resume']()
+  assert.equal(c.t.needsReload, true)
+})
 for (const auth of ['fresh', 'expired', 'missing']) {
   test('Private realm waits for fresh JWT and SUBSCRIBED before one track: ' + auth, async () => {
     const c = fixture()

@@ -56,6 +56,7 @@ export type Input = {
   flush?: boolean
 }
 export type Reply = {
+  ack?: number
   instance?: ReturnType<import('../game.ts').Realm['checkpoint']>['rooms'][number]
   frame: Snapshot
   version: number

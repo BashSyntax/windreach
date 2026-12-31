@@ -259,6 +259,7 @@ export function effects(scene: T.Scene, camera: T.Camera, renderer: T.WebGLRende
     const tex = new T.CanvasTexture(canvas)
     tex.colorSpace = T.SRGBColorSpace
     const number = new T.Sprite(new T.SpriteMaterial({ map: tex, depthTest: false, depthWrite: false }))
+    number.layers.set(1)
     number.renderOrder = 1000
     group.add(number)
     scene.add(group)

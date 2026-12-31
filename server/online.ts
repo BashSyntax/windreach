@@ -365,6 +365,7 @@ export async function advance(q: Query, uid: string, input: Input, clock?: numbe
       hub.people.set(me.name, me)
     } else apply(me, save)
     if (!me.room) restorePosition(me, save.position)
+    me.combatSeed = Math.floor(Math.random() * 4294967295) + 1
     client = clients[id] = {
       budget: client ? Math.min(33000, (client.budget ?? 0) + Math.max(0, now - client.seen)) : 1000,
       session,
@@ -660,7 +661,14 @@ export async function advance(q: Query, uid: string, input: Input, clock?: numbe
             realm.enemies(h).some((m) => m.id === e.actor))),
     )
     peer.events.push(...events)
-    if (peer.events.length > 64) peer.events.splice(0, peer.events.length - 64)
+    if (peer.events.length > 64) {
+      // A long replay can generate many hits after a quest. Retain its receipt.
+      const receipts = peer.events.filter((e) => e.questReward).slice(-64)
+      peer.events =
+        receipts.length === 64
+          ? receipts
+          : [...receipts, ...peer.events.filter((e) => !e.questReward).slice(receipts.length - 64)]
+    }
     if (events.some((e) => e.message) && ((h.room && !input.sync) || h.id !== id)) notices.add(h.id)
     if ((versions.get(h.id)?.active_room ?? '') !== h.room) {
       await q('update public.characters set active_room=$2 where id=$1', [h.id, h.room || null])
@@ -802,6 +810,7 @@ export async function advance(q: Query, uid: string, input: Input, clock?: numbe
   const instance = enc.room(me)
   return {
     frame: own,
+    ack: seq,
     version: client.version,
     messages,
     online: list().length,

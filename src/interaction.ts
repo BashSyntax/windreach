@@ -93,6 +93,7 @@ export function interaction(
   const arrow = new T.Mesh(new T.ConeGeometry(0.19, 0.3, 4), new T.MeshBasicMaterial({ color: 0xffbc4c }))
   arrow.rotation.z = Math.PI
   scene.add(arrow)
+  for (const marker of [arrow, goal, shaft, lock, halo]) marker.layers.set(1)
   function clear() {
     link.selected = ''
   }

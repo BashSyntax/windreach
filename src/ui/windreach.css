@@ -456,6 +456,7 @@ button:is([aria-pressed='true'], .chosen, .selected):not(.tile, .piece, #auto, [
   gap: 4px;
 }
 #chat nav button {
+  min-height: 38px;
   min-width: 0;
   font-size: 11px;
   padding-inline: 1px;

@@ -112,7 +112,7 @@ export function claim(p: Profile, id: string, now = Date.now()) {
 }
 const chapters: [string, number, number, number][] = [
   ['Beyond the last pine', 10, 0, 1],
-  ['Tracks in the snow', 11, 11, 5],
+  ['Tracks in the snow', 11, 11, 6],
   ['Icebound sentries', 13, 15, 4],
   ['Silence the avalanche', 16, 16, 1],
   ['Through the ash veil', 17, 0, 1],
@@ -204,7 +204,7 @@ export function report(p: Profile, id: string) {
     j.accepted = true
     return
   }
-  if (!j.accepted || id !== 'report:' + j.stage || j.count < s.total) return
+  if ((!j.accepted && !s.target) || id !== 'report:' + j.stage || j.count < s.total) return
   completeOnce(p, storyId(j.stage))
   j.stage++
   j.count = 0

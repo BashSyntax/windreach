@@ -69,11 +69,15 @@ test('Kael dispatches gate, scout and kill all three field elites with exactly o
         r.hit(h, m, 0, 0, 100000)
       }
     }
-    assert.equal(h.journal.count, s.total, s.name)
+    assert.equal(h.journal.count, s.target ? 0 : s.total, s.name)
+    assert.equal(h.journal.stage, i + Number(!!s.target))
     const gold = h.gold
     r.act(h.id, 'journal', 'report:' + i)
     r.act(h.id, 'journal', 'report:' + i)
-    assert.equal(h.gold, gold + s.gold)
+    assert.equal(h.gold, gold + (s.target ? 0 : s.gold))
+    const payouts = r.events.filter((e) => e.questReward?.id === 'zone:' + i)
+    assert.equal(payouts.length, 1)
+    assert.equal(payouts[0].questReward?.gold, s.gold)
     assert.equal(h.journal.stage, i + 1)
   }
   assert.equal(r.join('new', structuredClone(profile(h))).journal?.stage, 12)

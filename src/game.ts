@@ -369,6 +369,7 @@ export type Hero = Body &
     entityKind: 'player'
     awaitingTrail?: boolean
     validatingQuest?: boolean
+    combatSeed?: number
     remoteMaxHP?: number
     room: string
     stage: number
@@ -777,6 +778,18 @@ function constrainFoe(m: Foe) {
   eject(m, 1.25)
   m.y = floorAt(m.x, m.z)
 }
+// Critical hits and evades must agree when the Edge Function replays an input
+// journal. Only the server seeds online combat. Loot remains independently rolled.
+function combatRoll(h: Hero) {
+  if (h.combatSeed === undefined) return Math.random()
+  let x = h.combatSeed
+  x ^= x << 13
+  x ^= x >>> 17
+  x ^= x << 5
+  h.combatSeed = x >>> 0
+  return h.combatSeed / 4294967296
+}
+
 export class Realm {
   encounters = new Encounters(this)
   enemies(p: Hero) {
@@ -889,6 +902,9 @@ export class Realm {
   private finishHunts(p: Hero) {
     const j = p.journal
     if (!j || p.downed) return
+    const chapter = stories[j.stage]
+    if (chapter?.target && j.accepted && j.count >= chapter.total)
+      this.act(p.id, 'journal', 'report:' + j.stage)
     // The same claim ticket handles automatic payouts and manual journal actions.
     for (const k of periods) {
       const c = j[k]
@@ -927,11 +943,15 @@ export class Realm {
     if (p.quest === 7) {
       if (patrolComplete(p)) p.progress = 0
       else if (p.progress >= quests[7].count) this.advance(p, 7)
-      return
+      return this.finishHunts(p)
     }
-    if (p.growth.legacy) return
-    if ([1, 3, 5, 6].includes(p.quest) && p.progress >= quests[p.quest].count && !lesson(p))
+    if (
+      ([1, 3, 5, 6].includes(p.quest) || (p.growth.legacy && p.quest === 2)) &&
+      p.progress >= quests[p.quest].count &&
+      !lesson(p)
+    )
       this.advance(p, p.quest)
+    if (p.growth.legacy) return this.finishHunts(p)
     const ranks = p.growth.ranks
     if (!p.quest && p.progress && ranks.slice(0, 5).some(Boolean) && ranks.slice(5).some(Boolean))
       this.advance(p, 0)
@@ -945,6 +965,7 @@ export class Realm {
       p.progress = 5
       this.advance(p, 5)
     }
+    this.finishHunts(p)
   }
   advance(p: Hero, index: number) {
     if (p.quest !== index || patrolComplete(p)) return
@@ -1076,7 +1097,7 @@ export class Realm {
       h.legendPity ??= 0
       h.entityKind = 'player'
       reconcileJournal(h)
-      if (reconcile) reconcileClaims(h, stories.length)
+      if (reconcile) this.reconcile(h)
     }
     this.foes = s.foes
     for (const m of this.foes) m.entityKind = 'monster'
@@ -1158,9 +1179,9 @@ export class Realm {
     const nova = !martial && p.role === 'Mage' && skill === 0 && stage === 3
     const crit =
       !nova &&
-      (Math.random() < (stats.crit + (p.role === 'Assassin' && m.hp < m.max * 0.3 ? 2 * art : 0)) / 100 ||
+      (combatRoll(p) < (stats.crit + (p.role === 'Assassin' && m.hp < m.max * 0.3 ? 2 * art : 0)) / 100 ||
         (stage === 3 && (skill === 0 || skill === 7)) ||
-        ((p.role === 'Archer' || p.role === 'Assassin') && p.roar > 0 && Math.random() < 0.25) ||
+        ((p.role === 'Archer' || p.role === 'Assassin') && p.roar > 0 && combatRoll(p) < 0.25) ||
         (p.role === 'Mage' && skill === 7))
     const bonus = stats.atk - 24 + (m.boss ? (p.level - 1) * 2 + (p.blade - 1) * 3 : 0)
     const defense = m.boss ? 1 : 1 / (1 + 0.035 * (m.level - 1))
@@ -1332,7 +1353,10 @@ export class Realm {
       if (k === 'summon' && result.startsWith('Equipped')) this.act(id, 6, 'equipped')
       return
     }
-    if (k === 'collect') return this.collect(p)
+    if (k === 'collect') {
+      if (inPickupRange(p)) this.collect(p)
+      return
+    }
     if (k === 'manualLoot' || k === 'autoLoot') {
       p.collect = k === 'autoLoot'
       if (p.collect) this.collect(p)
@@ -2070,8 +2094,8 @@ export class Realm {
   hurt(target: Hero, m: Foe, base: number) {
     if (target.grace > 0) return
     const combat = RPG.derived(target)
-    if (Math.random() * 100 < combat.evade) return this.message(target, 'Evaded')
-    if (target.role === 'Assassin' && target.roar && Math.random() < 0.2)
+    if (combatRoll(target) * 100 < combat.evade) return this.message(target, 'Evaded')
+    if (target.role === 'Assassin' && target.roar && combatRoll(target) < 0.2)
       return this.message(target, 'Evaded')
     const amount = Math.round(
       (base * (target.roar && target.role === 'Warrior' ? 0.75 : 1) * 100) / (100 + combat.def),
@@ -2113,6 +2137,7 @@ export class Realm {
     return { heroes: [...this.heroes.values()], nodes: this.nodes, foes: this.foes, events }
   }
 }
+export const inPickupRange = (p: Hero) => Math.abs(p.y - floorAt(p.x, p.z)) < 5
 export const crystalsAt = (n: Point) => Math.max(0, terrain(n.x, n.z))
 
 export function questRegistry() {

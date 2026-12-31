@@ -1,0 +1,360 @@
+/* The same safe rectangle as the compass, map and action lanes. */
+#hud #mapTools > div {
+  display: grid;
+  grid-template-columns: auto auto;
+  justify-items: center;
+}
+#online {
+  grid-column: 1/-1;
+}
+#movieMode,
+#restoreUI {
+  width: 56px;
+  height: 56px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  color: var(--gold);
+  background: var(--button);
+  border: var(--frame);
+  border-radius: 10px;
+  box-shadow: var(--depth);
+}
+:is(#movieMode, #restoreUI) svg {
+  width: 26px;
+}
+#movieMode:hover,
+#restoreUI:hover {
+  color: var(--ivory);
+  border-color: var(--gold);
+}
+#restoreUI {
+  position: fixed;
+  right: max(12px, env(safe-area-inset-right));
+  top: max(12px, env(safe-area-inset-top));
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  opacity: 0.55;
+  transition: opacity 0.18s ease;
+}
+#restoreUI[hidden],
+body.movieMode > :not(#world, #restoreUI) {
+  display: none !important;
+}
+#restoreUI:is(:hover, :focus-visible, :active) {
+  opacity: 1;
+}
+#hud #quest h2 {
+  white-space: normal;
+  text-wrap: balance;
+  line-height: 1.22;
+}
+#hud #questTools {
+  width: 38px;
+  flex: none;
+}
+#hud #questTools :is(label, button),
+#hud #foldQuest {
+  min-height: 38px;
+  min-width: 38px;
+}
+#hud #questTools label[hidden] {
+  display: none;
+}
+#hud #quest #routeStatus {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#hud #quest.routing #routeStatus {
+  display: none;
+}
+
+/* Keep the potion, replace the combat ring with one riding dock. */
+#hud.mounted #dock #quick .ability:not(.a5),
+#hud.mounted :is(#assist, #autoStatus),
+#hud:not(.mounted) #mountBar {
+  display: none;
+}
+#hud.mounted #dock {
+  --disc: 46px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 9px 15px 13px;
+  margin-bottom: 20px;
+  background: var(--surface);
+  border: var(--frame);
+  border-radius: 48px;
+  box-shadow: var(--depth);
+}
+#hud.mounted #xp {
+  position: absolute;
+  top: 100%;
+  left: 5%;
+  right: 5%;
+  margin: 10px 0 0;
+}
+#hud.mounted :is(#quick, #touch) {
+  display: contents;
+}
+#hud.mounted #dock :is(.plate, #ride, #mountBar i) {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--disc);
+  height: var(--disc);
+  inset: auto;
+  border-radius: 50%;
+  padding: 2px;
+  touch-action: none;
+  font-style: normal;
+}
+#hud.mounted #dock :is(#touch button, #ride, #mountBar i) {
+  color: var(--gold);
+  background: radial-gradient(circle at 44% 16%, #77552d80, transparent 68%), var(--button);
+  border: var(--frame);
+  box-shadow:
+    inset 0 0 0 2px var(--ink),
+    inset 0 0 0 3px var(--bronze),
+    var(--depth);
+}
+#hud.mounted #dock :is(#touch, #ride, #mountBar) svg {
+  padding: 0;
+  width: 60%;
+  height: 60%;
+  background: none;
+  border: 0;
+}
+#hud.mounted:not(.airborne) #dock #lower {
+  display: none;
+}
+#hud.mounted #dock #ride {
+  color: #ffe5aa;
+}
+#hud.mounted #dock #mountBar i {
+  background: radial-gradient(circle at 50% 30%, #af5525, #672714 52%, #250e09);
+  color: #ffecb0;
+}
+#hud.mounted #mountBar {
+  flex-wrap: nowrap;
+  gap: 12px;
+}
+#hud.mounted #mountBar button {
+  display: flex;
+  position: relative;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  color: var(--ivory);
+  text-align: left;
+  font: 700 12px/1.2 var(--sans);
+}
+#hud.mounted #mountBar button span {
+  max-width: 88px;
+}
+#hud.mounted #mountBar i b {
+  position: absolute;
+  inset: 2px;
+  display: grid;
+  place-items: center;
+  background: #140904cc;
+  color: var(--ivory);
+  border-radius: 50%;
+  font: 700 16px var(--sans);
+}
+#hud.mounted #dock kbd {
+  position: absolute;
+  min-width: 18px;
+  bottom: 0;
+  right: 0;
+  padding: 2px 4px;
+  height: auto;
+  font: 700 10px/1.15 var(--sans);
+}
+#hud.mounted #dock #mountBar kbd {
+  left: calc(var(--disc) - 18px);
+  right: auto;
+}
+#hud.mounted #dock #quick .a5 kbd {
+  right: 0;
+}
+#hud.mounted #dock #quantity {
+  left: 0;
+  transform: none;
+  font-size: 10px;
+}
+#hud.mounted #controls {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+}
+#hud.mounted #chat:has(#chatForm[hidden]) {
+  display: none;
+}
+#hud.mounted #dock #mountBar button:hover i,
+#hud.mounted #dock :is(#ride, #touch button):hover {
+  border-color: var(--ivory);
+  color: white;
+}
+#hud.mounted #dock #touch button:active {
+  background: var(--raised);
+}
+@media (pointer: coarse), (max-width: 960px), (max-height: 540px) {
+  #hud #mapTools > div {
+    gap: 5px;
+  }
+  #movieMode {
+    width: 46px;
+    height: 46px;
+  }
+  #hud.mounted #dock {
+    --disc: clamp(44px, 5.8vw, 52px);
+    display: grid;
+    grid-template-columns: repeat(4, var(--disc));
+    grid-template-rows: repeat(2, var(--disc));
+    gap: 10px;
+    width: max-content;
+    max-width: none;
+    aspect-ratio: auto;
+    justify-self: end;
+    padding: 0;
+    margin: 0 3px 4px 0;
+    border: 0;
+    box-shadow: none;
+    background: none;
+  }
+  #hud.mounted #dock #mountBar {
+    grid-area: 1/1/2/4;
+    justify-self: end;
+    gap: 10px;
+  }
+  #hud.mounted #mountBar button span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  #hud.mounted #jump {
+    grid-area: 1/4;
+  }
+  #hud.mounted #lower {
+    grid-area: 2/4;
+  }
+  #hud.mounted #ride {
+    grid-area: 2/3;
+  }
+  #hud.mounted #boost {
+    grid-area: 2/2;
+  }
+  #hud.mounted #quick .a5 {
+    grid-area: 2/1;
+  }
+  #hud.mounted:not(.airborne) #jump {
+    grid-area: 2/4;
+  }
+  #hud.mounted #controls {
+    position: static;
+    align-self: start;
+  }
+  #hud.mounted #commands {
+    justify-self: start;
+  }
+}
+@media (max-width: 700px) {
+  #hud #mapTools :is(#menuKey, #movieMode) {
+    width: 40px;
+    height: 44px;
+  }
+  #hud.mounted #commands {
+    padding: 0;
+    gap: 8px;
+  }
+  #hud.mounted #controls {
+    margin-left: 8px;
+  }
+  #hud.mounted #dock {
+    --disc: 42px;
+    gap: 8px;
+  }
+}
+#hud:has(~ #connectionLost[open]) {
+  visibility: hidden;
+}
+#connectionLost {
+  margin: auto;
+  text-align: center;
+  width: min(482px, calc(100vw - 40px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+  padding: clamp(18px, 4dvh, 32px) clamp(18px, 4vw, 36px);
+  background: radial-gradient(ellipse at 50% 0, #c87a2438, transparent 63%), var(--surface), var(--ink);
+  border: 1px solid var(--gold);
+  border-radius: 6px 18px;
+  color: var(--ivory);
+  box-shadow:
+    inset 0 0 0 4px var(--ink),
+    inset 0 0 0 5px var(--bronze),
+    0 0 0 2px var(--ink),
+    0 0 0 3px var(--brass),
+    0 18px 55px #080300bf;
+}
+#connectionLost::backdrop {
+  background: radial-gradient(ellipse, #0f070448, #090502c4);
+}
+#connectionLost .signalEmblem {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  color: var(--gold);
+}
+#connectionLost .signalEmblem:before,
+#connectionLost .signalEmblem:after {
+  content: '';
+  height: 1px;
+  width: 25%;
+  background: linear-gradient(90deg, transparent, var(--brass));
+}
+#connectionLost .signalEmblem:after {
+  scale: -1 1;
+}
+#connectionLost svg {
+  width: 48px;
+  padding: 7px;
+  border: var(--frame);
+  border-radius: 50%;
+  box-shadow: var(--depth);
+  background: var(--button);
+}
+#connectionLost h2 {
+  font: 700 clamp(19px, 4.6vw, 23px)/1.18 var(--serif);
+  color: #ffe4a4;
+  margin: 14px 0 10px;
+  text-wrap: balance;
+}
+#connectionLost p {
+  margin: 0 auto 20px;
+  color: var(--sand);
+  font: 500 14px/1.5 var(--sans);
+  text-wrap: pretty;
+}
+#connectionLost button {
+  min-width: 180px;
+  min-height: 46px;
+  border-radius: 6px;
+  font: 700 16px var(--serif);
+  background: var(--gilded);
+  border: 1px solid #ffeab9;
+}
+@media (max-height: 400px) {
+  #connectionLost {
+    padding: 15px 24px;
+  }
+  #connectionLost h2 {
+    margin: 9px auto;
+  }
+  #connectionLost p {
+    margin-bottom: 12px;
+  }
+}

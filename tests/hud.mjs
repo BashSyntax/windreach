@@ -5,11 +5,8 @@ import { readFileSync, readdirSync } from 'node:fs'
 const widgets =
   '#vitals,#questFrame,#north,#target,#autoStatus,#routePill,#online,#mini,#party,#assist,#pad,#chat,#mountBar,#ride,#xp,#notifications>div,#arrival,#loanBadge,#grit,#enterFull,#fullTip,#incoming .row,#toast,#realmCall:not(:empty),#hud button'
 const required =
-  '#avatar,#quest,#foldQuest,#target,#party,#autoStatus,#take,#interact,#talk,#auto,#config,#online,#menuKey,#mini'
+  '#avatar,#quest,#foldQuest,#target,#party,#autoStatus,#take,#interact,#talk,#auto,#config,#online,#movieMode,#menuKey,#mini'
 function measure({ widgets, required, mobile }) {
-  const ring = document.querySelector('#hud')
-  const flying = ring.classList.contains('mounted')
-  if (required.includes('#boost')) ring.classList.add('mounted')
   const visible = (el) =>
     el.checkVisibility() && !!el.getBoundingClientRect().width && !!el.getBoundingClientRect().height
   const nodes = [...document.querySelectorAll(widgets)].filter(visible)
@@ -77,7 +74,6 @@ function measure({ widgets, required, mobile }) {
       gear.borderTopRightRadius,
       gear.backgroundImage,
     ])
-  ring.classList.toggle('mounted', flying)
   return { count: nodes.length, problems }
 }
 
@@ -190,8 +186,8 @@ export async function verifyHud(page, visits, errors) {
     page,
     '#questFrame,#target,#party,#menuKey,#online,#autoStatus,#talk,#assist,#take,#interact',
   )
-  // The flight ring adds boost and descend to the same touch layout.
-  if (mobile) await check(',#boost,#lower')
+  // Mounted controls have their own real ground/flight audit in cinema.mjs.
+  assert.ok((await page.isHidden('#boost')) && (await page.isHidden('#lower')))
   // Tab cycles combat targets. Switch Chrome to keyboard input without
   // selecting another monster or sending a new movement command.
   await page.locator('#auto').focus()

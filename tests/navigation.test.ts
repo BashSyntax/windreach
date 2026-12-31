@@ -49,7 +49,7 @@ test('NPC standoff, mounted shop arrival and one starter reward', () => {
   assert.deepEqual(events, ['Elder Kael', 'Quartermaster'])
   assert.ok(!p.flying && p.quest === 1 && p.potions === 20)
 })
-test('quest hunt stops on completion and routes back for debrief', () => {
+test('legacy hunt stops in the field and a second click tracks the next hunt', () => {
   const { p, auto, nav, events, run } = harness(1)
   nav.start(p)
   run()
@@ -57,7 +57,9 @@ test('quest hunt stops on completion and routes back for debrief', () => {
   assert.ok(!auto.enabled)
   nav.start(p)
   run()
-  assert.deepEqual(events, ['Elder Kael'])
+  assert.deepEqual(events, [])
+  assert.equal(p.quest, 3)
+  assert.equal(nav.report, -1)
 })
 test('flight scouts the arch, then shop route lands in Haven', () => {
   const { p, nav, events, run } = harness(4)

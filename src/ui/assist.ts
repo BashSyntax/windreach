@@ -3,7 +3,7 @@ import { merchant } from './merchant.ts'
 import { portals } from '../encounters.ts'
 import { abilityRank } from '../progression.ts'
 import { roleIcon } from './icons.ts'
-import { patrolComplete, kit } from '../game.ts'
+import { inPickupRange, patrolComplete, kit } from '../game.ts'
 import { Assist } from '../assist.ts'
 import { town, distance } from '../world/land.ts'
 import type { Link } from '../link.ts'
@@ -235,7 +235,8 @@ export function assistUI(
     }
     if (!elder.hidden && (distance(p, town[0]) > 5.6 || p.flying)) elder.hidden = true
     shop.update()
-    const empty = !(p.lootGold || p.lootPotions || p.lootGear || p.growth.pending.length)
+    const empty =
+      !inPickupRange(p) || !(p.lootGold || p.lootPotions || p.lootGear || p.growth.pending.length)
     if (el('take').hidden !== empty) el('take').hidden = empty
     el('assist').classList.toggle('running', auto.enabled)
     if (el('auto').getAttribute('aria-pressed') !== String(auto.enabled))

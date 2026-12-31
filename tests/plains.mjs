@@ -1,3 +1,4 @@
+import { closeReward } from './questRewards.mjs'
 import { returning } from './fixture.mjs'
 import { DatabaseSync } from 'node:sqlite'
 import { starter } from '../src/game.ts'
@@ -26,9 +27,13 @@ try {
   await returning(page)
   await page.goto(server.resolvedUrls.local[0])
   const wait = async (id, text) =>
-    page.waitForFunction(([id, text]) => document.getElementById(id).innerText.includes(text), [id, text], {
-      timeout: 16000,
-    })
+    page.waitForFunction(
+      ([id, text]) => document.getElementById(id)?.innerText.includes(text),
+      [id, text],
+      {
+        timeout: 16000,
+      },
+    )
   await wait('messages', 'Welcome')
   const capture = async (name) => {
     await page.waitForTimeout(440)
@@ -38,14 +43,15 @@ try {
   const key = (k) => page.keyboard.press(k)
 
   await capture('town')
-  await key('e')
+  await page.click('#quest')
   await wait('task', 'Quartermaster')
-  await key('e')
+  await page.click('#quest')
+  await closeReward(page, /Adventurer.s Readiness/i)
   await wait('quantity', '10')
   await page.locator('#shop header .wr-close-btn').click()
   await page.locator('#config').click()
   await capture('assist-options')
-  await page.locator('#config').click()
+  await page.locator('#settingsAuto .wr-close-btn').click()
   await key('z')
   await wait('zone', 'Verdant Meadow')
   await capture('meadow')
@@ -55,19 +61,28 @@ try {
   await key('Escape')
   await key('o')
   await page.getByRole('button', { name: 'Requests', exact: true }).click()
-  await page.getByText('Simulate incoming request').click()
+  const visitor = await browser.newPage()
+  await returning(visitor, 'Liora')
+  await visitor.goto(server.resolvedUrls.local[0])
+  await visitor.waitForSelector('#messages p')
+  await visitor.waitForSelector('#boot', { state: 'hidden' })
+  await visitor.keyboard.press('o')
+  await visitor.click('[data-name=Online]')
+  await visitor.click('[data-op=friend][data-name=Kael]')
+  await page.bringToFront()
+  await page.waitForSelector('#network [data-op=decline]')
   await key('o')
   await page.waitForSelector('#incoming .row')
   await capture('incoming')
   await page.locator('#incoming [data-op=decline]').click()
   await wait('toast', 'declined')
+  await visitor.close()
   await key('f')
   await page.waitForSelector('#ride')
-  await page.keyboard.down('Shift')
-  await page.keyboard.down('d')
+  await key('m')
+  await page.selectOption('.atlasKey select', { label: 'Ironwood Plains' })
+  await page.click('[data-travel]')
   await wait('zone', 'Ironwood Plains')
-  await page.keyboard.up('d')
-  await page.keyboard.up('Shift')
   await capture('ironwood')
   const db = new DatabaseSync(join(tmp, 'characters.sqlite'))
   const token = 'prepared'
@@ -94,18 +109,12 @@ try {
   })
   await page.reload()
   await wait('qname', 'Trial of Titan')
-  await page.mouse.move(400, 350)
-  await page.mouse.down()
-  await page.mouse.move(696, 350, { steps: 4 })
-  await page.mouse.up()
-  const k = page.keyboard
-  await k.down('Shift')
-  await k.down('w')
+  await page.waitForSelector('#boot', { state: 'hidden' })
+  await page.click('#quest')
   await wait('zone', 'Sanctum')
   await capture('archway')
-  await page.waitForTimeout(2200)
-  await k.up('w')
-  await k.up('Shift')
+  await page.waitForSelector('#assist.running')
+  await page.click('#routePill')
   await key('Tab')
   await capture('arena')
   await Promise.race([
@@ -118,8 +127,8 @@ try {
   await page.screenshot({ path: 'playtest/telegraph.png' })
   await page.locator('#config').click()
   for (const opt of ['basic', 'skills', 'move']) await page.locator('[data-option=' + opt + ']').uncheck()
-  await page.locator('input[type=range]').press('End')
-  await page.locator('#config').click()
+  await page.locator('#threshold input[type=range]').press('End')
+  await page.locator('#settingsAuto .wr-close-btn').click()
   await key('z')
   await wait('autoStatus', 'Using potion')
   await page.screenshot({ path: 'playtest/auto-potion.png' })

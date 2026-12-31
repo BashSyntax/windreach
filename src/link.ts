@@ -34,6 +34,9 @@ export class Link {
       ? [...this.socket.directory.values()].filter((h) => h.entityKind === 'player')
       : this.state.heroes.filter((p) => p.entityKind === 'player' && p.id !== this.hero.id)
   }
+  get needsReload() {
+    return this.socket instanceof SupabaseRealtimeTransport && this.socket.needsReload
+  }
   get diagnostics() {
     if (this.socket instanceof SupabaseRealtimeTransport) return this.socket.diagnostics
     return { topic: '/realm', state: this.status, tracked: this.status === 'Online', error: '' }

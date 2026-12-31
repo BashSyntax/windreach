@@ -210,6 +210,21 @@ function frame() {
 window.addEventListener(
   'keydown',
   (e) => {
+    if (link.needsReload) return
+    if (
+      (e.altKey && e.code === 'KeyH' && !e.ctrlKey && !e.metaKey) ||
+      (e.code === 'Escape' && ui.movie.active())
+    ) {
+      if (
+        ui.movie.active() ||
+        (!ui.modal() &&
+          !(e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable]')))
+      ) {
+        e.preventDefault()
+        if (!e.repeat) ui.movie.toggle()
+      }
+      return
+    }
     if (e.ctrlKey || e.metaKey || e.altKey) return
     if (e.repeat) {
       if (!ui.modal()) e.preventDefault()
@@ -250,7 +265,7 @@ window.addEventListener(
       if (['Enter', 'Escape'].includes(e.code)) e.preventDefault()
       return
     }
-    if (e.code === 'KeyE' && ui.assist.nearby() >= 0) interactAt = performance.now()
+    if (!ui.movie.active() && e.code === 'KeyE' && ui.assist.nearby() >= 0) interactAt = performance.now()
     if (e.code === 'KeyF' && auto.enabled && quest.mode !== 'hunt') ui.assist.key('KeyZ')
     if (e.code === 'Digit6') link.act(5)
     if (e.code === 'Space') queueJump()
@@ -283,14 +298,30 @@ window.addEventListener(
     if (e.code === 'KeyE' && interactAt) {
       if (performance.now() - interactAt < 155) {
         delayedTurn = 0
-        if (!ui.modal()) ui.assist.interact()
+        if (!ui.modal() && !ui.movie.active()) ui.assist.interact()
       }
       interactAt = 0
     }
   },
   { signal },
 )
+let movieStick: { id: number; x: number; y: number } | undefined
+let movieLift: { id: number; key: string } | undefined
+function stopGesture(e: PointerEvent) {
+  if (movieStick?.id === e.pointerId) {
+    stickX = stickY = 0
+    movieStick = undefined
+    return true
+  }
+  if (movieLift?.id === e.pointerId) {
+    held.delete(movieLift.key)
+    movieLift = undefined
+    return true
+  }
+  return false
+}
 function release() {
+  movieStick = movieLift = undefined
   view.world.nav.cancel()
   delayedTurn = interactAt = 0
   touches.clear()
@@ -309,6 +340,26 @@ canvas.addEventListener(
     if (ui.modal()) return
     canvas.setPointerCapture(e.pointerId)
     if (e.pointerType === 'touch') {
+      if (ui.movie.active()) {
+        if (
+          !movieStick &&
+          touches.size === 0 &&
+          e.clientX < innerWidth * 0.4 &&
+          e.clientY > innerHeight * 0.55
+        ) {
+          quest.cancel(link.hero)
+          view.world.nav.cancel()
+          movieStick = { id: e.pointerId, x: e.clientX, y: e.clientY }
+          return
+        }
+        if (!movieLift && e.clientX > innerWidth - 56 && e.clientY > 70) {
+          const key = link.hero.flying && e.clientY > innerHeight * 0.58 ? 'KeyC' : 'Space'
+          movieLift = { id: e.pointerId, key }
+          held.add(key)
+          if (key === 'Space') queueJump()
+          return
+        }
+      }
       touches.set(e.pointerId, { x: e.clientX, y: e.clientY })
       if (touches.size >= 2) {
         moved = 6
@@ -326,7 +377,12 @@ canvas.addEventListener(
 canvas.addEventListener(
   'pointermove',
   (e) => {
-    if (!drag) return
+    if (movieStick?.id === e.pointerId) {
+      stickX = clamp((e.clientX - movieStick.x) / 36, -1, 1)
+      stickY = clamp((movieStick.y - e.clientY) / 36, -1, 1)
+      return
+    }
+    if (!drag || movieLift?.id === e.pointerId) return
     const touch = touches.get(e.pointerId)
     if (touch) {
       touch.x = e.clientX
@@ -352,6 +408,7 @@ canvas.addEventListener(
 canvas.addEventListener(
   'pointerup',
   (e) => {
+    if (stopGesture(e)) return
     touches.delete(e.pointerId)
     if (touches.size) {
       const [rest] = touches.values()
@@ -364,6 +421,10 @@ canvas.addEventListener(
       quest.cancel(link.hero)
       const friend = view.world.pick(e.clientX, e.clientY)
       if (auto.enabled) auto.yield()
+      if (ui.movie.active()) {
+        drag = false
+        return
+      }
       if (friend.startsWith('npc')) ui.assist.interact(Number(friend.at(-1)))
       else if (friend) ui.social.open(e.clientX, e.clientY)
     }
@@ -374,6 +435,7 @@ canvas.addEventListener(
 canvas.addEventListener(
   'pointercancel',
   (e) => {
+    if (stopGesture(e)) return
     touches.delete(e.pointerId)
     drag = false
   },

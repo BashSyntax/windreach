@@ -1,3 +1,4 @@
+import { closeReward } from './questRewards.mjs'
 import { returning } from './fixture.mjs'
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
@@ -38,6 +39,12 @@ try {
     console.log(name)
   }
   const key = (k) => page.keyboard.press(k)
+  await page.waitForSelector('#boot', { state: 'hidden' })
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('blur'))
+    window.dispatchEvent(new Event('focus'))
+  })
+  assert.ok(await page.isHidden('#connectionLost'))
   await capture('laptop')
   console.log(
     await page.evaluate(async () => {
@@ -61,6 +68,7 @@ try {
   await key('j')
   await page.locator('#content [data-route=objective]').click()
   await page.waitForSelector('#shop')
+  await closeReward(page, /Adventurer.s Readiness/i)
   await wait('quantity', '10')
   await capture('merchant')
   await page.locator('[data-stock="-1"]').click()

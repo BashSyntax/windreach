@@ -65,18 +65,20 @@ function fixture(role: Hero['role'] = 'Warrior', stage = 1, quest = 7) {
 }
 
 for (const role of ['Warrior', 'Assassin', 'Mage', 'Archer'] as const)
-  test(role + ' chains Tracks in the snow and returns to Kael', () => {
+  test(role + ' finishes Tracks in the snow in the field', () => {
     const { nav, p, r, j, auto, state, step, locks } = fixture(role)
     nav.startHunt(p, storyHunt(j.stage)!)
-    for (let i = 0; i < 5000 && j.count < stories[1].total; i++) step()
-    assert.equal(j.count, stories[1].total, JSON.stringify([p.x, p.z, nav.phase, p.hp, p.resetSeq]))
-    assert.equal(nav.phase, 'returning')
+    for (let i = 0; i < 5000 && j.stage === 1; i++) step()
+    assert.equal(j.stage, 2, JSON.stringify([p.x, p.z, nav.phase, p.hp, p.resetSeq]))
+    assert.equal(stories[1].total, 6)
+    assert.equal(nav.phase, undefined)
+    assert.equal(r.events.filter((e) => e.questReward?.id === 'zone:1').length, 1)
     assert.ok(state().mounted && state().attacks > 0 && !state().selected)
     assert.ok(locks.size >= 2)
     for (const id of locks) assert.equal(r.foes.find((f) => f.id === id)?.level, 11)
     assert.ok(!auto.enabled && !auto.target)
-    for (let i = 0; i < 2500 && nav.active; i++) step()
-    assert.ok(!nav.active && distance(p, town[0]) < 5.6)
+    for (let i = 0; i < 40; i++) step()
+    assert.ok(!nav.active && !nav.destination && distance(p, town[0]) > 150)
     assert.ok(j.accepted)
   })
 

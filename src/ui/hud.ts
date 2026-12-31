@@ -1,6 +1,7 @@
 import { crossing, levels } from '../world/gates.ts'
 import './gates.css'
 import { closeButton, closeIcon } from './close.ts'
+import { cinema } from './cinema.ts'
 import { questRewards } from './questRewards.ts'
 import { tracker } from './questTracker.ts'
 import { storyHunt, contractHunt, type Hunt } from '../questHunt.ts'
@@ -129,7 +130,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
      <div id="notifications" aria-live="polite"></div>
    </div>
    <div id="mapTools">
-     <div><button id="menuKey" aria-label="Menu" aria-controls="drawer" aria-expanded="false">☰<span>Menu</span></button>
+     <div><button id="movieMode" aria-label="Movie Mode" aria-keyshortcuts="Alt+H" title="Movie Mode · Alt + H">${icon('cinema')}</button><button id="menuKey" aria-label="Menu" aria-controls="drawer" aria-expanded="false">☰<span>Menu</span></button>
        <small id="online" title="Online players"></small></div>
      <button id="mini" aria-label="Open world map" data-tab="map"><canvas id="radar" width="342" height="342"></canvas>${dial}<strong>N</strong><span id="clock">${icon('sun')}<b></b></span></button>
    </div>
@@ -141,12 +142,18 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
        <div id="prompts"><button id="interact" hidden data-act="gather">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 14 9 5 17 1 21 10 14 21 7 23Z" fill="currentColor"/><path d="M17 1 15 10 7 23 10 11 9 5ZM4 14 15 10 21 10" fill="#bdffda" stroke="#205d40"/></svg>
         Gather Crystal<kbd>G</kbd></button></div>
-       <div id="mountBar"></div><div id="ride" hidden></div>
      </div>
      <div id="controls"><button id="talk">${icon('chat')} <kbd>Enter</kbd> Chat</button></div>
     </div>
     <div id="dock">
-      <div id="quick">${quick}</div><div id="touch"><button id="boost" class="plate" aria-label="Boost">»</button><button id="jump" aria-label="Jump or ascend" class="plate">${icon('up')}</button><button id="lower" aria-label="Descend" class="plate">${icon('down')}</button></div>
+      <div id="quick">${quick}</div>
+      <div id="mountBar"></div>
+      <div id="touch">
+        <button id="boost" class="plate" aria-label="Boost" title="Boost · Shift">${icon('boost')}<kbd>Shift</kbd></button>
+        <button id="jump" aria-label="Jump" class="plate">${icon('up')}<kbd>Space</kbd></button>
+        <button id="lower" aria-label="Descend" title="Descend · C" class="plate">${icon('down')}<kbd>C</kbd></button>
+      </div>
+      <button id="ride" hidden data-skill="6" aria-label="Dismount" title="Dismount · F">${icon('dismount')}<kbd>F</kbd></button>
       <div id="xp"><i></i><b></b></div>
     </div>
   </div>
@@ -158,6 +165,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     <div id="overlay" hidden><section id="panel" role="dialog" aria-modal="true" aria-labelledby="title"><header><h2 id="title"></h2>${closeButton('Close', 'id="close"')}</header><article id="content"></article></section></div>`
   new FullscreenManager(view.resize, signal)
   const payouts = questRewards(signal, () => view.options.reduced)
+  const movie = cinema(link, view, signal, payouts.resume, () => modal())
   const tracked = tracker($<HTMLSelectElement>('trackedQuest'), $('questFrame'), () => view.options.reduced)
   $('foldQuest').onclick = () => {
     const folded = app.classList.toggle('folded')
@@ -326,6 +334,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     chat.receive({ name, text })
   }
   function notify(text: string) {
+    if (movie.active()) return
     const item = document.createElement('div')
     item.textContent = text
     $('notifications').append(item)
@@ -426,7 +435,8 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     if (id === 'story') {
       const s = stories[j.stage]
       if (!s) return
-      if (j.accepted && j.count >= s.total) {
+      if ((j.accepted || s.target) && j.count >= s.total) {
+        view.world.nav.cancel()
         navigator.cancel(link.hero)
         return link.act('journal', 'report:' + j.stage)
       }
@@ -440,6 +450,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
       i = Number(n),
       c = j[k]
     if (ready(c, k, i)) {
+      view.world.nav.cancel()
       navigator.cancel(link.hero)
       return link.act('journal', k + ':' + c.key + ':' + i)
     }
@@ -505,7 +516,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
       <div id="connectionError"></div><strong>Visible Remote Peers</strong><div id="visiblePeers" data-scrollable="true"></div>
       </section><div id="networkPill"></div><h3>Controls</h3>
       <div class="controls"><b>Status / Skills</b><span>C / K</span><b>Move / sprint</b><span>WASD / Shift</span><b>Auto / Social</b><span>Z / O</span><b>Town interaction</b><span>Tap E</span><b>Turn / look</b><span>Q / E or drag</span><b>Zoom</b><span>Scroll</span>
-      <b>Jump / ascend</b><span>Space</span><b>Descend</b><span>C</span><b>Mount / dismount</b><span>F</span><b>Attack / skills</b><span>R / 1–5</span><b>Mount skills</b><span>G / T</span><b>Collect loot</b><span>L</span><b>Gather / potion</b><span>G or Shift + G / H</span><b>Walk / select</b><span>Click</span><b>Cycle / clear</b><span>Tab / Esc</span><b>Bag / journal / map / stables</b><span>B or I / J / M / V</span></div>
+      <b>Movie Mode / restore UI</b><span>Alt + H / Esc</span><b>Movie touch</b><span>Drag lower left to move, hold right edge to climb or descend</span><b>Jump / ascend</b><span>Space</span><b>Descend</b><span>C</span><b>Mount / dismount</b><span>F</span><b>Attack / skills</b><span>R / 1–5</span><b>Mount skills</b><span>G / T</span><b>Collect loot</b><span>L</span><b>Gather / potion</b><span>G or Shift + G / H</span><b>Walk / select</b><span>Click</span><b>Cycle / clear</b><span>Tab / Esc</span><b>Bag / journal / map / stables</b><span>B or I / J / M / V</span></div>
       <h3>Preferences</h3>
       <button id="calm">Reduced motion and flashes · ${view.options.reduced ? 'On' : 'Off'}</button><button id="sound">Sound · ${muted ? 'Off' : 'On'}</button><button id="detail">Graphics · ${view.input.quality === 1 ? 'High' : 'Performance'}</button><button id="characters">Create New Character / Switch</button><button data-act="unstuck">Unstuck</button><button data-act="return">Return to Windreach</button>`
     if (tab === 'settings') {
@@ -841,6 +852,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
   )
   const social = socialUI(link, view, (name) => (name ? chat.whisper(name) : talk()), signal)
   const modal = () =>
+    link.needsReload ||
     payouts.visible() ||
     expeditions.visible() ||
     link.hero.downed ||
@@ -850,6 +862,12 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     social.inspecting() ||
     !!document.querySelector('#merchant[open]')
   function key(code: string) {
+    if (link.needsReload) return true
+    if (movie.active())
+      return (
+        ['Enter', 'KeyB', 'KeyI', 'KeyJ', 'KeyM', 'KeyV', 'KeyO', 'KeyK'].includes(code) ||
+        (code === 'KeyC' && !link.hero.flying)
+      )
     if (expeditions.visible()) {
       if (code === 'Escape') expeditions.close()
       return true
@@ -930,10 +948,23 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     }
     if (banner > 0 && (banner -= dt) <= 0) $('arrival').hidden = true
     const h = link.hero
+    movie.check()
+    if (link.needsReload) return
     const yaw = view.input.yaw
+    const mounted = h.riding >= 0
+    if (app.classList.contains('mounted') !== mounted || app.classList.contains('airborne') !== h.flying) {
+      app.classList.toggle('mounted', mounted)
+      app.classList.toggle('airborne', h.flying)
+      hide('ride', !mounted)
+      const lift = h.flying ? 'Ascend' : 'Jump'
+      $('jump').setAttribute('aria-label', lift)
+      $('jump').title = lift + ' · Space'
+      elapsed = 1
+    }
     for (const e of link.events) {
       if (e.questReward) {
         if (e.actor === h.id) {
+          $('notifications').replaceChildren()
           payouts.push(h, e.questReward)
           elapsed = 1
         }
@@ -1061,7 +1092,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     const dest =
       navigator.destination ??
       (story
-        ? h.journal!.count >= story.total
+        ? !story.target && h.journal!.count >= story.total
           ? town[0]
           : story.objectiveTarget
         : bridle
@@ -1151,18 +1182,13 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
       bar.innerHTML = actions
         .map(
           (id, j) =>
-            `<button style="--ready:${100 * (1 - h.mountCD[j] / signatures[id].cd)}%" data-cast="${j}" ${h.mountCD[j] ? 'disabled' : ''}>${j ? 'T' : 'G'} · ${signatures[id].name} ${h.mountCD[j] ? Math.ceil(h.mountCD[j]) + 's' : ''}</button>`,
+            `<button data-cast="${j}" aria-label="${signatures[id].name}" title="${signatures[id].name} · ${j ? 'T' : 'G'}" ${h.mountCD[j] ? 'disabled' : ''}>
+              <i>${icon(id === 13 || id === 5 ? 'swoop' : j ? 'stars' : 'wing')}${h.mountCD[j] ? '<b>' + Math.ceil(h.mountCD[j]) + '</b>' : ''}</i>
+              <span>${signatures[id].name}</span><kbd>${j ? 'T' : 'G'}</kbd></button>`,
         )
         .join('')
     }
     if (tab) refresh(h)
-    if ($('ride').hidden !== h.riding < 0) $('ride').hidden = h.riding < 0
-    set(
-      'ride',
-      h.flying
-        ? 'Space Ascend　C Descend　Shift Boost　F Dismount'
-        : 'Space Jump　Shift Gallop　F Dismount',
-    )
     social.update()
     set(
       'grit',
@@ -1230,7 +1256,6 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
               : q.task +
                 (q.count > 1 || (h.quest === 6 && !lesson(h)) ? '　' + h.progress + '/' + q.count : ''),
     )
-    app.classList.toggle('mounted', h.flying)
     assist.update()
     set('quantity', String(h.potions + h.greater))
     label(
@@ -1246,7 +1271,11 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     hide('heading', !dest)
     $('quest').classList.toggle('routing', navigator.active)
     hide('stopRoute', !navigator.active)
-    const title = story ? 'Auto-Quest' : navigator.active ? 'Cancel navigation' : 'Click to Auto-Navigate'
+    const title = story
+      ? story.name + ' · ' + story.task + ' · Auto-Quest'
+      : navigator.active
+        ? 'Cancel navigation'
+        : 'Click to Auto-Navigate'
     if ($('quest').title !== title) $('quest').title = title
     const meters = dest ? Math.round(distance(h, dest)) + ' m' : ''
     set('goal', pin || story || navigator.active ? '' : meters)
@@ -1256,7 +1285,9 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
         ? 'Tap to guide'
         : story
           ? h.journal!.count >= story.total
-            ? '✓ Tap to claim'
+            ? story.target
+              ? 'Completing…'
+              : '✓ Tap to claim'
             : story.region.name + ' · J'
           : navigator.active
             ? navigator.mode === 'hunt'
@@ -1273,9 +1304,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
                 ')'
               : 'Navigating → ' + navigator.label + ' · ' + meters
             : reporting
-              ? (navigator.reportNpc === 2 ? '✓ Flight complete' : '✓ Hunt complete') +
-                ' · Visit ' +
-                town[navigator.reportNpc].name
+              ? '✓ Flight complete' + ' · Visit ' + town[navigator.reportNpc].name
               : '➤ Auto-Navigate',
     )
     if (dest) {
@@ -1358,6 +1387,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     return Math.max(-158, Math.min(158, x))
   }
   return {
+    movie,
     key,
     social,
     assist,

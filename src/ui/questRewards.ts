@@ -95,11 +95,14 @@ export function questRewards(signal: AbortSignal, reduced: () => boolean) {
   }
   return {
     visible: () => dialog.open,
+    resume() {
+      if (queue.length && !dialog.open) show()
+    },
     push(h: Hero, reward: QuestReward) {
       if (seen.has(reward.id)) return
       seen.add(reward.id)
       queue.push({ reward, tiles: rewards(h, reward) })
-      if (queue.length === 1) show()
+      if (queue.length === 1 && !document.body.classList.contains('movieMode')) show()
     },
   }
 }

@@ -5,6 +5,8 @@ import { chromium } from 'playwright'
 import { database, alice, bob } from './postgres.ts'
 import { gateway, rendezvous } from './rendezvous.mjs'
 import { verifyPurchase } from './purchases.mjs'
+import { huntReceipts } from './huntCases.ts'
+import { verifyCinema, seedCinema } from './cinema.mjs'
 import { verifyGates } from './gates.mjs'
 import { verifyHud } from './hud.mjs'
 import { seedRewards, verifyRewards, closeReward } from './questRewards.mjs'
@@ -88,6 +90,8 @@ try {
   const presenceOnly = process.argv.includes('--presence')
   const hudPerformance = []
   const shopOnly = process.argv.includes('--shop')
+  const receiptsOnly = process.argv.includes('--receipts')
+  const cinemaOnly = process.argv.includes('--cinema')
   const hudOnly = process.argv.includes('--hud')
   const gatesOnly = process.argv.includes('--gates')
   const rewardsOnly = process.argv.includes('--rewards')
@@ -97,12 +101,13 @@ try {
   const continuity = process.argv.includes('--continuity')
   const dock = process.argv.includes('--dock'),
     ridge = continuity || dock || process.argv.includes('--ridge')
-  const widths =
-    hudOnly || gatesOnly
+  const widths = cinemaOnly
+    ? [1280, 740, 844, 915, 390]
+    : hudOnly || gatesOnly
       ? [740, 844, 915, 390, 1280]
       : mountsOnly
         ? [390, 844, 1280]
-        : shopOnly || continuity || mastery
+        : receiptsOnly || shopOnly || continuity || mastery
           ? [1280]
           : ridge || rewardsOnly
             ? [1280, 844, 390]
@@ -112,7 +117,13 @@ try {
       area = ridge ? regions[widths.indexOf(width)] : undefined,
       uid = mobile && width !== 844 ? crypto.randomUUID() : mobile ? bob : alice,
       name =
-        hudOnly || gatesOnly ? 'Rider' + width : width === 390 ? 'Selene' : mobile ? 'guest7' : 'Kaelen'
+        hudOnly || gatesOnly || cinemaOnly
+          ? 'Rider' + width
+          : width === 390
+            ? 'Selene'
+            : mobile
+              ? 'guest7'
+              : 'Kaelen'
     if (mobile && width !== 844) await db.query('insert into auth.users values($1,true)', [uid])
     await db.query('update auth.users set is_anonymous=true where id=$1', [uid])
     const viewport = { width, height: { 390: 844, 740: 360, 844: 390, 915: 412, 1280: 720 }[width] }
@@ -154,7 +165,10 @@ try {
       token_type: 'bearer',
     })
     const guard = gateway(uid, errors)
-    let liveSocket
+    let receipts = []
+    let liveSocket,
+      delayCheckpoint = false,
+      deliveredLate = false
     await page.routeWebSocket('**/realtime/v1/websocket**', (ws) => {
       liveSocket = ws
       const topics = new Map()
@@ -248,16 +262,29 @@ try {
           return await send(session())
         }
         if (path.startsWith('/functions')) {
-          if (hunt)
-            realmPosts.push({
-              ticks: body.runs?.reduce((n, [len]) => n + len, 0),
-              commands: body.commands?.length,
-              ms: Date.now(),
-            })
+          const checkpoint =
+            hunt && !body.mail
+              ? {
+                  ticks: body.runs.reduce((n, [len]) => n + len, 0),
+                  commands: body.commands.length,
+                  ms: Date.now(),
+                  rewards: [],
+                }
+              : null
+          if (checkpoint) realmPosts.push(checkpoint)
           if (continuity && seeded && body.seq === 1) {
             await page.waitForTimeout(1400)
             assert.equal(await page.evaluate(() => window.spawnFrames.length), 0)
             assert.ok(await page.isVisible('#accountGate'))
+          }
+          if ((cinemaOnly || receiptsOnly) && body.seq === 1 && !seeded) {
+            seeded = true
+            await seedCinema(db, body.id)
+            if (receiptsOnly)
+              await db.query(
+                "update characters set progress=jsonb_set(progress,'{journal,count}','6') where id=$1",
+                [body.id],
+              )
           }
           if (rewardsOnly && body.seq === 1 && !seeded) {
             seeded = true
@@ -330,9 +357,27 @@ try {
           const result = await db.transaction((tx) =>
             (body.mail ? mail : advance)(async (s, p) => (await tx.query(s, p)).rows, uid, body),
           )
+          if (checkpoint)
+            checkpoint.rewards = result.frame.events
+              .filter((e) => e.questReward)
+              .map((e) => e.questReward.id)
           for (const e of (await db.query('delete from events returning *')).rows)
             push(e.topic, 'broadcast', { event: e.event, payload: e.payload, type: 'broadcast' })
           frames++
+          if (receiptsOnly && body.seq === 1) {
+            const first = result.frame.events.find((e) => e.questReward?.id === 'zone:1')
+            assert.ok(first, 'loaded 6/6 did not commit')
+            const remaining = huntReceipts(body.id).filter((e) => e.questReward.id !== 'zone:1')
+            receipts = [first, ...remaining]
+            result.frame.events.push(...remaining)
+          }
+          if (delayCheckpoint && !body.mail) {
+            delayCheckpoint = false
+            const j = result.frame.heroes.find((h) => h.id === body.id).journal
+            assert.deepEqual([j.stage, j.count], [1, 5])
+            await page.waitForFunction(() => window.fixtureHero().journal.stage === 2)
+            deliveredLate = true
+          }
           return await send(result)
         }
         const rows = await db.transaction(async (tx) => {
@@ -419,6 +464,42 @@ try {
       await click('#begin')
       await page.waitForFunction((n) => document.getElementById('name')?.textContent.includes(n), name)
       if (await page.isVisible('#enterFull')) await click('#enterFull button:last-child')
+      if (receiptsOnly) {
+        assert.equal(receipts.length, 20)
+        for (const { questReward: r } of receipts) {
+          const box = page.locator('#questReward[open]')
+          await box.waitFor()
+          assert.equal(await box.getAttribute('data-quest'), r.id)
+          assert.equal(await box.locator('h3').textContent(), r.name)
+          const tiles = await box.locator('li').allTextContents()
+          assert.ok(tiles.includes('+' + r.xp + ' XP') && tiles.includes('+' + r.gold + ' Gold'))
+          await box.getByRole('button', { name: 'OK', exact: true }).click()
+          await page.waitForFunction(
+            (id) => document.querySelector('#questReward[open]')?.dataset.quest !== id,
+            r.id,
+          )
+        }
+        assert.ok(await page.isHidden('#questReward'))
+        assert.equal(await page.textContent('#qname'), 'Icebound sentries')
+        assert.deepEqual(errors, [])
+        console.log('Loaded 6/6 and verified', receipts.length, 'quest modals and OK actions')
+        await page.close()
+        continue
+      }
+      if (cinemaOnly) {
+        await verifyCinema(
+          page,
+          db,
+          errors,
+          () => {
+            delayCheckpoint = true
+          },
+          () => liveSocket.close({ code: 1011, reason: 'tab switch' }),
+        )
+        assert.ok(deliveredLate)
+        await page.close()
+        continue
+      }
       if (gatesOnly) {
         await verifyGates(page, errors)
         await page.close()
@@ -516,27 +597,35 @@ try {
         await click('#auto')
         await page.waitForSelector('#routePill', { state: 'hidden' })
         assert.ok(!(await page.locator('#assist.running').count()))
-        const first = realmPosts.length
+        const first = realmPosts.length,
+          firstRequest = visits.length
         await page.evaluate(() => (window.framesSeen.length = 0))
         await click('#quest')
-        await page.waitForFunction(() => window.fixtureHero().journal.count >= 5, undefined, {
+        await page.waitForFunction(() => window.fixtureHero().journal.stage === 2, undefined, {
           timeout: 70000,
         })
         const fps = await page.evaluate(
           () => (1000 * window.framesSeen.length) / window.framesSeen.reduce((a, b) => a + b, 0),
         )
+        await page.waitForSelector('#questReward[open][data-quest="zone:1"]')
         const saves = realmPosts.slice(first)
-        const calls = saves.filter(
-          (post, i) => post.commands || post.ms - realmPosts[first + i - 1].ms < 24500,
-        ).length
-        await page.waitForFunction(() =>
-          document.querySelector('#routePill').textContent.includes('Returning to Turn-In'),
+        assert.equal(visits.length - firstRequest, saves.length, 'unexpected HTTP traffic during the hunt')
+        // Allow one immediate committed payout and normal 25s saves only.
+        // The first save interval starts at hydration, before control returns to the user.
+        assert.deepEqual(
+          saves.flatMap((post) => post.rewards),
+          ['zone:1'],
         )
+        const calls = saves.filter(
+          (post, i) =>
+            post.commands || (!post.rewards.length && post.ms - realmPosts[first + i - 1].ms < 24500),
+        ).length
         assert.ok(!(await page.locator('#assist.running').count()))
         console.log('Frost Stalker', { width, fps, calls, saves, errors })
         await page.waitForSelector('#routePill', { state: 'hidden', timeout: 40000 })
-        assert.equal(await page.innerText('#zone'), 'Sanctuary Haven')
-        await snap('turnin')
+        assert.equal(await page.textContent('#zone'), 'Frostveil Highlands')
+        await snap('field-reward')
+        await closeReward(page, /Tracks in the snow/i)
         for (const k of ['Daily', 'Weekly', 'Monthly']) {
           await click('#questLog')
           await click('[data-cycle=' + k + ']')
@@ -677,7 +766,8 @@ try {
         if (dock) {
           await page.waitForFunction(() => Number(document.querySelector('#online').textContent) > 0)
           await page.keyboard.press('j')
-          await page.locator('[data-claim="accept:0"]').click()
+          // Eligible chapters are accepted on hydration.
+          assert.equal(await page.evaluate(() => window.fixtureHero().journal.accepted), true)
           await page.locator('[data-claim="report:0"]').waitFor()
           await snap('dispatch')
           for (const tab of ['Daily', 'Weekly', 'Monthly']) {
@@ -714,10 +804,14 @@ try {
               .map((id) => document.getElementById(id).getBoundingClientRect().toJSON())
               .filter((b) => b.height),
           )
-          assert.equal(rects.length, mobile ? 2 : 3)
+          assert.equal(rects.length, 3)
           rects.forEach((b, i) => {
             assert.ok(b.left >= 0 && b.right <= width && b.bottom <= page.viewportSize().height)
-            if (i) assert.ok(rects[i - 1].bottom + 7 <= b.top, JSON.stringify(rects))
+            if (i)
+              assert.ok(
+                rects[i - 1].bottom + 7 <= b.top || rects[i - 1].right + 7 <= b.left,
+                JSON.stringify(rects),
+              )
           })
           const hud = await page.locator('#menuKey').boundingBox()
           for (const [delta, limit] of [

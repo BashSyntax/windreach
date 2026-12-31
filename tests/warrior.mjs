@@ -39,6 +39,7 @@ try {
       },
     )
   await wait('messages', 'Welcome')
+  await page.waitForSelector('#boot', { state: 'hidden' })
   const capture = async (name) => {
     await page.waitForTimeout(440)
     await page.screenshot({ path: 'playtest/' + name + '.png' })
@@ -73,6 +74,7 @@ try {
   await wait('xp', '0 / 100')
   await page.reload()
   await wait('messages', 'Welcome')
+  await page.waitForSelector('#boot', { state: 'hidden' })
   await page.waitForTimeout(600)
   await click(325, 421)
   assert.ok(await page.locator('#social').isHidden())

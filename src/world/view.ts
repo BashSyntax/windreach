@@ -248,6 +248,7 @@ function label(text: string, color: string) {
   const map = new T.CanvasTexture(canvas)
   map.colorSpace = T.SRGBColorSpace
   const sprite = new T.Sprite(new T.SpriteMaterial({ map, depthWrite: false }))
+  sprite.layers.set(1)
   sprite.scale.set(4, 0.667, 1)
   return sprite
 }
@@ -258,6 +259,8 @@ export async function prepareView(canvas: HTMLCanvasElement, terrain: () => Prom
   renderer.shadowMap.type = T.PCFShadowMap
   const scene = new T.Scene()
   const camera = new T.PerspectiveCamera(54, 1, 0.1, 620)
+  // The second render layer contains world-space HUD only.
+  camera.layers.enable(1)
   const magic = spells(scene)
   const light = sky(scene)
   await renderer.compileAsync(scene, camera)
@@ -313,6 +316,7 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
   )
   const signs = skyRings.map((_, i) => label('Ring ' + (i + 1) + '/' + skyRings.length, '#92ffff'))
   const arrow = new T.ArrowHelper(new T.Vector3(1, 0, 0), new T.Vector3(), 3, 0xffda66, 1, 0.65)
+  for (const hint of [marker, beam, arrow]) hint.traverse((o) => o.layers.set(1))
   scene.add(marker, beam, arrow, ...signs)
   const others = new Map<string, ReturnType<typeof rider>>()
   // Static town warriors share the picking path but need only one draw per body.
@@ -330,6 +334,8 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
       new T.MeshBasicMaterial({ color: 0xff2500, transparent: true, depthWrite: false }),
     )
     warning.add(fill)
+    warning.layers.set(1)
+    fill.layers.set(1)
     return { warning, fill }
   }
   const rings: ReturnType<typeof warningRing>[] = []

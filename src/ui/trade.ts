@@ -15,6 +15,7 @@ export function tradeUI(link: Link, announce: (s: string) => void, signal: Abort
   let draft: { id: string; gold: string; items: number[]; unlocking: boolean; submit: boolean } | undefined
   box.onkeydown = (e) => e.stopPropagation()
   return () => {
+    if (document.body.classList.contains('movieMode') || link.needsReload) return
     const event = link.trade
     if (event?.message) {
       announce(event.message)

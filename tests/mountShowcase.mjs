@@ -70,7 +70,11 @@ export async function verifyMounts(page, visits, errors) {
     assert.ok(rects.length > 0)
     rects.forEach((b, i) => {
       assert.ok(b.left >= 0 && b.right <= width && b.top >= 0 && b.bottom <= height, JSON.stringify(rects))
-      if (i) assert.ok(rects[i - 1].bottom + 7 <= b.top, JSON.stringify(rects))
+      if (i)
+        assert.ok(
+          rects[i - 1].bottom + 7 <= b.top || rects[i - 1].right + 7 <= b.left,
+          JSON.stringify(rects),
+        )
     })
     const conflicts = await page.evaluate(() => {
       const skill = document.querySelector('#mountBar button').getBoundingClientRect()

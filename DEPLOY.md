@@ -162,6 +162,12 @@ git push origin main
 
 Setelah Vercel selesai, buka ulang game. Periksa 11 entri Rates / Info dan tombol Ride dari koleksi. Pastikan pemain yang memiliki Skywing atau Aurelion tetap dapat menungganginya setelah memuat ulang halaman.
 
+### Pembaruan quest dan Movie Mode setelah migrasi 012
+
+Tidak ada migrasi SQL baru untuk pembaruan ini. Jalankan `npm test`, `npm run build`, dan `node tests/online.mjs --cinema`. Deploy `npx supabase functions deploy realm` sebelum mendorong cabang `main` ke Vercel. Fungsi ini mengimpor logika pertarungan dan hadiah dari `server/online.ts` dan `src/game.ts`. Muat ulang tab game sesudah kedua deployment selesai.
+
+Periksa hadiah Frost Stalker di Frostveil, lalu muat ulang dan pastikan Icebound sentries aktif jika level mencukupi. Periksa satu checkpoint saat hadiah diberikan, tanpa polling HTTP selama pertarungan biasa. Uji perpindahan tab ketika soket sehat dan ketika soket terputus.
+
 ### Upgrade server yang sudah memakai 001 sampai 004
 
 Cadangkan database dan pastikan sesi lama sudah menyimpan progres. Jika baru memakai 001 dan 002, jalankan 003 terlebih dahulu. Jika 004 belum terpasang, jalankan 004 sebelum 005. Dari root repo, periksa `supabase/.temp/project-ref`, akun GitHub BashSyntax dan `git status`. Perintah berikut memakai proyek Supabase yang sudah ditautkan dan cabang main yang terhubung ke Vercel. Jalankan satu per satu dan lanjutkan hanya jika berhasil.

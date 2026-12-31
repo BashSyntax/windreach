@@ -31,9 +31,13 @@ try {
   await returning(page)
   await page.goto(server.resolvedUrls.local[0])
   const wait = async (id, text) =>
-    page.waitForFunction(([id, text]) => document.getElementById(id).innerText.includes(text), [id, text], {
-      timeout: 16000,
-    })
+    page.waitForFunction(
+      ([id, text]) => document.getElementById(id)?.innerText.includes(text),
+      [id, text],
+      {
+        timeout: 16000,
+      },
+    )
   await wait('messages', 'Welcome')
   const capture = async (name) => {
     await page.waitForTimeout(440)
@@ -47,9 +51,11 @@ try {
   await returning(second, 'Liora')
   await second.goto(server.resolvedUrls.local[0])
   await second.waitForSelector('#messages p')
+  await second.waitForSelector('#boot', { state: 'hidden' })
   await page.bringToFront()
+  await page.waitForSelector('#boot', { state: 'hidden' })
   await capture('two-riders')
-  await page.mouse.click(529, 462)
+  await page.mouse.click(1156, 465)
   await wait('social', 'Liora')
   const action = async (i) => page.locator('[data-social="' + i + '"]').click()
   for (const i of [0, 1]) {

@@ -19,9 +19,9 @@ Open the local URL Vite prints. For a second rider, open the same address in a s
 
 After Titan’s Sanctum, six non-boss kills complete Frontier Patrol for 170 XP and 15 gold. Speak to Elder Kael and choose **Accept Repeatable Bounty** for another lap.
 
-At level 10 open **J → Main** to accept Elder Kael’s first eastern dispatch. Follow the marker to Frostveil, then head south through Embercrag to Astral Spire. Report each of the twelve assignments through the journal. Field elites award a weapon at the end of each region.
+At level 10 open **J → Main** to see Elder Kael’s first eastern dispatch. Follow the marker to Frostveil, then head south through Embercrag to Astral Spire. Report the three scouting assignments through the journal. All nine hunts pay out in the field, including six Frost Stalkers and six Ash Stalkers. Field elites award a weapon at the end of each region.
 
-**J → Daily, Weekly, Monthly** shows the UTC reset countdown. Claim rewards before midnight UTC, Monday midnight UTC or the first of the next month, respectively. Daily claims count toward Dedicated Adventurer I and II. Weekly claims count toward Realm Veteran and Grand Conqueror. Grand Conqueror also requires a Starforged Archon kill that month. The existing character progress JSON stores these records and claim keys. Deploy the realm function and refresh clients together.
+**J → Daily, Weekly, Monthly** shows the UTC reset countdown. Kill and elite contracts pay automatically. Claim other rewards before midnight UTC, Monday midnight UTC or the first of the next month, respectively. Daily claims count toward Dedicated Adventurer I and II. Weekly claims count toward Realm Veteran and Grand Conqueror. Grand Conqueror also requires a Starforged Archon kill that month. The existing character progress JSON stores these records and claim keys. Deploy the realm function and refresh clients together.
 
 Follow the east road beyond Ironwood Plains. At Frostveil, turn south along the marked causeway. Select a zone on **M** to see local NPCs, enemies and resources. **Auto-Travel to Zone** heads to its entry point. Use **Auto-Quest** in **J** to pin an objective. Tap the tracker to travel or claim a finished dispatch, and tap its scroll icon to open the journal. Movement or a tap on the navigation pill cancels the route.
 
@@ -51,6 +51,12 @@ Run `npm run playtest:endgame` with Chrome installed for the desktop and landsca
 2. Open the printed **Phone / LAN URL** on your phone. The game and WebSocket share port 5174 by default. If Wi-Fi changes, use the newly printed address.
 
 Open **☰ Menu** beside the minimap for equipment, inventory, skills, mounts, quests, social requests, the map, fullscreen and settings. The dot signals available upgrades, unused stats or incoming requests. Fullscreen is also available at first launch. On iOS use Share → Add to Home Screen if the browser cannot enter fullscreen. Drag the left stick to move and push to the rim to sprint. Drag outside the controls to orbit and pinch to zoom. Summon a flyer to reveal descent and boost. To restrict a session to this computer, run `npm run dev -- --host 127.0.0.1`.
+
+**Movie Mode** sits beside Menu. Click the frame or press **Alt + H** to hide the HUD and world labels. Tap the eye, press **Alt + H** again or press **Esc** to restore them. On touchscreens drag in the lower left to move, drag elsewhere to orbit and pinch to zoom. Hold the upper or lower part of the right edge to climb or descend. Quest rewards earned during filming appear on restore.
+
+When mounted, use the bottom dock for the mount’s special abilities, boost, jump or flight, and dismount. The combat bar returns when you dismount. Manual loot pickup requires being within five vertical units of the terrain.
+
+Online play saves pending inputs when the tab is hidden. A healthy tab resumes directly. If the session dropped, select **Reload Game** or press **Enter** to reconnect.
 
 ## Local characters and recovery
 
@@ -130,9 +136,9 @@ From level 3, non-boss kills have a 9% Novice Seal chance and a 0.8% regional mo
 Click the **quest card** or open **J → Auto-Quest** to travel to the current objective. The dotted cyan route leads to the glowing waypoint. Click the card again, use WASD, press Esc or click in the world to take over.
 
 - Town routes stop about three blocks in front of the NPC and open the conversation or shop.
-- Guided hunts use your Auto-Assist preferences. When the quota is met, hunting stops and the realm awards the quest immediately. Click **Return to Elder Kael** for a debrief or use **J → Auto-Quest** to continue directly.
+- Guided hunts use your Auto-Assist preferences. When the quota is met, hunting stops and the realm awards the quest immediately. Dismiss **Quest Completed** with **OK**. The next eligible quest appears in the tracker. Start it when ready.
 - Accept the flight lesson at the Stable Master. **F** or the tracker selects an owned flyer or a borrowed Stormwing Sovereign Griffin. Climb to Y 64 and pass through the four numbered rings east of Haven. Click the tracker for a debrief or **J → Auto-Quest** for the next objective.
-- The Trial route stops in front of the arch facing the Titan, with Auto off. Walk in when ready.
+- The Trial tracker starts the Titan hunt. Tap the route pill before the arch to stop and prepare potions.
 
 You arrive south of the fountain. Click the tracker to find Elder Kael in the north, the Quartermaster to the east, the Blacksmith to the west or the Stable Master in the south as quests unlock.
 
@@ -176,6 +182,7 @@ Follow the road east through Verdant Meadow and Ironwood Plains. After flight tr
 | O | Open Social |
 | B / I, J, M, Esc | Inventory and crafting, journal, map, settings or close |
 | Enter | Open or send realm chat |
+| Alt + H | Toggle Movie Mode |
 
 Use **/w Name message** or select a rider and open Whisper. Tap an incoming sender or use **/r message** to reply. Online whispers show **Sending…** until the recipient's client acknowledges them. Tap a failed row to retry.
 
@@ -216,7 +223,9 @@ Assassin fights around 3 blocks from an enemy. Shadow Step closes gaps of up to 
 | `npm test` | Simulation checks and two WebSocket connections using a temporary database |
 | `npm run playtest` | Build, launch an isolated local preview, and drive an installed Chrome with Playwright |
 | `node tests/online.mjs --continuity` | Delay Supabase hydration and compare the first ten seconds of rendered rider positions with the saved Frostveil checkpoint |
-| `node tests/online.mjs --dock` | Check the mounted stack, camera zoom, and quest journal at three screen sizes |
+| `node tests/online.mjs --dock` | Check the riding dock, camera zoom, and quest journal at three screen sizes |
+| `node tests/online.mjs --receipts` | Load a finished Frostveil hunt, then check all 20 field reward dialogs and their OK buttons |
+| `node tests/online.mjs --cinema` | Delay a 5/6 Frostveil checkpoint until the last kill, verify payout in PostgreSQL, measure walking and riding controls, hide and restore UI, and interrupt a hidden tab’s socket at five screen sizes |
 | `node tests/online.mjs --ridge --profile` | Profile 20 seconds of combat per eastern region. Samples list draw calls, triangles, JS heap bytes and live WebGL buffers, followed by P95 and maximum frame times in ms |
 | `node tests/navigation.mjs` | After building, check NPCs, manual override, hunting and safe boss staging in Chrome |
 | `npm run playtest:shadow` | Build, check the splash and Assassin combat in Chrome, capture illustrated HUD cards and compare GPU object counts |
