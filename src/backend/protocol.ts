@@ -1,3 +1,4 @@
+import { zone } from '../world/land.ts'
 import { derived } from '../progression.ts'
 import type { Hero, Motion, ServerMessage, Command, Profile, Snapshot } from '../game.ts'
 import type { Role } from '../classes.ts'
@@ -66,6 +67,7 @@ export type Reply = {
 export const mainTopic = 'windreach:realm:main'
 export const roomTopic = (room: string) =>
   room.startsWith('rift') ? 'windreach:raid:ignis' : 'windreach:dungeon:' + room
+export const peerRoomTopic = (room: string) => roomTopic(room) + ':peers'
 export const elect = (players: readonly string[], leader?: string) =>
   leader && players.includes(leader) ? leader : [...players].sort()[0]
 export function backend(env: {
@@ -87,23 +89,44 @@ export function visualLoadout(h: Hero) {
     slots: h.growth.gear.filter((g) => g.worn).map((g) => [g.slot, g.id, g.tier, g.plus] as const),
   }
 }
-export function presence(h: Hero) {
-  const item = h.growth.gear.find((i) => i.slot === 0 && i.worn)
+// Movement and idle broadcasts retain enough context for a late spawn without
+// sending auth IDs or duplicate world coordinates at the movement cadence.
+export function peerSnapshot(h: Hero, updatedAt = Date.now()) {
+  const maxHP = derived(h).hp
   return {
     entityKind: h.entityKind,
     charId: h.id,
-    visualLoadout: visualLoadout(h),
-    maxHP: derived(h).hp,
+    characterId: h.id,
     nickname: h.name,
     classId: h.role.toLowerCase(),
     level: h.level,
-    weaponTemplateId: item ? h.role.toLowerCase() + '-0-' + item.tier : null,
-    weaponEnhancement: item?.plus ?? 0,
-    activeMountId: h.riding >= 0 ? h.riding : h.equipped,
+    instanceId: h.room || 'overworld',
     zone: h.room || 'main',
+    visualLoadout: visualLoadout(h),
+    activeMountId: h.riding >= 0 ? h.riding : h.equipped,
+    position: wire(h, updatedAt, maxHP),
+    hp: h.hp,
+    maxHP,
   }
 }
-export const wire = (h: Hero, t: number) => [
+export function presence(h: Hero, userId = '', updatedAt = Date.now()) {
+  const item = h.growth.gear.find((i) => i.slot === 0 && i.worn)
+  const meta = peerSnapshot(h, updatedAt)
+  return {
+    ...meta,
+    userId,
+    updatedAt,
+    maxHp: meta.maxHP,
+    x: h.x,
+    y: h.y,
+    z: h.z,
+    yaw: h.yaw,
+    weaponTemplateId: item ? h.role.toLowerCase() + '-0-' + item.tier : null,
+    weaponEnhancement: item?.plus ?? 0,
+    zone: h.room || zone(h.x, h.z),
+  }
+}
+export const wire = (h: Hero, t: number, hp = derived(h).hp) => [
   t,
   Math.round(h.x * 100),
   Math.round(h.y * 100),
@@ -111,8 +134,24 @@ export const wire = (h: Hero, t: number) => [
   Math.round(h.yaw * 1000),
   h.flying ? 2 : h.speed > 0.1 ? 1 : 0,
   h.riding,
-  Math.round((h.hp * 100) / Math.max(1, derived(h).hp)),
+  Math.round((h.hp * 100) / Math.max(1, hp)),
 ]
+export type PresenceMeta = ReturnType<typeof presence>
+// Zone names are presentation labels. Old builds encoded only vault/raid IDs in zone.
+export function instanceRoom(meta: { instanceId?: string; zone?: string }) {
+  if (meta.instanceId) return meta.instanceId === 'overworld' ? '' : meta.instanceId
+  return /^(vault|rift)\d+$/.test(meta.zone ?? '') ? meta.zone! : ''
+}
+export function validWire(p: unknown): p is number[] {
+  return (
+    Array.isArray(p) &&
+    p.length === 8 &&
+    p.every(Number.isFinite) &&
+    Math.abs(p[4]) <= 1e6 &&
+    Math.max(Math.abs(p[1]), Math.abs(p[2]), Math.abs(p[3])) <= 200000 &&
+    [0, 1, 2].includes(p[5])
+  )
+}
 export class Cadence {
   last = -Infinity
   due(now: number, moving: boolean) {

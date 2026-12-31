@@ -34,6 +34,14 @@ export class Link {
       ? [...this.socket.directory.values()].filter((h) => h.entityKind === 'player')
       : this.state.heroes.filter((p) => p.entityKind === 'player' && p.id !== this.hero.id)
   }
+  get diagnostics() {
+    if (this.socket instanceof SupabaseRealtimeTransport) return this.socket.diagnostics
+    return { topic: '/realm', state: this.status, tracked: this.status === 'Online', error: '' }
+  }
+  reconnectRealtime() {
+    if (this.socket instanceof SupabaseRealtimeTransport) this.socket.reconnect()
+    else if (!this.solo) this.socket?.close()
+  }
   get telemetry() {
     if (!this.cloud) return this.status === 'Online' ? 'Local LAN' : this.status
     return (
@@ -43,7 +51,7 @@ export class Link {
       ' · ' +
       (this.socket?.ping ?? 0) +
       ' ms · ' +
-      (this.socket?.online ?? 0) +
+      (this.socket?.online ?? '…') +
       ' online'
     )
   }
@@ -59,7 +67,7 @@ export class Link {
   private connected = false
   get online() {
     return this.cloud
-      ? (this.socket?.online ?? 0)
+      ? (this.socket?.online ?? '…')
       : this.solo
         ? 0
         : this.roster.peers
@@ -89,7 +97,7 @@ export class Link {
           this.connected = true
           this.tick = 0
           if (!this.cloud) sessionStorage.rider = localStorage.rider = m.token
-          this.status = 'Online'
+          this.status = this.cloud ? 'Connecting' : 'Online'
         } else if (m.type === 'state' && m.tick > this.tick) {
           this.tick = m.tick
           this.update(m.data)

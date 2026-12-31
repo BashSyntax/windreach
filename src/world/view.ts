@@ -477,6 +477,7 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
     vfx.cast(e, p, e.target ? body(e.target) : undefined, actor?.jaw)
   }
   function despawn(id: string, v: ReturnType<typeof rider>) {
+    v.root.parent?.removeFromParent()
     v.root.removeFromParent()
     v.magic.dispose()
     v.root.userData.pickMaterial.dispose()
@@ -503,7 +504,12 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
         other = rider(p.role)
         others.set(p.id, other)
         pickable.set(p.id, other)
-        scene.add(other.root)
+        // Keep the world anchor at the network coordinates. Separate only the
+        // rendered models when two riders occupy the same point.
+        const anchor = new T.Group()
+        anchor.name = 'player:' + p.id
+        anchor.add(other.root)
+        scene.add(anchor)
         const volume = new T.Mesh(
           new T.BoxGeometry(1.5, 2.9, 1.5),
           new T.MeshBasicMaterial({ visible: false }),
@@ -516,7 +522,7 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
         other.root.add(tag)
         other.root.userData.tag = tag
         other.root.userData.role = p.role
-        other.root.position.set(p.x, p.y, p.z)
+        anchor.position.set(p.x, p.y, p.z)
       }
       const data = other.root.userData
       if (import.meta.env.VITE_PLAYTEST === 'true')
@@ -531,11 +537,19 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
         data.subtitle.scale.multiplyScalar(0.78)
         other.root.add(data.subtitle)
       }
-      data.tag.position.y = p.riding < 0 ? 3.04 : 4.3
+      data.tag.position.y = p.riding < 0 ? (p.role === 'Mage' ? 3.63 : 3.24) : 4.5
       data.subtitle.position.y = data.tag.position.y - 0.41
-      const overlap = Math.max(0, 1 - distance(p, link.hero) / 2)
-      other.root.position.lerp(aim.set(p.x + overlap * 2, p.y, p.z - overlap * 1.3), ease(dt, 13))
+      const anchor = other.root.parent!
+      const overlap = Math.max(
+        0,
+        1 - Math.hypot(p.x - link.hero.x, p.z - link.hero.z, p.y - link.hero.y) / 1.5,
+      )
+      const y = Math.max(p.y, floorAt(p.x, p.z))
+      anchor.position.set(p.x, y, p.z)
+      other.root.visible = true
+      other.root.position.set(Math.cos(input.yaw) * overlap * 2, 0, Math.sin(input.yaw) * overlap * 2)
       other.update(p, t, dt)
+      anchor.updateMatrixWorld()
       live.add(p.id)
     }
     let used = 0,
@@ -828,15 +842,23 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
     if (import.meta.env.VITE_PLAYTEST === 'true')
       renderer.domElement.dataset.peers = JSON.stringify(
         [...others.values()].map(({ root }) => {
-          const point = root.position.clone()
+          const point = root.getWorldPosition(new T.Vector3())
           point.y += 1.4
           point.project(camera)
           return [
             ((point.x + 1) * innerWidth) / 2,
             ((1 - point.y) * innerHeight) / 2,
-            root.position.x,
-            root.position.z,
+            root.parent!.position.x,
+            root.parent!.position.z,
             root.userData.plus,
+            root.parent!.position.y,
+            root.visible &&
+              root.parent!.parent === scene &&
+              root.userData.tag.visible &&
+              root.userData.subtitle.visible &&
+              root.matrixWorld.elements.every(Number.isFinite) &&
+              root.scale.lengthSq() > 0,
+            root.parent!.name,
           ]
         }),
       )
@@ -860,6 +882,10 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
       vfx.reset()
       local.cast(5)
       local.root.position.copy(pos(link.hero))
+    },
+    remoteVisible(id: string) {
+      const v = others.get(id)
+      return v?.root.visible && v.root.parent?.parent === scene
     },
     ambience,
     world,

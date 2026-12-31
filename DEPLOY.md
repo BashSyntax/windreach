@@ -1,6 +1,6 @@
 # Windreach • Panduan rilis Supabase + Vercel
 
-Gunakan proyek **staging** terpisah untuk pengujian pertama. Vercel menyajikan situs statis dari `dist/`. Supabase menangani Auth, PostgreSQL, Realtime dan satu Edge Function bernama `realm`. Tidak perlu VPS WebSocket. **Jalankan lima migrasi dan deploy fungsi sebelum membuka situs untuk pemain.**
+Gunakan proyek **staging** terpisah untuk pengujian pertama. Vercel menyajikan situs statis dari `dist/`. Supabase menangani Auth, PostgreSQL, Realtime dan satu Edge Function bernama `realm`. Tidak perlu VPS WebSocket. **Jalankan migrasi 001–012 dan deploy fungsi sebelum membuka situs untuk pemain.**
 
 ## 1. Persiapan
 
@@ -10,6 +10,7 @@ Gunakan proyek **staging** terpisah untuk pengujian pertama. Vercel menyajikan s
    npm ci
    npm run build
    npm test
+   npm run playtest:online -- --presence
    npm run playtest:online
    npm run playtest:endgame
    ```
@@ -20,7 +21,7 @@ Gunakan proyek **staging** terpisah untuk pengujian pertama. Vercel menyajikan s
 
 ## 2. Database dan izin
 
-Buka SQL Editor → New query di proyek staging. Tempel isi lengkap masing-masing file dan klik **Run** dalam urutan berikut. Kelima file boleh dijalankan ulang pada skema Windreach yang sama. Buat backup sebelum mengubah database berisi data pemain.
+Buka SQL Editor → New query di proyek staging. Tempel isi lengkap masing-masing file dan klik **Run** dalam urutan berikut. Migrasi dapat dijalankan ulang secara berurutan pada skema Windreach yang sama. Buat backup sebelum mengubah database berisi data pemain.
 
 1. [001_windreach_core_schema.sql](supabase/migrations/001_windreach_core_schema.sql) membuat tabel, indeks unik nickname, view profil publik dan penyimpanan internal.
 2. [002_rls_and_atomic_rpcs.sql](supabase/migrations/002_rls_and_atomic_rpcs.sql) memasang kebijakan akses, fungsi transaksi dan izin channel.
@@ -35,6 +36,7 @@ Buka SQL Editor → New query di proyek staging. Tempel isi lengkap masing-masin
 9. [009_astral_mounts.sql](supabase/migrations/009_astral_mounts.sql) mengizinkan ID tunggangan 10–12 dan menambahkan nilai awal Orb serta penghitung jaminan. Jika 001–008 sudah terpasang, jalankan 009 sebelum memperbarui fungsi realm dan klien.
 10. [010_quest_claims.sql](supabase/migrations/010_quest_claims.sql) melindungi progres quest yang sudah diklaim dari checkpoint lama.
 11. [011_mount_archetypes.sql](supabase/migrations/011_mount_archetypes.sql) menyelaraskan rarity koleksi dan penulisan dari RPC lama tanpa mengubah ID, waktu unlock, atau pilihan mount aktif. Sesudah migrasi, perbarui fungsi `realm` dan klien bersama agar tabel Orb dan skill sama.
+12. [012_realtime_presence_sync.sql](supabase/migrations/012_realtime_presence_sync.sql) menetapkan izin SELECT dan INSERT untuk Presence serta Broadcast di `windreach:realm:main` bagi role `authenticated`, termasuk tamu. Hanya pemilik karakter di instance aktif yang dapat memakai channel pemain `windreach:dungeon:<vaultID>:peers` atau `windreach:raid:ignis:peers`. Pesan sinkronisasi pada channel tanpa akhiran `:peers` tetap dikirim oleh server.
 
 Biarkan hanya skema API yang diperlukan terekspos. Jangan masukkan `wind_private` ke Exposed schemas. Cek hasil dengan query ini. Query pertama harus kosong. Query kedua harus menghasilkan lima nilai `false`.
 
@@ -102,7 +104,8 @@ Gunakan dua akun berbeda. Hubungkan PC melalui Wi-Fi dan ponsel melalui seluler.
 
 - [ ] Tamu baru bisa masuk, membuat hero tiap kelas dan menolak nickname duplikat berbeda kapitalisasi. Pastikan karakter kelima ditolak.
 - [ ] Bind email, verifikasi, tetapkan password, lalu masuk di perangkat kedua. Cek nama, kelas, CP, posisi dan inventaris. Tab lama yang kehilangan sesi harus kembali ke roster.
-- [ ] Uji dua akun di Haven. Ketuk avatar, lalu periksa Social → Online. Kirim pesan dari ponsel dengan Enter dan Send. Terima permintaan pertemanan dan undangan grup.
+- [ ] Di realm kosong, biarkan pemain pertama diam di Sanctuary Haven. Pastikan indikator berubah dari `…` menjadi `1`. Masuk dengan karakter kedua di posisi yang sama. Dalam dua detik setelah sesi kedua terdaftar, kedua layar harus menunjukkan `Online: 2` dan avatar lawan bisa diklik atau diketuk. Periksa Social → Online dan kirim pesan dari ponsel.
+- [ ] Di kedua perangkat buka **Menu → Settings → Connection Diagnostics**. Pastikan host sama, channel `windreach:realm:main`, status `SUBSCRIBED`, Self Tracked `Yes` dan nama pemain lain muncul di `overworld`. Uji **Reconnect Realtime** dan putuskan jaringan sebentar. Saat tersambung kembali, periksa jumlah dan avatar tanpa reload. Bila gagal, catat Last error dan waktu kejadian untuk dibandingkan dengan log Realtime. Jangan membagikan token sesi.
 - [ ] Tawarkan emas dan satu barang. Setelah kedua pihak mengunci dan satu pihak mengonfirmasi, ubah nilai emas. Pastikan kedua kunci hilang. Kunci dan konfirmasi ulang, lalu periksa kedua inventaris dan dua entri audit dengan kunci transaksi yang sama.
 - [ ] Temui Elder Kael, buka Active 1 lalu Passive melalui kartu quest. Kumpulkan tiga tali kekang, ambil Meadow Strider dan lintasi tiga gerbang. Setelah Ironwood dan level 5, temui Stable Master dan lintasi empat cincin. Pastikan tunggangan pinjaman dikembalikan.
 - [ ] Periksa hadiah quest. Di Blacksmith lakukan +1. Periksa satu pengurangan material dan satu entri audit. Uji konfirmasi risiko dengan akun staging.
@@ -120,7 +123,24 @@ Pada roster tujuan klik **Import Local Character**, isi nickname dan kode transf
 
 ## 8. Operasi dan rollback
 
-Checkpoint rutin dikirim setiap 25 detik (sekitar 2,4 POST/menit per pemain), ditambah login, aksi ekonomi, progres penting, perubahan grup dan penyimpanan saat keluar. Posisi, animasi dan chat menggunakan Realtime. Ping mengukur respons Presence setiap 15 detik. Server memvalidasi rangkaian input dengan batas waktu dan menyimpan perubahan monster per karakter. Vault dan Ignis punya checkpoint per instance. Undangan dan ready check menggunakan koordinasi sosial.
+Checkpoint rutin dikirim setiap 25 detik (sekitar 2,4 POST/menit per pemain), ditambah login, aksi ekonomi, progres penting, perubahan grup dan penyimpanan saat keluar. Posisi, animasi dan chat menggunakan Realtime. Ping mengukur waktu sampai server mengakui `track` saat bergabung. Klien mengirim heartbeat Broadcast setiap dua detik saat permainan aktif, termasuk saat pemain diam. Server memvalidasi rangkaian input dengan batas waktu dan menyimpan perubahan monster per karakter. Vault dan Ignis punya checkpoint per instance. Undangan dan ready check menggunakan koordinasi sosial.
+
+### Update Realtime dari migrasi 011 ke 012
+
+Pastikan proyek yang ditautkan sesuai dengan URL Supabase di Vercel, **Allow public access** mati, dan perubahan yang akan dirilis ada di `main`. Jika 001–011 sudah terpasang, jalankan dari root repo.
+
+```sh
+npm test && \
+npm run build && \
+npm run playtest:online -- --presence && \
+npx supabase db query --remote --file supabase/migrations/012_realtime_presence_sync.sql && \
+npx supabase functions deploy realm && \
+git add DEPLOY.md README.md src tests supabase/migrations/012_realtime_presence_sync.sql && \
+git commit -m "Restore private realm presence, peer visibility and reconnect diagnostics" && \
+git push origin main
+```
+
+Tunggu deployment Vercel berstatus **Ready**. Muat ulang kedua perangkat agar memakai versi klien yang sama, lalu ulangi pengujian bagian 6. Saat menelusuri kegagalan, periksa `pg_policies` pada `realtime.messages` untuk `windreach_main_read`, `windreach_write`, `windreach_peers_read` dan `windreach_peers_write`.
 
 ### Update Quartermaster
 
@@ -154,9 +174,10 @@ npx supabase db query --remote --file supabase/migrations/008_checkpoint_equipme
 npx supabase db query --remote --file supabase/migrations/009_astral_mounts.sql
 npx supabase db query --remote --file supabase/migrations/010_quest_claims.sql
 npx supabase db query --remote --file supabase/migrations/011_mount_archetypes.sql
+npx supabase db query --remote --file supabase/migrations/012_realtime_presence_sync.sql
 npx supabase functions deploy realm
-git add DEPLOY.md README.md package.json server src tests supabase/migrations/006_patrol.sql supabase/migrations/007_party_mail.sql supabase/migrations/008_checkpoint_equipment.sql supabase/migrations/009_astral_mounts.sql supabase/migrations/010_quest_claims.sql supabase/migrations/011_mount_archetypes.sql
-git commit -m "Build eleven distinct mounts and align Summon rates, riding and saved rarities"
+git add DEPLOY.md README.md package.json server src tests supabase/migrations
+git commit -m "Update mounts, quests, trading and private realm presence"
 git push origin main
 ```
 

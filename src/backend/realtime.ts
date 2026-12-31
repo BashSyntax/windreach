@@ -1,3 +1,4 @@
+import { floorAt } from '../world/land.ts'
 import { roster } from '../mounts.ts'
 import { presentPlayers, characterId, playerTarget } from '../entities.ts'
 import type { RealtimeChannel } from '@supabase/supabase-js'
@@ -22,10 +23,15 @@ import {
   elect,
   mainTopic,
   presence,
+  peerSnapshot,
+  instanceRoom,
+  validWire,
+  peerRoomTopic,
+  type PresenceMeta,
+  visualLoadout,
   roomTopic,
   Samples,
   type Run,
-  wire,
   type Input,
   type Intent,
   type Reply,
@@ -61,6 +67,8 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
   private main?: RealtimeChannel
   private inbox?: RealtimeChannel
   private zone?: RealtimeChannel
+  private roomPeers?: RealtimeChannel
+  private zoneReady = false
   private room = ''
   private presenceKey = ''
   private available = false
@@ -142,6 +150,8 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
       await this.poll()
     }
     if (!this.hero || this.stopped || this.paused) throw Error('Hydration failed')
+    // Hydrate first so a fast SUBSCRIBED callback always has the authoritative spawn.
+    await this.wake()
     this.receive({
       type: 'state',
       tick: ++this.tick,
@@ -166,7 +176,6 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
 
   private jwt = ''
   ping = 0
-  online = 0
   constructor(store: SupabaseStorageProvider, status: (s: string) => void) {
     this.store = store
     this.id = store.selected!.token
@@ -184,7 +193,7 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
       { signal },
     )
     window.addEventListener('online', () => void this.wake(), { signal })
-    window.addEventListener('offline', () => this.status('Reconnecting'), { signal })
+    window.addEventListener('offline', () => this.fail('CLOSED', 'Network offline'), { signal })
     window.addEventListener(
       'pagehide',
       (event) => {
@@ -193,34 +202,140 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
       },
       { signal },
     )
-    const { data } = this.store.sdk.auth.onAuthStateChange((_event, session) => {
-      this.jwt = session?.access_token ?? ''
+    const { data } = this.store.sdk.auth.onAuthStateChange((event, session) => {
+      if (this.stopped) return
+      const changed = event === 'TOKEN_REFRESHED' || event === 'SIGNED_IN'
+      if (event === 'SIGNED_OUT' || (changed && session && session.user.id !== this.store.user)) {
+        this.jwt = ''
+        this.detach()
+        this.state = 'CLOSED'
+        this.lastError = event === 'SIGNED_OUT' ? 'Signed out' : 'Account changed'
+        this.status('Reconnecting')
+        return
+      }
+      if (changed && session?.access_token && session.user.role === 'authenticated') {
+        const generation = this.generation
+        this.jwt = session.access_token
+        // Do not run auth methods under the SDK's auth event lock.
+        void this.store.sdk.realtime
+          .setAuth(this.jwt)
+          .then(() => {
+            if (!this.stopped && this.hero && !this.available && !this.main && !this.retry) void this.wake()
+          })
+          .catch((e) => {
+            if (generation === this.generation) this.fail('CHANNEL_ERROR', e)
+          })
+      }
     })
     signal.addEventListener('abort', () => data.subscription.unsubscribe(), { once: true })
     void this.wake()
   }
   private waking?: Promise<void>
+  private retry?: ReturnType<typeof setTimeout>
+  private deadline?: ReturnType<typeof setTimeout>
+  private failuresRT = 0
+  private generation = 0
+  private removing: Promise<unknown> = Promise.resolve()
+  private state = 'JOINING'
+  private lastError = ''
+  get diagnostics() {
+    return { state: this.state, tracked: this.available, topic: mainTopic, error: this.lastError }
+  }
+  get online() {
+    if (!this.available) return
+    // Count authenticated presence even while awaiting a usable spawn packet.
+    let count = 1 + this.remotes.size
+    for (const id of this.seen) if (id !== this.id && !this.remotes.has(id)) count++
+    return count
+  }
   private wake() {
-    // Visibility, auth and online events can arrive in the same frame.
     return (this.waking ??= this.connect().finally(() => {
       this.waking = undefined
     }))
   }
-  private async connect() {
-    if (this.stopped) return
-    try {
-      const { data, error } = await this.store.sdk.auth.getSession()
-      if (error || !data.session) throw Error('Sign in required')
-      this.jwt = data.session.access_token
-      if (!this.main || !this.available) await this.store.sdk.realtime.setAuth(this.jwt)
-      if (this.stopped) return
-      this.presenceKey = ''
-      if (!this.main) this.subscribe()
-      else if (this.available && !this.paused && this.hero) this.status('Online')
-      if (!this.hero) this.urgent = true
-    } catch {
-      this.status('Reconnecting')
+  private async authorize() {
+    const sdk = this.store.sdk
+    let {
+      data: { session },
+      error,
+    } = await sdk.auth.getSession()
+    if (!session?.access_token || error || (session.expires_at ?? 0) * 1000 <= Date.now() + 60000) {
+      const refreshed = await sdk.auth.refreshSession()
+      session = refreshed.data.session
+      error = refreshed.error
     }
+    if (
+      error ||
+      !session?.access_token ||
+      session.user.id !== this.store.user ||
+      session.user.role !== 'authenticated' ||
+      !session.expires_at ||
+      session.expires_at * 1000 <= Date.now()
+    )
+      throw error ?? Error('Authenticated session required')
+    if (this.stopped) return
+    this.jwt = session.access_token
+    await sdk.realtime.setAuth(this.jwt)
+  }
+  private async connect() {
+    if (this.stopped || this.retry) return
+    const generation = this.generation
+    try {
+      await this.removing
+      await this.authorize()
+      if (this.stopped || generation !== this.generation || !this.hero) return
+      if (!this.main) {
+        this.state = 'JOINING'
+        this.subscribe()
+        if (this.hero.room) this.join(this.hero.room)
+      } else if (this.available && !this.paused) {
+        this.status('Online')
+        this.sendState('peer_state')
+      }
+    } catch (e) {
+      if (generation === this.generation) this.fail('CHANNEL_ERROR', e)
+    }
+  }
+  private detach() {
+    this.generation++
+    this.available = false
+    this.zoneReady = false
+    clearTimeout(this.deadline)
+    clearTimeout(this.retry)
+    this.retry = undefined
+    const channels = [this.main, this.tell, this.inbox, this.zone, this.roomPeers]
+    this.main = this.tell = this.inbox = this.zone = this.roomPeers = undefined
+    this.room = ''
+    this.seen.clear()
+    for (const id of this.remotes.keys()) this.forget(id)
+    this.removing = Promise.allSettled([
+      this.removing,
+      ...channels.map((c) => c && this.store.sdk.removeChannel(c)),
+    ]).then(() => undefined)
+  }
+  private fail(state: string, reason?: unknown) {
+    if (this.stopped || this.retry) return
+    this.state = state
+    const err = reason as { message?: string; cause?: { reason?: string; message?: string } }
+    const text = err?.cause?.reason || err?.cause?.message || err?.message || String(reason ?? state)
+    this.lastError = String(text)
+      .replace(/eyJ[\w.-]+/g, '[redacted]')
+      .slice(0, 220)
+    this.detach()
+    if (!this.paused) this.status('Reconnecting')
+    const delay = Math.min(30000, 1000 * 2 ** this.failuresRT++) + Math.random() * 300
+    this.retry = setTimeout(() => {
+      this.retry = undefined
+      void this.wake()
+    }, delay)
+  }
+  reconnect() {
+    if (this.stopped) return
+    this.detach()
+    this.failuresRT = 0
+    this.state = 'JOINING'
+    if (!this.paused) this.status('Reconnecting')
+    void Promise.resolve(this.waking).then(() => this.wake())
   }
   private beats = new Map<string, number>()
   get directory() {
@@ -228,29 +343,34 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
   }
   private outfits = new Map<string, string>()
   private forget(key: string) {
+    this.helloReplies.delete(key)
+    this.lastPacket.delete(key)
     this.outfits.delete(key)
     this.remotes.delete(key)
     this.samples.delete(key)
     this.beats.delete(key)
     this.damage.delete(key)
   }
-  private register(meta: ReturnType<typeof presence>) {
-    const key = meta?.charId
+  private register(meta: PresenceMeta | ReturnType<typeof peerSnapshot>, position = meta?.position) {
+    const key = meta?.characterId ?? meta?.charId
     if (
       !characterId(key) ||
       !playerTarget(meta) ||
       key === this.id ||
       !validName(meta.nickname) ||
-      typeof meta.zone !== 'string'
+      (meta.instanceId != null && (typeof meta.instanceId !== 'string' || meta.instanceId.length > 100))
     )
       return
     const role = roles.find((r) => r.toLowerCase() === meta.classId)
     if (!role) return
     const h = this.remotes.get(key) ?? spawn(key, starter(meta.nickname))
-    if (Number.isFinite(meta.maxHP) && meta.maxHP > 0 && meta.maxHP <= 1000000) h.remoteMaxHP = meta.maxHP
+    const maximum = 'maxHp' in meta ? meta.maxHp : meta.maxHP
+    if (Number.isFinite(maximum) && maximum > 0 && maximum <= 1000000) h.remoteMaxHP = maximum
     h.name = meta.nickname
     h.role = role
-    h.room = meta.zone === 'main' ? '' : meta.zone
+    const room = instanceRoom(meta)
+    if (h.room !== room) this.samples.delete(key)
+    h.room = room
     h.level = Number.isInteger(meta.level) ? Math.min(100, Math.max(1, meta.level)) : 1
     const load = meta.visualLoadout
     if (
@@ -290,7 +410,7 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
           Number.isInteger(load.mount) && load.mount >= 0 && load.mount < roster.length ? load.mount : -1
         h.flying = h.riding >= 6
       }
-    } else if (!this.outfits.has(key)) {
+    } else if (!this.outfits.has(key) && 'weaponTemplateId' in meta) {
       const gear = h.growth.gear[0]
       gear.plus = Number.isInteger(meta.weaponEnhancement)
         ? Math.max(0, Math.min(10, meta.weaponEnhancement))
@@ -299,170 +419,257 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
       gear.worn = !!meta.weaponTemplateId
     }
     h.equipped =
-      Number.isInteger(meta.activeMountId) && meta.activeMountId >= 0 && meta.activeMountId < 10
+      Number.isInteger(meta.activeMountId) && meta.activeMountId >= 0 && meta.activeMountId < roster.length
         ? meta.activeMountId
         : -1
 
     if (!this.remotes.has(key)) this.beats.set(key, performance.now())
-    if (
-      !this.samples.has(key) &&
-      'position' in meta &&
-      Array.isArray(meta.position) &&
-      meta.position.length === 8 &&
-      meta.position.every(Number.isFinite)
-    ) {
-      const v = meta.position
-      h.flying = v[5] === 2
-      h.riding = Number.isInteger(v[6]) && v[6] >= 0 && v[6] < roster.length ? v[6] : -1
-      h.hp = ((h.remoteMaxHP ?? derived(h).hp) * Math.max(0, Math.min(100, v[7]))) / 100
-      h.x = v[1] / 100
-      h.y = v[2] / 100
-      h.z = v[3] / 100
-      h.yaw = v[4] / 1000
+    if (!this.samples.has(key)) {
+      const v = position
+      if (validWire(v)) {
+        h.flying = v[5] === 2
+        h.riding = Number.isInteger(v[6]) && v[6] >= 0 && v[6] < roster.length ? v[6] : -1
+        h.hp = ((h.remoteMaxHP ?? derived(h).hp) * Math.max(0, Math.min(100, v[7]))) / 100
+        h.x = v[1] / 100
+        h.y = v[2] / 100
+        h.z = v[3] / 100
+        h.yaw = v[4] / 1000
+      } else if ('x' in meta && [meta.x, meta.z].every((n) => Number.isFinite(n) && Math.abs(n) <= 2000)) {
+        h.x = meta.x
+        h.z = meta.z
+        h.y = Number.isFinite(meta.y) ? meta.y : floorAt(h.x, h.z)
+        h.yaw = Number.isFinite(meta.yaw) ? meta.yaw : 0
+      } else return
+      h.y = Math.max(h.y, floorAt(h.x, h.z))
+      if (Number.isFinite(meta.hp)) h.hp = Math.min(h.remoteMaxHP ?? derived(h).hp, Math.max(0, meta.hp))
     }
     this.remotes.set(key, h)
     return h
   }
+  private helloReplies = new Map<string, string>()
+  private sendState(event: 'peer_hello' | 'peer_state' | 'heartbeat') {
+    if (!this.available || !this.hero || !this.main || this.main.state !== 'joined') return
+    const meta = event === 'heartbeat' ? peerSnapshot(this.hero) : presence(this.hero, this.store.user)
+    void this.main.send({
+      type: 'broadcast',
+      event,
+      payload: { id: this.id, meta, hello: event === 'peer_hello' ? crypto.randomUUID() : undefined },
+    })
+  }
   private subscribe() {
     const sdk = this.store.sdk
     const main = (this.main = sdk.channel(mainTopic, {
-      config: { private: true, presence: { key: this.id }, broadcast: { self: false } },
+      config: { private: true, presence: { key: this.id, enabled: true }, broadcast: { self: false } },
     }))
     const sync = () => {
+      if (this.main !== main) return
       const prior = this.seen
-      const state = main.presenceState<ReturnType<typeof presence>>()
+      const state = main.presenceState<PresenceMeta>()
       this.seen = presentPlayers(state)
       for (const entries of Object.values(state)) {
         for (const meta of entries) {
-          this.register(meta)
+          // A roster sync can replay the original spawn long after a peer moved.
+          if (!this.samples.has(meta?.characterId ?? meta?.charId)) this.register(meta)
         }
       }
       for (const key of prior) if (!this.seen.has(key)) this.forget(key)
     }
     main
+      .on('system', {}, (message) => {
+        if (this.main === main && message?.status === 'error')
+          this.fail('CHANNEL_ERROR', message.message ?? message.reason)
+      })
       .on('presence', { event: 'sync' }, sync)
       .on('presence', { event: 'join' }, ({ newPresences }) => {
-        for (const m of newPresences) this.register(m as unknown as ReturnType<typeof presence>)
+        if (this.main !== main) return
+        for (const m of newPresences) {
+          const meta = m as unknown as PresenceMeta
+          const id = meta?.characterId ?? meta?.charId
+          if (!this.samples.has(id)) this.register(meta)
+        }
       })
       .on('presence', { event: 'leave' }, () => queueMicrotask(sync))
-      .on('broadcast', { event: 'avatar_update' }, ({ payload }) => {
-        if (payload?.id === payload?.meta?.charId) this.register(payload?.meta)
+      .on('broadcast', { event: 'chat' }, ({ payload }) => {
+        if (this.main === main) this.chat(payload)
       })
-      .on('broadcast', { event: 'move' }, ({ payload }) => {
-        const h =
-            payload?.meta && payload.meta.charId === payload.id
-              ? this.register(payload.meta)
-              : this.remotes.get(payload?.id),
-          p = payload?.p
-        if (
-          !h ||
-          !Array.isArray(p) ||
-          p.length !== 8 ||
-          !p.every(Number.isFinite) ||
-          Math.max(...p.slice(1, 4).map(Math.abs)) > 200000
-        )
-          return
-        let history = this.samples.get(h.id)
-        if (!history || Math.hypot(h.x - p[1] / 100, h.z - p[3] / 100, h.y - p[2] / 100) > 12) {
-          history = new Samples()
-          this.samples.set(h.id, history)
-          h.x = p[1] / 100
-          h.y = p[2] / 100
-          h.z = p[3] / 100
-        }
-        this.beats.set(h.id, performance.now())
-        history.push(performance.now(), p)
-        h.flying = p[5] === 2
-        h.speed = p[5] ? 6 : 0
-        h.riding = Number.isInteger(p[6]) && p[6] >= 0 && p[6] < roster.length ? p[6] : -1
-        h.hp =
-          h.remoteMaxHP && Number.isFinite(payload.hp)
-            ? Math.max(0, Math.min(h.remoteMaxHP, payload.hp))
-            : ((h.remoteMaxHP ?? derived(h).hp) * Math.min(100, Math.max(0, p[7]))) / 100
-        if (h.room !== this.hero?.room) return
-        if (h.room) {
-          if (Number.isSafeInteger(payload.damage) && payload.damage >= 0 && payload.damage <= 1000000)
-            this.damage.set(h.id, payload.damage)
-          const r = payload.room
-          if (
-            this.host === h.id &&
-            r &&
-            [1, 2, 3].includes(r.phase) &&
-            [1, 2, 3].includes(r.stage) &&
-            Array.isArray(r.foes) &&
-            r.foes.length <= 12 &&
-            r.foes.every(
-              (row: unknown) =>
-                Array.isArray(row) &&
-                row.length === 4 &&
-                row.every((x) => Number.isFinite(x) && Math.abs(x) < 100000),
-            )
-          ) {
-            this.encounterSample = {
-              at: performance.now(),
-              id: h.room,
-              stage: r.stage,
-              phase: r.phase,
-              foes: r.foes,
-            }
-          }
-        }
-        if (Array.isArray(payload.effects))
-          for (const e of payload.effects.slice(0, 8)) {
-            if (e && Number.isInteger(e.skill) && e.skill >= 0 && e.skill <= 7 && this.effects.length < 64)
-              this.effects.push({
-                actor: h.id,
-                skill: e.skill,
-                stage: [1, 2, 3].includes(e.stage) ? e.stage : 1,
-                target: typeof e.target === 'string' ? e.target : undefined,
-              })
-          }
-        // A peer can animate a pull but cannot credit damage or loot locally.
-        if (!h.room && Array.isArray(payload.mobs))
-          for (const row of payload.mobs.slice(0, 6)) {
-            if (!Array.isArray(row) || row.length !== 4 || !row.slice(1).every(Number.isFinite)) continue
-            const f = this.realm.foes.find((m) => m.id === row[0])
-            if (
-              f &&
-              f.hp &&
-              (!f.aggroTargetId || f.aggroTargetId === h.id) &&
-              Math.hypot(f.home.x - row[1], f.home.z - row[2]) < 42
-            ) {
-              this.observed.set(f.id, {
-                x: row[1],
-                z: row[2],
-                hp: Math.max(0, Math.min(f.max, row[3])),
-                aggroTargetId: h.id,
-                until: performance.now() + 1200,
-              })
-            }
-          }
-      })
-      .on('broadcast', { event: 'chat' }, ({ payload }) => this.chat(payload))
       .on('broadcast', { event: 'raid' }, ({ payload }) => {
-        if (this.remotes.has(payload?.id)) this.remoteRaid = payload.live === true
+        if (this.main === main && this.remotes.has(payload?.id)) this.remoteRaid = payload.live === true
       })
-      .subscribe((state) => {
-        this.available = state === 'SUBSCRIBED'
-        if (this.available) this.presenceKey = ''
-        if (!this.stopped && !this.paused && this.hero)
-          this.status(this.available ? 'Online' : 'Reconnecting')
+    for (const event of ['move', 'state', 'avatar_update', 'peer_state', 'heartbeat', 'peer_hello']) {
+      main.on('broadcast', { event }, ({ payload }) => {
+        if (this.main !== main) return
+        this.receiveMove(payload)
+        if (
+          event === 'peer_hello' &&
+          this.remotes.has(payload?.id) &&
+          typeof payload.hello === 'string' &&
+          payload.hello.length <= 64 &&
+          this.helloReplies.get(payload.id) !== payload.hello
+        ) {
+          this.helloReplies.set(payload.id, payload.hello)
+          this.sendState('peer_state')
+        }
       })
+    }
+    this.deadline = setTimeout(() => {
+      if (this.main === main && !this.available)
+        this.fail('TIMED_OUT', 'Realm join or presence acknowledgement timed out')
+    }, 12000)
+    main.subscribe(async (state, error) => {
+      if (this.main !== main || this.stopped) return
+      if (state !== 'SUBSCRIBED') return this.fail(state, error)
+      if (this.state === 'SUBSCRIBED' || !this.hero) return
+      this.state = state
+      const started = performance.now()
+      try {
+        const result = await main.track(presence(this.hero, this.store.user))
+        if (this.main !== main || this.stopped) return
+        if (result !== 'ok')
+          return this.fail(
+            result === 'timed out' ? 'TIMED_OUT' : 'CHANNEL_ERROR',
+            'Presence track: ' + result,
+          )
+        clearTimeout(this.deadline)
+        this.ping = Math.round(performance.now() - started)
+        this.available = true
+        this.failuresRT = 0
+        if (!this.paused) this.status('Online')
+        this.sendState('peer_hello')
+        this.pingAt = performance.now() + 2000
+      } catch (e) {
+        if (this.main === main) this.fail('CHANNEL_ERROR', e)
+      }
+    })
     this.tell = sdk
       .channel('windreach:tell:' + this.id, { config: { private: true } })
-      .on('broadcast', { event: 'chat' }, ({ payload }) => this.incoming(payload))
-      .on('broadcast', { event: 'receipt' }, ({ payload }) => this.outbox.get(payload?.key)?.(''))
+      .on('broadcast', { event: 'chat' }, ({ payload }) => {
+        if (this.main === main) this.incoming(payload)
+      })
+      .on('broadcast', { event: 'receipt' }, ({ payload }) => {
+        if (this.main === main) this.outbox.get(payload?.key)?.('')
+      })
       .subscribe((state) => {
-        if (state === 'SUBSCRIBED') void this.resumeMail()
+        if (state === 'SUBSCRIBED' && this.main === main) void this.resumeMail()
       })
     this.inbox = sdk
       .channel('windreach:inbox:' + this.id, { config: { private: true } })
       .on('broadcast', { event: 'sync' }, () => {
+        if (this.main !== main) return
         this.sync = true
         this.urgent = true
       })
       .subscribe()
   }
+
+  private receiveMove(payload: {
+    id: string
+    meta?: PresenceMeta | ReturnType<typeof peerSnapshot>
+    p?: number[]
+    hp?: number
+    damage?: number
+    room?: { stage: number; phase: number; foes: number[][] }
+    effects?: Effect[]
+    mobs?: [string, number, number, number][]
+  }) {
+    const id = payload?.id,
+      meta = payload?.meta
+    if (!characterId(id) || id === this.id || (meta && (meta.characterId ?? meta.charId) !== id)) return
+    const p = payload.p ?? meta?.position
+    if (!validWire(p)) return
+    if ((this.lastPacket.get(id) ?? -Infinity) > p[0]) return
+    const h = meta ? this.register(meta, p) : this.remotes.get(id)
+    if (!h) return
+    this.lastPacket.set(id, p[0])
+    const now = performance.now()
+    let history = this.samples.get(id)
+    if (
+      !history ||
+      now - (this.beats.get(id) ?? 0) > 1200 ||
+      Math.hypot(h.x - p[1] / 100, h.z - p[3] / 100, h.y - p[2] / 100) > 12
+    ) {
+      history = new Samples()
+      this.samples.set(id, history)
+      h.x = p[1] / 100
+      h.y = Math.max(floorAt(h.x, p[3] / 100), p[2] / 100)
+      h.z = p[3] / 100
+      h.yaw = p[4] / 1000
+    }
+    this.beats.set(id, now)
+    history.push(now, p)
+    h.flying = p[5] === 2
+    h.speed = p[5] ? 6 : 0
+    h.riding = Number.isInteger(p[6]) && p[6] >= 0 && p[6] < roster.length ? p[6] : -1
+    const hp = payload.hp ?? meta?.hp,
+      max = h.remoteMaxHP ?? derived(h).hp
+    h.hp =
+      typeof hp === 'number' && Number.isFinite(hp)
+        ? Math.max(0, Math.min(max, hp))
+        : (max * Math.min(100, Math.max(0, p[7]))) / 100
+    if (h.room !== this.hero?.room) return
+    if (h.room) {
+      if (
+        typeof payload.damage === 'number' &&
+        Number.isSafeInteger(payload.damage) &&
+        payload.damage >= 0 &&
+        payload.damage <= 1000000
+      )
+        this.damage.set(h.id, payload.damage)
+      const r = payload.room
+      if (
+        this.host === h.id &&
+        r &&
+        [1, 2, 3].includes(r.phase) &&
+        [1, 2, 3].includes(r.stage) &&
+        Array.isArray(r.foes) &&
+        r.foes.length <= 12 &&
+        r.foes.every(
+          (row: unknown) =>
+            Array.isArray(row) &&
+            row.length === 4 &&
+            row.every((x) => Number.isFinite(x) && Math.abs(x) < 100000),
+        )
+      ) {
+        this.encounterSample = {
+          at: performance.now(),
+          id: h.room,
+          stage: r.stage,
+          phase: r.phase,
+          foes: r.foes,
+        }
+      }
+    }
+    if (Array.isArray(payload.effects))
+      for (const e of payload.effects.slice(0, 8)) {
+        if (e && Number.isInteger(e.skill) && e.skill >= 0 && e.skill <= 7 && this.effects.length < 64)
+          this.effects.push({
+            actor: h.id,
+            skill: e.skill,
+            stage: [1, 2, 3].includes(e.stage ?? 0) ? e.stage : 1,
+            target: typeof e.target === 'string' ? e.target : undefined,
+          })
+      }
+    // A peer can animate a pull but cannot credit damage or loot locally.
+    if (!h.room && Array.isArray(payload.mobs))
+      for (const row of payload.mobs.slice(0, 6)) {
+        if (!Array.isArray(row) || row.length !== 4 || !row.slice(1).every(Number.isFinite)) continue
+        const f = this.realm.foes.find((m) => m.id === row[0])
+        if (
+          f &&
+          f.hp &&
+          (!f.aggroTargetId || f.aggroTargetId === h.id) &&
+          Math.hypot(f.home.x - row[1], f.home.z - row[2]) < 42
+        ) {
+          this.observed.set(f.id, {
+            x: row[1],
+            z: row[2],
+            hp: Math.max(0, Math.min(f.max, row[3])),
+            aggroTargetId: h.id,
+            until: performance.now() + 1200,
+          })
+        }
+      }
+  }
+  private lastPacket = new Map<string, number>()
   private observed = new Map<
     string,
     { x: number; z: number; hp: number; aggroTargetId: string; until: number }
@@ -572,7 +779,7 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
     const match = /^\/w\s+(\w+)\s+(.+)/i.exec(text)
     if (match) return void this.sendMail(h.name, match[1], match[2].slice(0, 160), key)
     if (/^\/p /i.test(text)) return void this.sendMail(h.name, '', text.slice(3, 163), key, true)
-    if (!this.available || /^\/[wpr]\b/i.test(text)) return
+    if (!this.available || this.main?.state !== 'joined' || /^\/[wpr]\b/i.test(text)) return
     const payload = { id: h.id, name: h.name, text: text.slice(0, 160) }
     void this.main?.send({ type: 'broadcast', event: 'chat', payload })
     this.receive({ type: 'chat', name: h.name, text: payload.text })
@@ -580,29 +787,50 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
   private join(room: string) {
     if (room === this.room) return
     if (this.zone) void this.store.sdk.removeChannel(this.zone)
+    if (this.roomPeers) void this.store.sdk.removeChannel(this.roomPeers)
+    this.roomPeers = undefined
+    this.zoneReady = false
     this.room = room
     this.damage.clear()
     this.encounterSample = undefined
     this.zone = undefined
     if (!room) return
-    this.zone = this.store.sdk
-      .channel(roomTopic(room), { config: { private: true } })
-      .on('broadcast', { event: 'sync' }, ({ payload }) => {
-        if (payload?.room?.id !== this.room) return
-        const current = this.realm.encounters.rooms.get(room)
-        if (!current) return
-        if (payload.room.won !== current.won || payload.room.stage !== current.stage) {
-          this.sync = true
-          this.urgent = true
-        } else {
-          current.rolls = payload.room.rolls
-          current.winner = payload.room.winner
-          current.hazards = payload.room.hazards
-          current.phase = payload.room.phase
-          current.lootTime = payload.room.lootTime
-        }
+    const generation = this.generation
+    void this.authorize()
+      .then(() => {
+        if (this.stopped || this.room !== room || generation !== this.generation) return
+        const peers = (this.roomPeers = this.store.sdk.channel(peerRoomTopic(room), {
+          config: { private: true, broadcast: { self: false } },
+        }))
+        peers
+          .on('broadcast', { event: 'move' }, ({ payload }) => {
+            if (peers === this.roomPeers && payload?.meta?.instanceId === room) this.receiveMove(payload)
+          })
+          .subscribe((state) => {
+            if (peers === this.roomPeers) this.zoneReady = state === 'SUBSCRIBED'
+          })
+        this.zone = this.store.sdk
+          .channel(roomTopic(room), { config: { private: true } })
+          .on('broadcast', { event: 'sync' }, ({ payload }) => {
+            if (generation !== this.generation || payload?.room?.id !== this.room) return
+            const current = this.realm.encounters.rooms.get(room)
+            if (!current) return
+            if (payload.room.won !== current.won || payload.room.stage !== current.stage) {
+              this.sync = true
+              this.urgent = true
+            } else {
+              current.rolls = payload.room.rolls
+              current.winner = payload.room.winner
+              current.hazards = payload.room.hazards
+              current.phase = payload.room.phase
+              current.lootTime = payload.room.lootTime
+            }
+          })
+          .subscribe()
       })
-      .subscribe()
+      .catch((e) => {
+        if (generation === this.generation) this.fail('CHANNEL_ERROR', e)
+      })
   }
   send(m: Command) {
     if (this.paused || this.stopped) return
@@ -681,11 +909,11 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
           if (!o || o.until < now || f.aggroTargetId === this.id || !f.hp) return f
           return { ...f, ...o }
         })
-      for (const [key, at] of this.beats) if (now - at > 20000) this.forget(key)
-      this.online = this.available ? this.seen.size : 0
+      for (const [key, at] of this.beats) if (now - at > 20000 && !this.seen.has(key)) this.forget(key)
       for (const other of this.remotes.values())
         if (other.room === h.room) {
           this.samples.get(other.id)?.sample(now, other)
+          other.y = Math.max(other.y, floorAt(other.x, other.z))
           frame.heroes.push(other)
         }
       // The host projects shared visuals only. Never feed peer HP or DPS back
@@ -714,25 +942,28 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
           this.outgoing.push({ actor: h.id, skill: e.skill, target: e.target, stage: e.stage })
       frame.events.push(...this.effects.splice(0))
       this.receive({ type: 'state', tick: ++this.tick, ack: this.seq, data: frame })
-      if (this.available && this.main) {
-        if (
-          this.cadence.due(
-            now,
-            this.moving || !!h.speed || !!h.vy || !!this.outgoing.length || !!h.recovery || !!h.room,
-          )
-        ) {
+      if (this.available && this.main?.state === 'joined') {
+        const moving =
+          this.moving || !!h.speed || !!h.vy || !!this.outgoing.length || !!h.recovery || !!h.room
+        if (now >= this.pingAt) {
+          this.pingAt = now + 2000
+          this.sendState('heartbeat')
+        }
+        const channel = h.room ? (this.zoneReady ? this.roomPeers : undefined) : this.main
+        if ((moving || this.wasMoving) && channel?.state === 'joined' && this.cadence.due(now, true)) {
+          this.wasMoving = moving
           const mobs = this.realm.foes
             .filter((f) => f.aggroTargetId === h.id)
             .slice(0, 6)
             .map((f) => [f.id, +f.x.toFixed(2), +f.z.toFixed(2), f.hp])
-          void this.main.send({
+          const { position, ...meta } = peerSnapshot(h)
+          void channel.send({
             type: 'broadcast',
             event: 'move',
             payload: {
               id: h.id,
-              meta: presence(h),
-              hp: h.hp,
-              p: wire(h, Date.now()),
+              meta,
+              p: position,
               effects: this.outgoing.splice(0),
               mobs,
               damage: room?.scores.find((s) => s.id === h.id)?.damage,
@@ -754,21 +985,10 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
         }
         if (now >= this.refreshPresence) {
           this.refreshPresence = now + 250
-          const meta = presence(h),
-            key = JSON.stringify(meta)
-          if (key !== this.presenceKey || now >= this.pingAt) {
-            if (key !== this.presenceKey)
-              void this.main.send({
-                type: 'broadcast',
-                event: 'avatar_update',
-                payload: { id: h.id, meta: { ...meta, position: wire(h, Date.now()) } },
-              })
+          const key = JSON.stringify([h.room, h.level, h.equipped, visualLoadout(h)])
+          if (key !== this.presenceKey) {
+            if (this.presenceKey) this.sendState('peer_state')
             this.presenceKey = key
-            this.pingAt = now + 15000
-            void this.main.track({ ...meta, position: wire(h, Date.now()) }).then((res) => {
-              if (res === 'ok') this.ping = Math.round(performance.now() - now)
-              else this.pingAt = Math.min(this.pingAt, performance.now() + 2000)
-            })
           }
         }
       }
@@ -792,6 +1012,7 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
     }
   }
   private refreshPresence = 0
+  private wasMoving = false
   private outgoing: Effect[] = []
   private checkpointProgress = ''
   private progress(h: Hero) {
@@ -936,7 +1157,7 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
         this.hero = server
         this.realm.heroes.set(this.id, server)
         this.realm.inputs.set(this.id, still())
-        this.join(server.room)
+        if (this.main) this.join(server.room)
       } else {
         // Ride in the collection is a server command. Unlike F it has no
         // predicted movement to carry the new mount into the local simulation.
@@ -981,7 +1202,12 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
         this.realm.encounters.raid = r.raid && !r.won ? r : undefined
         if (r.raid) {
           this.remoteRaid = !r.won
-          void this.main?.send({ type: 'broadcast', event: 'raid', payload: { id: this.id, live: !r.won } })
+          if (this.available && this.main?.state === 'joined')
+            void this.main.send({
+              type: 'broadcast',
+              event: 'raid',
+              payload: { id: this.id, live: !r.won },
+            })
         }
       } else if (!ahead) {
         for (const f of reply.frame.foes) {
@@ -1005,6 +1231,7 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
         }
       if (this.commands.length || this.sync) this.urgent = true
       if (this.available) this.status('Online')
+      else if (initial) this.status('Connecting')
     } catch {
       if (this.stopped) return
       if (!this.available || this.failures > 0) this.status('Reconnecting')
@@ -1031,8 +1258,7 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
     this.stopped = true
     this.stateRevision++
     this.controller.abort()
-    for (const channel of [this.main, this.inbox, this.tell, this.zone])
-      if (channel) void this.store.sdk.removeChannel(channel)
+    this.detach()
     for (const finish of this.outbox.values()) finish('Disconnected')
     this.samples.clear()
   }

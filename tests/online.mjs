@@ -3,6 +3,7 @@
 import { build, preview } from 'vite'
 import { chromium } from 'playwright'
 import { database, alice, bob } from './postgres.ts'
+import { gateway, rendezvous } from './rendezvous.mjs'
 import { verifyPurchase } from './purchases.mjs'
 import { verifyHud } from './hud.mjs'
 import { verifyMounts } from './mountShowcase.mjs'
@@ -31,16 +32,19 @@ const server = await preview({
 })
 const browser = await chromium.launch({ channel: 'chrome' })
 const db = await database()
-let desktop
+let desktop, firstClient
 const active = new Map()
 const sockets = new Map()
+let delayRoster = false
 function push(channel, event, payload) {
   for (const [ws, topics] of sockets) {
     const ref = topics.get('realtime:' + channel)
     if (ref) ws.send(JSON.stringify([ref, null, 'realtime:' + channel, event, payload]))
   }
 }
-const sync = () => push('windreach:realm:main', 'presence_state', Object.fromEntries(active))
+const sync = () => {
+  if (!delayRoster) push('windreach:realm:main', 'presence_state', Object.fromEntries(active))
+}
 
 try {
   const manifest = await (await fetch(base + '/loading-manifest.json')).json()
@@ -67,6 +71,7 @@ try {
   }
   assert.equal(manifest.totalBytes, total)
   console.log('Verified production assets', { count: paths.length, total, compressed })
+  const presenceOnly = process.argv.includes('--presence')
   const hudPerformance = []
   const shopOnly = process.argv.includes('--shop')
   const hudOnly = process.argv.includes('--hud')
@@ -130,6 +135,7 @@ try {
       expires_in: 3600,
       token_type: 'bearer',
     })
+    const guard = gateway(uid, errors)
     let liveSocket
     await page.routeWebSocket('**/realtime/v1/websocket**', (ws) => {
       liveSocket = ws
@@ -150,6 +156,7 @@ try {
           let pos = 7
           const fields = Array.from(data.subarray(1, 6), (n) => data.subarray(pos, (pos += n)).toString())
           const [joinRef, ref, topic, event] = fields
+          guard.broadcast(event)
           const payload = JSON.parse(data.subarray(pos).toString())
           for (const [other, channels] of sockets) {
             const join = channels.get(topic)
@@ -162,11 +169,22 @@ try {
           return
         }
         const [joinRef, ref, topic, event, body] = JSON.parse(data)
+        if (event === 'access_token') guard.refresh(body)
+        if (event === 'phx_leave') {
+          topics.delete(topic)
+          if (key && topic === 'realtime:windreach:realm:main') {
+            active.delete(key)
+            key = undefined
+            sync()
+          }
+        }
         if (event === 'phx_join') {
+          guard.join(topic, body)
           channels.add(topic)
           topics.set(topic, joinRef)
         }
         if (event === 'presence' && body.event === 'track') {
+          guard.track(topic, body.payload)
           key = body.payload.charId
           active.set(key, { metas: [{ ...body.payload, phx_ref: key }] })
           sync()
@@ -180,7 +198,18 @@ try {
             { status: 'ok', response: { postgres_changes: [] } },
           ]),
         )
-        if (event === 'phx_join') ws.send(JSON.stringify([joinRef, null, topic, 'presence_state', {}]))
+        if (event === 'phx_join') {
+          guard.ack(topic)
+          ws.send(
+            JSON.stringify([
+              joinRef,
+              null,
+              topic,
+              'presence_state',
+              topic === 'realtime:windreach:realm:main' && !delayRoster ? Object.fromEntries(active) : {},
+            ]),
+          )
+        }
       })
     })
     await page.route(/\/(auth|rest|functions)\/v1\//, async (route) => {
@@ -368,6 +397,26 @@ try {
       await click('#begin')
       await page.waitForFunction((n) => document.getElementById('name')?.textContent.includes(n), name)
       if (await page.isVisible('#enterFull')) await click('#enterFull button:last-child')
+      if (presenceOnly) {
+        const client = {
+          page,
+          width,
+          errors,
+          audit: guard.audit,
+          disconnect: () => liveSocket.close({ code: 1011, reason: 'fixture outage' }),
+          delayRoster(value) {
+            delayRoster = value
+            if (!value) sync()
+          },
+        }
+        await rendezvous(firstClient, client)
+        if (!firstClient) firstClient = client
+        else {
+          await page.close()
+          await firstClient.page.close()
+        }
+        continue
+      }
       if (shopOnly) {
         await verifyPurchase(page, true)
         const [saved] = (
@@ -1397,6 +1446,7 @@ try {
       assert.equal(rooms.length, 2)
       assert.ok(rooms[0].active_room?.startsWith('rift') && rooms[0].active_room === rooms[1].active_room)
       assert.ok(channels.has('realtime:windreach:raid:ignis'))
+      assert.ok(channels.has('realtime:windreach:raid:ignis:peers'))
       await snap('shared-raid')
       console.log('Two Chrome clients shared whisper and raid', rooms[0].active_room)
       assert.deepEqual(errors, [])

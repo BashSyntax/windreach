@@ -6,12 +6,15 @@ export function playerTarget(h: { entityKind?: EntityKind; isNpc?: boolean }) {
   return h.entityKind === 'player' && !h.isNpc
 }
 export function presentPlayers(
-  rows: Record<string, { charId: string; entityKind?: EntityKind; isNpc?: boolean }[]>,
+  rows: Record<
+    string,
+    { characterId?: string; charId?: string; entityKind?: EntityKind; isNpc?: boolean }[]
+  >,
 ) {
   const ids = new Set<string>()
   for (const metas of Object.values(rows))
     for (const m of metas) {
-      const id = m.charId
+      const id = m?.characterId ?? m?.charId
       if (characterId(id) && playerTarget(m)) ids.add(id)
     }
   return ids

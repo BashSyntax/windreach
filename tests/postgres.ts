@@ -28,6 +28,7 @@ export async function database() {
       '009_astral_mounts',
       '010_quest_claims',
       '011_mount_archetypes',
+      '012_realtime_presence_sync',
     ]) {
       await db.exec(readFileSync('supabase/migrations/' + file + '.sql', 'utf8'))
     }

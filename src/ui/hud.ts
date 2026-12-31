@@ -493,16 +493,57 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     refreshBook?.(h)
     $('panel').scrollTop = 0
     if (tab === 'settings')
-      content.innerHTML = `<div id="networkPill"></div><h3>Controls</h3>
+      content.innerHTML = `<section id="connection">
+      <header><h3>Connection Diagnostics</h3><button id="reconnectRealm">Reconnect Realtime</button></header>
+      <dl><dt>Backend</dt><dd id="backendName"></dd><dt>Channel</dt><dd id="channelName"></dd>
+      <dt>Realtime State</dt><dd id="connectionState"></dd><dt>Self Tracked</dt><dd id="selfTracked"></dd>
+      <dt>Online Count</dt><dd id="onlineCount"></dd></dl>
+      <div id="connectionError"></div><strong>Visible Remote Peers</strong><div id="visiblePeers" data-scrollable="true"></div>
+      </section><div id="networkPill"></div><h3>Controls</h3>
       <div class="controls"><b>Status / Skills</b><span>C / K</span><b>Move / sprint</b><span>WASD / Shift</span><b>Auto / Social</b><span>Z / O</span><b>Town interaction</b><span>Tap E</span><b>Turn / look</b><span>Q / E or drag</span><b>Zoom</b><span>Scroll</span>
       <b>Jump / ascend</b><span>Space</span><b>Descend</b><span>C</span><b>Mount / dismount</b><span>F</span><b>Attack / skills</b><span>R / 1–5</span><b>Mount skills</b><span>G / T</span><b>Collect loot</b><span>L</span><b>Gather / potion</b><span>G or Shift + G / H</span><b>Walk / select</b><span>Click</span><b>Cycle / clear</b><span>Tab / Esc</span><b>Bag / journal / map / stables</b><span>B or I / J / M / V</span></div>
       <h3>Preferences</h3>
       <button id="calm">Reduced motion and flashes · ${view.options.reduced ? 'On' : 'Off'}</button><button id="sound">Sound · ${muted ? 'Off' : 'On'}</button><button id="detail">Graphics · ${view.input.quality === 1 ? 'High' : 'Performance'}</button><button id="characters">Create New Character / Switch</button><button data-act="unstuck">Unstuck</button><button data-act="return">Return to Windreach</button>`
     if (tab === 'settings') {
-      set('networkPill', link.telemetry)
+      updateNetwork()
+      $('reconnectRealm').onclick = () => link.reconnectRealtime()
       if (link.cloud) accountSettings(content, link.cloud)
     }
     elapsed = 1
+  }
+  function updateNetwork() {
+    const connection = link.diagnostics,
+      count = String(link.online)
+    const host = link.cloud
+      ? new URL(link.cloud.url).hostname.replace(/^(.{7}).{5,}(\.supabase\.co)$/, '$1…$2')
+      : ''
+    set('networkPill', link.telemetry)
+    set('backendName', link.cloud ? 'Supabase Online · ' + host : 'Local LAN')
+    set('channelName', connection.topic)
+    set('connectionState', connection.state)
+    set('connectionError', connection.error ? 'Last error · ' + connection.error : '')
+    set('selfTracked', connection.tracked ? 'Yes' : 'No')
+    set('onlineCount', count)
+    const peers = link.state.heroes.filter((p) => p.id !== link.hero.id && view.remoteVisible(p.id))
+    set(
+      'visiblePeers',
+      peers
+        .map(
+          (p) =>
+            p.name +
+            ' · ' +
+            (p.room || 'overworld') +
+            ' · (' +
+            p.x.toFixed(1) +
+            ', ' +
+            p.z.toFixed(1) +
+            ') · ' +
+            Math.hypot(p.x - link.hero.x, p.z - link.hero.z).toFixed(1) +
+            ' m',
+        )
+        .join('\n') || 'None nearby',
+    )
+    $('connection').classList.toggle('waiting', !connection.tracked)
   }
   const viewport = window.visualViewport
   function fitChat() {
@@ -994,7 +1035,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
       el.classList.toggle('major', !!name)
     })
 
-    if (tab === 'settings') set('networkPill', link.telemetry)
+    if (tab === 'settings') updateNetwork()
     stream()
     const q = questFor(h)
     if (!h.validatingQuest) {
@@ -1029,7 +1070,9 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
       prevName = h.name
       set('name', h.name + ' · ' + h.role)
     }
-    set('online', String(link.online))
+    const count = String(link.online)
+    set('online', count)
+    $('online').classList.toggle('waiting', count === '…')
     set('level', String(h.level))
     const stats = derived(h)
     const remaining = points(h),

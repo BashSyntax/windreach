@@ -51,6 +51,9 @@ const ui = hud(link, view, signal)
 if (import.meta.env.VITE_PLAYTEST === 'true')
   Object.assign(window, {
     fixtureHero: () => link.hero,
+    fixtureRefresh: async () => {
+      await link.cloud?.sdk.auth.refreshSession()
+    },
     fixtureCamera: view.input,
     fixtureWorld: () => link.state,
     fixtureRoster: () => link.roster,
