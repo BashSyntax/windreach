@@ -1,3 +1,5 @@
+import { verticalLimit } from './world/gateCollision.ts'
+import { gateRoute, crossesBoundary } from './world/gateRoute.ts'
 import type { Hunt } from './questHunt.ts'
 import { getDesiredCombatRange } from './classes.ts'
 import { rideChoice, lesson, trail, skyRings } from './mounts.ts'
@@ -17,17 +19,6 @@ import {
 import type { Assist } from './assist.ts'
 
 export const staging = { x: arch.x + 4, z: arch.z }
-const eastApproach = { x: 16, z: 0 }
-const road = [
-  staging,
-  { x: -15, z: 0 },
-  eastApproach,
-  { x: 22, z: 0 },
-  { x: 29, z: 0 },
-  meadow,
-  { x: 106, z: 0 },
-  ironwood,
-]
 const heading = (a: Point, b: Point) => Math.atan2(b.x - a.x, a.z - b.z)
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
 type Mode = 'travel' | 'trail' | 'npc' | 'boss' | 'hunt' | 'scout'
@@ -38,45 +29,7 @@ type Hooks = {
   announce: (message: string) => void
 }
 
-// The main road is a chain. Enter and leave on the nearest side of the two flat fields.
-export function route(p: Point, goal: Point): Point[] {
-  if (p.x >= 192 && goal.x < 192 && Math.abs(p.z) > 5) {
-    const bend = { x: 238, z: 0 }
-    return [{ x: 238, z: p.z }, bend, ...route(bend, goal)]
-  }
-  if (goal.x >= 192 && Math.abs(goal.z) > 5 && p.x < 192) {
-    const bend = { x: 238, z: 0 }
-    return [...route(p, bend), bend, { x: 238, z: goal.z }]
-  }
-  if (goal.x >= 192 && p.x >= 192 && Math.abs(goal.z - p.z) > 35)
-    return [
-      { x: 238, z: p.z },
-      { x: 238, z: goal.z },
-    ]
-  const sign = Math.sign(goal.x - p.x)
-  const nodes = road.filter((n) => (n.x - p.x) * sign > 2 && (goal.x - n.x) * sign > 2)
-  if (sign < 0) nodes.reverse()
-  // Side approaches (especially the Quartermaster) must align before crossing the posts.
-  if (goal.x >= 49 && p.x >= 14 && p.x < 21 && Math.abs(p.z) > 1.25) nodes.unshift(eastApproach)
-  if (distance(p, goal) < 35 && p.x > 27 && goal.x > 27) return []
-  // Route crossing segments around the fountain, including north-south arrivals.
-  const result: Point[] = []
-  let from = p
-  for (const to of [...nodes, goal]) {
-    const dx = to.x - from.x,
-      dz = to.z - from.z,
-      len = Math.hypot(dx, dz)
-    const u = -(from.x * dx + from.z * dz) / (len * len)
-    const side = (from.z * dx - from.x * dz) / len
-    if (u > 0 && u < 1 && Math.abs(side) < 5 && len > 5) {
-      const k = (side < 0 ? -7 : 7) / len
-      result.push({ x: -dz * k, z: dx * k })
-    }
-    if (to !== goal) result.push(to)
-    from = to
-  }
-  return result
-}
+export const route = gateRoute
 export class QuestNavigator {
   travelingZone = false
   mode?: Mode
@@ -379,7 +332,9 @@ export class QuestNavigator {
         }
         this.destination = nearest
         this.label = nearest.kind
-        const near = distance(p, nearest) <= Math.max(15, getDesiredCombatRange(p.role))
+        const near =
+          !crossesBoundary(p, nearest) &&
+          distance(p, nearest) <= Math.max(15, getDesiredCombatRange(p.role))
         this.phase = near ? 'engaging' : 'traveling'
         this.auto.guidedWait = true
         if (near && !p.flying && p.riding >= 0) {
@@ -435,7 +390,7 @@ export class QuestNavigator {
     ) {
       mount()
     }
-    if (mode === 'travel' && d < 2.6 && !p.flying && p.riding < 0) {
+    if (mode === 'travel' && !crossesBoundary(p, goal) && d < 2.6 && !p.flying && p.riding < 0) {
       this.hooks.announce(
         this.phase === 'returning' ? 'Elder Kael · Tap the tracker to report' : 'Arrived · ' + this.label,
       )
@@ -463,9 +418,17 @@ export class QuestNavigator {
         return
       }
       if (p.flying && mode !== 'trail') {
-        m.lift = clamp((floorAt(p.x, p.z) + (d < 22 ? 2 : 10) - p.y) * 0.26, -1, 1)
-        if (d < 12 && !this.detour && (mode !== 'boss' || p.x >= staging.x)) {
-          if (p.y - floorAt(p.x, p.z) < 5) {
+        const ground = floorAt(p.x, p.z)
+        m.lift = clamp((ground + (d < 22 ? 2 : this.detour ? 18 : 6) - p.y) * 0.26, -1, 1)
+        // Finish crossing before stopping to descend, including a flight directly over the roof.
+        if (
+          d < 12 &&
+          !crossesBoundary(p, goal) &&
+          verticalLimit(p, ground) <= ground &&
+          !this.detour &&
+          (mode !== 'boss' || p.x >= staging.x)
+        ) {
+          if (p.y - ground < 5) {
             this.airborne = false
             mount()
           }
@@ -486,21 +449,8 @@ export class QuestNavigator {
       else this.hooks.announce('Arrived at Titan’s Sanctum — Prepare potions & engage the Boss when ready!')
       return
     }
-    if (p.flying && !this.detour) this.nodes = []
-    let next = this.nodes[0] ?? goal
-    // Avoid cutting through the arch pillars or town corner posts on diagonal approaches.
+    const next = this.nodes[0] ?? goal
     if (!p.flying) {
-      for (const x of [-22, 22, arch.x])
-        for (const side of [-1, 1]) {
-          const post = { x, z: side * (x === arch.x ? 8 : 5) }
-          if (
-            distance(p, post) < 5 &&
-            distance(next, post) > 2 &&
-            Math.abs(wrap(heading(p, next) - heading(p, post))) < 0.55
-          ) {
-            next = { x: p.x, z: post.z - side * 3 }
-          }
-        }
       const step = heading(p, next)
       if (floorAt(p.x + Math.sin(step) * 1.4, p.z - Math.cos(step) * 1.4) > p.y + 1.26) this.airborne = true
       if (!this.last || distance(this.last, p) > 0.45) {

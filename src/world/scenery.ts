@@ -1,3 +1,5 @@
+import { barriers, gates, along, across } from './gates.ts'
+import { gateways, gateCutaway } from './gatewayModels.ts'
 import { regions, regionAt, ridgeRoad } from './frontier.ts'
 import * as T from 'three'
 import { Batch, shade, leaves, stone } from './mesh.ts'
@@ -7,7 +9,6 @@ import {
   fieldEdge,
   courtyard,
   nest,
-  arch,
   elevationAt,
   keep,
   noise,
@@ -193,6 +194,8 @@ function buildChunk(cx: number, cz: number, lod: number) {
       const radius = Math.hypot(mid - nest.x, mz)
       const paved = courtyard(mid, mz),
         arena = radius <= 41
+      const tile = { x: mid, z: mz }
+      const threshold = gates.some((g) => Math.abs(across(g, tile)) < 12 && Math.abs(along(g, tile)) < 8)
       const dirt = road(mid, mz) || (trail < 1.45 + 0.54 * noise(x * 1.4, z * 1.4) && mz > -33 && mz < 7)
       const l = noise(mid * 0.07, mz * 0.07) * 0.26 + 0.92
       const cliff = h > 30 + noise(mid * 0.088, mz * 0.088) * 6
@@ -267,6 +270,7 @@ function buildChunk(cx: number, cz: number, lod: number) {
         if (j === cz * 24) wall(h - 16, x + w, z + 0.003, x, z + 0.003)
         if (j + lod === (cz + 1) * 24) wall(h - 16, x, z + w - 0.003, x + w, z + w - 0.003)
       }
+      if (threshold) continue
       if (area) {
         if (near) {
           const vein = Math.sin(mid * 0.22 + Math.sin(mz * 0.29) * 0.6) + Math.sin(mz * 0.16)
@@ -368,17 +372,6 @@ function landmarks() {
     r = random(117)
   const { x, z } = keep,
     y = terrain(x, z)
-  for (const s of [-1, 1]) {
-    b.box(x, y + 2.4, z + 10 * s, 22, 4.8, 1.3, 0xc6b397)
-    b.box(x + 10 * s, y + 2.4, z, 1.3, 4.8, 21, 0xc6b397)
-    for (let j = -9; j < 10; j += 2) {
-      b.box(x + j, y + 5, z + 10 * s, 1.15, 1, 1.34, 0xd5c5a6)
-      b.box(x + 10 * s, y + 5, z + j, 1.34, 1, 1.15, 0xd5c5a6)
-    }
-
-    b.box(x + 10 * s, y + 4, z + 11.81, 1.3, 4, 0.08, 0xb32228)
-    b.box(x + 10 * s, y + 4, z + 11.88, 0.3, 3, 0.09, 0xf8b83a)
-  }
   b.box(x, y + 6, z, 11, 12, 10, 0xd1bca0)
   for (const [dx, dz, w, h, flat] of turrets) tower(b, x + dx, y, z + dz, w, h, r, !flat)
   for (let j = -4; j <= 4; j += 2) {
@@ -388,9 +381,6 @@ function landmarks() {
   b.box(x, y + 12, z, 11.4, 0.38, 10.4, 0x6d5b53)
   for (let i = 0; i < 5; i++)
     b.box(x, y + 12.42 + i * 0.5, z, 11.7 - i * 1.8, 0.58, 10.1 - i * 1.62, 0x253c62)
-  b.box(x, y + 1.9, z + 10.67, 3, 3.9, 0.25, 0x382838)
-  b.box(x, y + 4, z + 10.67, 2, 0.98, 0.25, 0x382838)
-  b.box(x, y + 4.8, z + 10.5, 5, 0.48, 1.8, 0x988272)
   // Aqueduct across the Azure Run.
   b.box(4, 5.76, bridge.z, 42, 0.95, 4.6, 0x9e9386)
   for (let i = -16; i < 26; i += 8) {
@@ -420,19 +410,41 @@ export function landscape(scene: T.Scene) {
   scene.add(landmarks())
   const havenObstacles: T.Box3[] = [],
     obstacles: T.Box3[] = []
+  const animateGates = gateways(scene)
+  const gateObstacles = new Set<T.Box3>()
+  for (const b of barriers) {
+    const bounds = new T.Box3(
+      new T.Vector3(b.x - b.w, b.bottom, b.z - b.d),
+      new T.Vector3(b.x + b.w, b.top, b.z + b.d),
+    )
+    gateObstacles.add(bounds)
+    obstacles.push(bounds)
+    if (Math.abs(b.x) < 70 && Math.abs(b.z) < 70) havenObstacles.push(bounds)
+  }
   const updateRidge = ridgeScenery(scene, obstacles)
   const ray = new T.Ray(),
     hit = new T.Vector3()
   function clip(from: T.Vector3, to: T.Vector3) {
     const inHaven = Math.abs(from.x) < 46 && Math.abs(from.z) < 46
-    if (!inHaven && (from.x < 165 || from.x > 340)) return
     ray.origin.copy(from)
     ray.direction.subVectors(to, from).normalize()
     let length = from.distanceTo(to)
+    let blockedAt = Infinity
     for (const box of inHaven ? havenObstacles : obstacles) {
-      if (box.min.z > from.z + 20 || box.max.z < from.z - 20 || box.containsPoint(from)) continue
-      if (ray.intersectBox(box, hit)) length = Math.min(length, Math.max(0.6, hit.distanceTo(from) - 0.35))
+      if (
+        box.min.x > from.x + 20 ||
+        box.max.x < from.x - 20 ||
+        box.min.z > from.z + 20 ||
+        box.max.z < from.z - 20 ||
+        box.containsPoint(from)
+      )
+        continue
+      if (!ray.intersectBox(box, hit)) continue
+      const gap = hit.distanceTo(from)
+      if (inHaven || gateObstacles.has(box)) blockedAt = Math.min(blockedAt, gap)
+      else length = Math.min(length, Math.max(0.6, gap - 0.35))
     }
+    gateCutaway.value = blockedAt < length + 0.3 ? length - 0.1 : 0
     ray.at(length, to)
   }
   const masonry = new Batch(),
@@ -446,17 +458,11 @@ export function landscape(scene: T.Scene) {
     fire.box(x, y + h + 0.9, z, 1.7, 1.2, 1.7, 0xff5c0b)
     fire.box(x, y + h + 1.88, z, 0.86, 1.65, 0.9, 0xffc536)
   }
-  for (let i = 1; i < 16; i++) {
+  // The Sanctum rampart replaces the first and last columns of the ring.
+  for (let i = 2; i < 15; i++) {
     const angle = (i * Math.PI) / 8
     pillar(nest.x + 42 * Math.cos(angle), 42 * Math.sin(angle), i % 2 ? 6 : 12)
   }
-  for (const side of [-1, 1]) {
-    pillar(arch.x, side * 8, 16)
-    for (let i = 0; i < 5; i++) masonry.box(arch.x, y + 11 + i, side * (6 - i), 3, 1.1, 2.6, 0x938698)
-  }
-  masonry.box(arch.x, y + 16, 0, 3, 2, 17, 0x636683)
-  masonry.box(arch.x, y + 17, 0, 3.3, 0.5, 18, 0xd4ac58)
-  fire.box(arch.x, y + 15, 0, 3.4, 2, 1.6, 0xffb532)
   scene.add(
     masonry.mesh(stone),
     fire.mesh(new T.MeshBasicMaterial({ vertexColors: true, color: new T.Color(4, 3, 2) }), false),
@@ -552,6 +558,7 @@ export function landscape(scene: T.Scene) {
   return Object.assign(
     (x: number, y: number, z: number, t: number) => {
       updateRidge(x, z, t)
+      animateGates(x, z, t)
       riderPosition.set(x, y + 1.2, z)
       mist.position.y = Math.sin(t * 4.2) * 0.12
       spray.position.y = 1.17 - ((t * 5) % 2.51)
@@ -582,7 +589,7 @@ function ridgeScenery(scene: T.Scene, obstacles: T.Box3[]) {
         edge = (i % 2 ? 1 : -1) * (35 + 10 * r())
       const u = x + (i % 4 < 2 ? along : edge),
         v = z + (i % 4 < 2 ? edge : along)
-      if (Math.abs(u - x) < 6 || Math.abs(v - z) < 6) continue
+      if (Math.abs(u - x) < 10 || Math.abs(v - z) < 10) continue
       const h = 3 + 9 * r()
       if (index === 0 && i % 3) {
         block(u, v, h * 0.18, h)
@@ -608,17 +615,11 @@ function ridgeScenery(scene: T.Scene, obstacles: T.Box3[]) {
       if (index === 0) {
         block(x + 39, z + side * 39, 3, 16)
         tower(ground, x + 39, y, z + side * 39, 4.8, 14, r, false)
-        for (let k = 0; k < 16; k++) {
-          const u = x - 39 + k * 5,
-            h = 6 + r() * 15
-          block(u, z + side * 50, 3.2, h + 0.75)
-          ground.box(u, y + h / 2, z + side * 50, 6, h, 6, rock)
-          ground.box(u, y + h, z + side * 50, 6.4, 1.5, 6.4, 0xe8f9ff)
-        }
       }
       for (let k = 0; k < 6; k++) {
         const u = x + side * (30 + r() * 2),
           v = z - 26 + k * 10
+        if (Math.abs(v - z) < 9) continue
         block(u, v, 1.55, index === 2 ? 13 : 6)
         if (index === 2) {
           floating.box(u, y + 7, v, 2.7, 10, 2.7, rock)
@@ -645,7 +646,7 @@ function ridgeScenery(scene: T.Scene, obstacles: T.Box3[]) {
       }
       // The paired beacons mark the safe causeway between fields.
       for (const dz of [-50, -44, 44, 50]) {
-        const u = x + side * 4.5
+        const u = x + side * 11
         block(u, z + dz, 0.8, 3.4)
         ground.box(u, y + 1.45, z + dz, 1.5, 2.9, 1.5, rock)
         light.box(u, y + 3, z + dz, 1.1, 0.75, 1.1, color)

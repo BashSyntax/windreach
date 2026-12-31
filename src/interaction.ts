@@ -1,3 +1,4 @@
+import { gateRoute } from './world/gateRoute.ts'
 import { npc, patrolNames, playerTarget } from './entities.ts'
 import * as T from 'three'
 import { spawn, starter, type Motion } from './game.ts'
@@ -19,16 +20,28 @@ export const adventurers = patrolNames.map((name, i) => {
 })
 export class Navigation {
   destination?: Point
+  private planned?: Point
+  private waypoints: Point[] = []
   beacon?: Point
   turn = 0
   cancel() {
-    this.destination = undefined
+    this.destination = this.planned = undefined
+    this.waypoints = []
   }
-  steer(m: Motion, p: Point & { flying?: boolean }, dt: number, rotation: number) {
+  steer(m: Motion, p: Point & { flying?: boolean; y?: number }, dt: number, rotation: number) {
     this.turn += (rotation * 2.32 - this.turn) * (1 - Math.exp(-dt * 13))
     m.yaw += this.turn * dt
-    const d = this.destination
-    if (!d) return
+    if (!this.destination) return
+    if (this.destination !== this.planned) {
+      this.planned = this.destination
+      this.waypoints = gateRoute(p, this.destination)
+    }
+    while (this.waypoints.length && distance(p, this.waypoints[0]) < 1.4) this.waypoints.shift()
+    const d = this.waypoints[0] ?? this.destination
+    if (p.flying && p.y !== undefined && this.waypoints.length && !m.lift) {
+      // Lose altitude before reaching the lintel. Explicit climb input always wins.
+      m.lift = clamp((floorAt(p.x, p.z) + 5 - p.y) * 0.4, -1, 1)
+    }
     const len = distance(p, d)
     if (m.x || m.z || len < 0.36) {
       this.cancel()

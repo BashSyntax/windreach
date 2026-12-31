@@ -334,11 +334,6 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
   }
   const rings: ReturnType<typeof warningRing>[] = []
   const npcs = new Map<string, T.Object3D>()
-  for (const side of [-1, 1]) {
-    const sign = label(side < 0 ? '‹  Sanctum' : 'Meadow  ›', '#ffda86')
-    sign.position.set(side * 22, 30.7, 0)
-    scene.add(sign)
-  }
   const landmarks = [...town, ...portals],
     frustum = new T.Frustum(),
     vp = new T.Matrix4(),
@@ -838,7 +833,11 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
       if (log && log.length < 900) log.push([point.x, point.y, point.z])
     }
     if (import.meta.env.VITE_PLAYTEST === 'true')
-      Object.assign(window, { renderStats: renderer.info.render, orbit: arm })
+      Object.assign(window, {
+        renderStats: renderer.info.render,
+        orbit: arm,
+        gateCameraDistance: camera.position.distanceTo(look),
+      })
     if (import.meta.env.VITE_PLAYTEST === 'true')
       renderer.domElement.dataset.peers = JSON.stringify(
         [...others.values()].map(({ root }) => {

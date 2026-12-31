@@ -45,7 +45,11 @@ export function huntingGround(p: Point) {
   return p.x >= huntBounds.west && p.x <= huntBounds.east && Math.abs(p.z) <= huntBounds.side
 }
 export const courtyard = (x: number, z: number) => Math.max(Math.abs(x), Math.abs(z)) < 22
-export const road = (x: number, z: number) => ridgeRoad(x, z) || (x > -60 && x < 158 && Math.abs(z) < 2.55)
+export const road = (x: number, z: number) =>
+  ridgeRoad(x, z) ||
+  (x > -60 && x < 158 && Math.abs(z) < 2.55) ||
+  (Math.abs(x) < 2.55 && Math.abs(z) < 34) ||
+  (Math.abs(x - keep.x) < 2.55 && z >= -81 && z <= -39)
 export const gate = { x: 106, z: 48 }
 export const ruins = { x: -165, z: -130 }
 export const peaks = { x: 143, z: 138 }
@@ -104,6 +108,18 @@ function elevation(x: number, z: number) {
     Math.max(-60 - x, x - 158, Math.abs(z) - 6),
   )
   h = mix(h, 23.75, 1 - smooth(edge / 15))
+  // Blend only the approaches. The whole width of each threshold is on a single voxel plane.
+  // Keep a level approach in front of the north, south and western exits.
+  const approach = Math.min(
+    Math.max(Math.abs(x) - 13, Math.abs(z) - 34),
+    Math.max(Math.abs(x + 40) - 18, Math.abs(z) - 13),
+  )
+  if (approach < 9) h = mix(23.75, h, smooth(approach / 9))
+  if (Math.abs(x - keep.x) < 14 && z >= keep.z && z < -40) {
+    // A continuous stepped causeway from the Meadow plateau to the lower keep.
+    const grade = mix(15.625, 23.75, smooth((z + 69) / 29))
+    h = mix(grade, h, smooth((Math.abs(x - keep.x) - 7.5) / 6))
+  }
   return Math.round(h / STEP) * STEP
 }
 
@@ -129,8 +145,6 @@ export const turrets = [
   [5, 1, 3.8, 9],
   [0, -4, 5.3, 18],
   [5, -6, 3, 16],
-  [-2.5, 6, 3, 8, 1],
-  [2.5, 6, 3, 8, 1],
 ]
 // Collision and tower construction use the same footprints and roof steps.
 export function floorAt(x: number, z: number) {
@@ -141,7 +155,7 @@ export function floorAt(x: number, z: number) {
     dz = z - keep.z
   const edge = Math.max(Math.abs(dx), Math.abs(dz))
   if (edge < 14) {
-    let top = Math.max(h, edge >= 9.35 && edge < 10.7 ? 20.9 : -1)
+    let top = h
     if (Math.abs(dx) < 5.5 && Math.abs(dz) < 5)
       top = 27.625 + 0.5 * Math.min(5, Math.ceil((5.5 - Math.max(Math.abs(dx), Math.abs(dz) + 0.5)) / 0.9))
     for (const [u, v, w, height, flat] of turrets) {
@@ -165,9 +179,9 @@ export function zone(x: number, z: number) {
   const p = { x, z }
   const region = regionAt(x, z)
   if (region) return region.name
-  if (distance(p, keep) < 28) return 'Sunspire Keep'
+  if (distance(p, keep) < 28 && z <= -75) return 'Sunspire Keep'
   if (distance(p, grove) < 38) return 'Amberwood'
-  if (distance(p, nest) < 47) return 'Titan’s Sanctum'
+  if (distance(p, nest) < 47 && x <= arch.x) return 'Titan’s Sanctum'
   if (courtyard(x, z)) return 'Sanctuary Haven'
   if (fieldEdge(x, z) < 44) return x < 106 ? 'Verdant Meadow' : 'Ironwood Plains'
   if (distance(p, gate) < 36) return 'The East Gate'

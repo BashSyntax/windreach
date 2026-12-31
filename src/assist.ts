@@ -1,3 +1,4 @@
+import { crossesBoundary } from './world/gateRoute.ts'
 import { derived, abilityRank, fee } from './progression.ts'
 import { route } from './questNavigator.ts'
 import { getDesiredCombatRange, isRanged } from './classes.ts'
@@ -31,6 +32,8 @@ export class Assist {
   status = ''
   bridle = false
   target = ''
+  private approach: Point[] = []
+  private goal?: Point
   private anchor?: Point
   private blocked = 0
   private sidestep = 0
@@ -41,6 +44,8 @@ export class Assist {
   private notice = 0
   private cadence = 0
   toggle(p: Hero) {
+    this.approach = []
+    this.goal = undefined
     this.anchor = undefined
     this.blocked = this.sidestep = 0
     this.bridle = false
@@ -53,6 +58,8 @@ export class Assist {
     this.status = 'Searching'
   }
   yield() {
+    this.approach = []
+    this.goal = undefined
     this.anchor = undefined
     this.blocked = this.sidestep = this.wait = 0
     this.pause = 1.2
@@ -121,7 +128,18 @@ export class Assist {
       valid.sort((a, b) => distance(a, p) - distance(b, p))[0]
     this.target = f?.id ?? ''
     const walk = (goal: Point) => {
-      if (!p.flying && p.x < 27 && goal.x >= 49) goal = route(p, goal)[0] ?? goal
+      if (!p.room && !p.flying) {
+        if (
+          !this.goal ||
+          distance(this.goal, goal) > 3 ||
+          (!this.approach.length && crossesBoundary(p, goal))
+        ) {
+          this.goal = { x: goal.x, z: goal.z }
+          this.approach = route(p, goal)
+        }
+        while (this.approach.length && distance(p, this.approach[0]) < 1.6) this.approach.shift()
+        goal = this.approach[0] ?? goal
+      }
       if (distance(goal, p) < 0.001) return
       let heading = Math.atan2(goal.x - p.x, p.z - goal.z)
       if (!this.boss) {
@@ -174,6 +192,7 @@ export class Assist {
       }
       return
     }
+    if (!p.room && crossesBoundary(p, f) && cfg.move) return walk(f)
     const ready = (i: number) =>
       this.cadence <= 0 &&
       cfg.skills &&

@@ -1,3 +1,4 @@
+import { gates, levels, type Gateway } from '../world/gates.ts'
 import { patrolNames } from '../entities.ts'
 import { stories } from '../journal.ts'
 import {
@@ -39,6 +40,60 @@ export const markerLocations: [string, { x: number; z: number }][] = [
   ['Azure Run', { x: 0, z: 100 }],
   ['Windreach Vale', { x: 75, z: 94 }],
 ]
+// Offsets in the 760 px atlas. Keep the short Haven spokes free of text.
+const captions: Record<string, [number, number]> = {
+  Amberwood: [-39, 29],
+  'Sunspire Keep': [0, -25],
+  'Sanctuary Haven': [17, -51],
+  'Verdant Meadow': [-26, 64],
+  'Ironwood Plains': [0, -58],
+  'Titan’s Sanctum': [-31, 40],
+  'East Gate': [42, 33],
+  'Windreach Vale': [31, 37],
+  'Azure Run': [-26, 35],
+}
+type Pin = Point & { gate: Gateway }
+const pins = new WeakMap<HTMLCanvasElement, Pin[]>()
+// Keep the player, objective and gates distinct on a densely populated road.
+// A displaced marker retains a leader to its exact world coordinate.
+function gatePins(
+  size: number,
+  X: (x: number) => number,
+  Z: (z: number) => number,
+  p: Point,
+  goal: Point | undefined,
+  full: boolean,
+) {
+  const placed: Pin[] = []
+  const labels: { x: number; z: number; w: number }[] = []
+  const blocked = [{ x: X(p.x), z: Z(p.z), r: full ? 16 : 20 }]
+  if (goal) blocked.push({ x: X(goal.x), z: Z(goal.z), r: 18 })
+  for (const [name, at] of markerLocations) {
+    if (!full && (at.x === 0 || name === 'Cloudbreak Peaks' || name === 'Windreach Vale')) continue
+    blocked.push({ x: X(at.x), z: Z(at.z), r: 13 })
+    if (full) {
+      const [dx, dy] = captions[name] ?? [0, 28]
+      labels.push({ x: X(at.x) + dx, z: Z(at.z) + dy - 5, w: name.length * 4.8 })
+    }
+  }
+  for (const gate of gates) {
+    const x = X(gate.x),
+      z = Z(gate.z)
+    if (!full && Math.hypot(x - size / 2, z - size / 2) > size * 0.45) continue
+    for (let i = 0; i < 49; i++) {
+      const r = i ? 12 + Math.floor((i - 1) / 12) * 11 : 0,
+        angle = (-i * Math.PI) / 6
+      const q = { x: x + r * Math.cos(angle), z: z + r * Math.sin(angle), gate }
+      if (!full && Math.hypot(q.x - size / 2, q.z - size / 2) > size * 0.45) continue
+      if (labels.some((l) => Math.abs(l.x - q.x) < l.w + 12 && Math.abs(l.z - q.z) < 21)) continue
+      if (blocked.some((b) => distance(b, q) < b.r + 12)) continue
+      blocked.push({ ...q, r: 12 })
+      placed.push(q)
+      break
+    }
+  }
+  return placed
+}
 export function cartography() {
   const sheet = document.createElement('canvas')
   const extent = 400,
@@ -99,7 +154,10 @@ export function cartography() {
   g.moveTo(0, 0)
   g.bezierCurveTo(-30, -24, -42, -74, -16, -68)
   g.lineTo(20, -68)
+  g.lineTo(34, -68)
   g.lineTo(34, -89)
+  g.moveTo(0, -35)
+  g.lineTo(0, 35)
   g.stroke()
   g.strokeStyle = '#feefb5'
   g.lineWidth = 3
@@ -110,6 +168,7 @@ export function cartography() {
     'M-11 9V-6H-6V0H-4V-10L0 -16 4 -10V0H6V-6H11V9H3V3H-3V9Z',
     'M-12 4V-6L-7 -12H7L12 -6V4L7 6V12H-7V6Z',
   ].map((s) => new Path2D(s))
+  const archway = new Path2D('M-10 9V-7H-7V-5H-5V-8L0 -11 5 -8V-5H7V-7H10V9H5V2Q5 -5 0 -5Q-5 -5 -5 2V9Z')
   function draw(
     canvas: HTMLCanvasElement,
     p: Hero,
@@ -164,6 +223,8 @@ export function cartography() {
       oz = full ? 0 : p.z
     const X = (x: number) => size / 2 + (x - ox) * scale
     const Z = (z: number) => size / 2 + (z - oz) * scale
+    const markers = gatePins(size, X, Z, p, goal, full)
+    pins.set(canvas, markers)
     c.fillStyle = '#0f2436'
     c.fillRect(0, 0, size, size)
     c.drawImage(sheet, X(-extent), Z(-extent), diameter * scale, diameter * scale)
@@ -201,29 +262,21 @@ export function cartography() {
         c.font = 'bold 14px Inter'
         c.textAlign = 'center'
         for (const [i, line] of [area.name, 'Lv ' + area.range].entries()) {
-          c.strokeText(line, 0, 42 + i * 16)
-          c.fillText(line, 0, 42 + i * 16)
+          c.strokeText(line, 0, 28 + i * 16)
+          c.fillText(line, 0, 28 + i * 16)
         }
       } else if (full) {
         c.textAlign = 'center'
         c.font = 'bold 16px Inter, sans-serif'
-        const y =
-          at === meadow
-            ? 68
-            : at === ironwood
-              ? -62
-              : name === 'Sanctuary Haven'
-                ? -31
-                : at === gate
-                  ? 51
-                  : 28
-        c.strokeText(name, 0, y)
-        c.fillText(name, 0, y)
+        const [x, y] = captions[name] ?? [0, 28]
+        c.strokeText(name, x, y)
+        c.fillText(name, x, y)
       }
       c.restore()
     }
     for (const group of groups)
       for (const a of group) {
+        if (markers.some((m) => Math.hypot(X(a.x) - m.x, Z(a.z) - m.z) < 20)) continue
         if (('boss' in a && a.boss) || ('wait' in a && a.wait) || a.id === p.id) continue
         c.beginPath()
         const elite = 'boss' in a && 'level' in a && species[a.level]?.elite
@@ -235,9 +288,13 @@ export function cartography() {
       }
     if (!full)
       for (const [i, n] of town.entries()) {
-        c.font = 'bold 22px Inter'
+        c.font = 'bold 19px Inter'
         c.fillStyle = '#ffdd76'
-        c.fillText(i === 3 ? '⚒' : i === 2 ? '♞' : i ? '$' : '!', X(n.x) + (i ? 9 : -18), Z(n.z) - 11)
+        c.fillText(
+          i === 3 ? '⚒' : i === 2 ? '♞' : i ? '$' : '!',
+          X(n.x) + [-24, 11, 9, -25][i],
+          Z(n.z) + [-8, -9, 16, 21][i],
+        )
       }
     if (route?.length) {
       c.save()
@@ -267,7 +324,29 @@ export function cartography() {
       c.restore()
     }
     c.save()
+    for (const m of markers) {
+      c.save()
+      c.beginPath()
+      c.moveTo(X(m.gate.x), Z(m.gate.z))
+      c.lineTo(m.x, m.z)
+      c.strokeStyle = '#ffe299'
+      c.lineWidth = 2
+      c.stroke()
+      c.translate(m.x, m.z)
+      c.lineJoin = 'round'
+      c.lineWidth = 5
+      c.strokeStyle = '#241812'
+      c.fillStyle = '#241812'
+      c.fillRect(-9, -6, 18, 15)
+      c.stroke(archway)
+      c.fillStyle = '#ffd360'
+      c.fill(archway)
+      c.fillStyle = '#fff8d5'
+      c.fillRect(-2, -9, 4, 4)
+      c.restore()
+    }
     c.translate(X(p.x), Z(p.z))
+    if (full) c.scale(0.75, 0.75)
     c.rotate(yaw)
     c.shadowColor = 'black'
     c.shadowBlur = 5
@@ -323,7 +402,7 @@ const fieldNotes: Record<string, [string, string, number[], string]> = {
     'Astral Mount Orb, Ancient Dragon Seal, cores, Phoenix & dragons',
   ],
 }
-export function zoneDetails(i: number) {
+export function zoneDetails(i: number, gateLabel = false) {
   const [name, point] = markerLocations[i],
     r = regions.find((r) => r === point)
   const [range, tag, levels, loot] = fieldNotes[name] ?? [
@@ -352,16 +431,19 @@ export function zoneDetails(i: number) {
       : name === 'Sanctuary Haven'
         ? arrival
         : point === keep
-          ? { x: 34, z: -63 }
+          ? { x: 34, z: -80 }
           : point === grove
             ? { x: -66, z: -47 }
             : point === spire
               ? { x: -22, z: -132 }
               : point
+  const heading = gateLabel
+    ? `<h3 class="here">${name} Gate <span class="gateLevel">· Lv ${range}</span></h3>`
+    : `<h3 class="here">${name}</h3><strong>Lv ${range}</strong> · `
   return {
     name,
     goal,
-    html: `<h3 class="here">${name}</h3><strong>Lv ${range}</strong> · ${tag}
+    html: `${heading}${tag}
  <h4>NPCs</h4>${npcs}<h4>Monsters</h4>${monsters || 'None'}<h4>Resources & drops</h4><p>${loot}</p>`,
   }
 }
@@ -383,13 +465,61 @@ export function atlasPanel(host: HTMLElement, h: Hero) {
     const name = zone(p.x, p.z).replace(/^The /, '')
     return markerLocations.findIndex(([n]) => n === name)
   }
-  select.onchange = () => show(select.selectedIndex)
-  canvas.onclick = (e) =>
+  const label = host.querySelector<HTMLElement>('#zoneNotes')!
+  function hit(e: MouseEvent) {
+    const rect = canvas.getBoundingClientRect()
+    const pos = {
+      x: ((e.clientX - rect.left) * canvas.width) / rect.width,
+      z: ((e.clientY - rect.top) * canvas.height) / rect.height,
+    }
+    const gate = pins
+      .get(canvas)
+      ?.filter((m) => distance(pos, m) < Math.max(14, (12 * canvas.width) / rect.width))
+      .sort((a, b) => distance(pos, a) - distance(pos, b))[0]?.gate
+    // Preserve taps on nearby landmarks even with a larger touch hit area.
+    if (gate) {
+      const marker = pins.get(canvas)!.find((m) => m.gate === gate)!
+      if (
+        markerLocations.some(
+          ([, at]) =>
+            Math.hypot(
+              pos.x - canvas.width * (0.5 + at.x / 650),
+              pos.z - canvas.height * (0.5 + at.z / 650),
+            ) < distance(pos, marker),
+        )
+      )
+        return { gate: undefined, pos }
+    }
+    return { gate, pos }
+  }
+  let selectedGate: Gateway | undefined
+  function describe(g?: Gateway) {
+    const title = label.querySelector('h3')!
+    const text = g ? g.to + ' Gate · Lv ' + levels[g.to] : markerLocations[select.selectedIndex][0]
+    if (title.textContent !== text) {
+      const index = g ? markerLocations.findIndex(([name]) => name === g.to) : select.selectedIndex
+      label.innerHTML = zoneDetails(index, !!g).html
+      label.scrollTop = 0
+    }
+  }
+  canvas.onpointermove = (e) => describe(hit(e).gate ?? selectedGate)
+  canvas.onpointerleave = () => describe(selectedGate)
+  select.onchange = () => {
+    selectedGate = undefined
+    show(select.selectedIndex)
+  }
+  canvas.onclick = (e) => {
+    const { gate, pos } = hit(e)
+    selectedGate = gate
     show(
-      nearest({
-        x: (e.offsetX / canvas.clientWidth - 0.5) * 650,
-        z: (e.offsetY / canvas.clientHeight - 0.5) * 650,
-      }),
+      gate
+        ? markerLocations.findIndex(([name]) => name === gate.to)
+        : nearest({
+            x: (pos.x / canvas.width - 0.5) * 650,
+            z: (pos.z / canvas.height - 0.5) * 650,
+          }),
     )
+    describe(gate)
+  }
   show(nearest(h))
 }

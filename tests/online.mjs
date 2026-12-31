@@ -5,6 +5,7 @@ import { chromium } from 'playwright'
 import { database, alice, bob } from './postgres.ts'
 import { gateway, rendezvous } from './rendezvous.mjs'
 import { verifyPurchase } from './purchases.mjs'
+import { verifyGates } from './gates.mjs'
 import { verifyHud } from './hud.mjs'
 import { seedRewards, verifyRewards, closeReward } from './questRewards.mjs'
 import { verifyMounts } from './mountShowcase.mjs'
@@ -88,6 +89,7 @@ try {
   const hudPerformance = []
   const shopOnly = process.argv.includes('--shop')
   const hudOnly = process.argv.includes('--hud')
+  const gatesOnly = process.argv.includes('--gates')
   const rewardsOnly = process.argv.includes('--rewards')
   const mountsOnly = process.argv.includes('--mounts')
   const hunt = process.argv.includes('--hunt')
@@ -95,20 +97,22 @@ try {
   const continuity = process.argv.includes('--continuity')
   const dock = process.argv.includes('--dock'),
     ridge = continuity || dock || process.argv.includes('--ridge')
-  const widths = hudOnly
-    ? [740, 844, 915, 390, 1280]
-    : mountsOnly
-      ? [390, 844, 1280]
-      : shopOnly || continuity || mastery
-        ? [1280]
-        : ridge || rewardsOnly
-          ? [1280, 844, 390]
-          : [1280, 844]
+  const widths =
+    hudOnly || gatesOnly
+      ? [740, 844, 915, 390, 1280]
+      : mountsOnly
+        ? [390, 844, 1280]
+        : shopOnly || continuity || mastery
+          ? [1280]
+          : ridge || rewardsOnly
+            ? [1280, 844, 390]
+            : [1280, 844]
   for (const width of widths) {
     const mobile = width !== 1280,
       area = ridge ? regions[widths.indexOf(width)] : undefined,
       uid = mobile && width !== 844 ? crypto.randomUUID() : mobile ? bob : alice,
-      name = hudOnly ? 'Rider' + width : width === 390 ? 'Selene' : mobile ? 'guest7' : 'Kaelen'
+      name =
+        hudOnly || gatesOnly ? 'Rider' + width : width === 390 ? 'Selene' : mobile ? 'guest7' : 'Kaelen'
     if (mobile && width !== 844) await db.query('insert into auth.users values($1,true)', [uid])
     await db.query('update auth.users set is_anonymous=true where id=$1', [uid])
     const viewport = { width, height: { 390: 844, 740: 360, 844: 390, 915: 412, 1280: 720 }[width] }
@@ -415,6 +419,11 @@ try {
       await click('#begin')
       await page.waitForFunction((n) => document.getElementById('name')?.textContent.includes(n), name)
       if (await page.isVisible('#enterFull')) await click('#enterFull button:last-child')
+      if (gatesOnly) {
+        await verifyGates(page, errors)
+        await page.close()
+        continue
+      }
       if (rewardsOnly) {
         await verifyRewards(page, db, errors)
         await page.close()

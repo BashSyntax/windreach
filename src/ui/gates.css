@@ -1,0 +1,47 @@
+/* Use the existing guidance stack and yield the zone name while its ribbon is active. */
+#guidance:has(#gateRibbon:not([hidden])) #zone {
+  display: none;
+}
+#gateRibbon {
+  pointer-events: none;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 0.72em;
+  font: 700 clamp(11px, 1.15vw, 16px)/1.22 var(--serif);
+  letter-spacing: 0.052em;
+  text-transform: uppercase;
+  text-shadow: 0 1px 2px var(--ink);
+  background: var(--surface);
+  color: var(--ivory);
+  border-block: var(--frame);
+  box-shadow: var(--bevel);
+  padding: 0.48em 1.6em;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 0.65em) 50%, 100% 100%, 0 100%, 0.65em 50%);
+}
+#gateRibbon[hidden] {
+  display: none;
+}
+#gateRibbon::before,
+#gateRibbon::after {
+  content: '';
+  width: 0.5em;
+  height: 0.5em;
+  flex: none;
+  transform: rotate(45deg);
+  background: var(--gilded);
+  box-shadow: 0 0 6px var(--bronze);
+}
+@media (max-height: 520px) {
+  #gateRibbon {
+    letter-spacing: 0;
+    padding: 0.34em 1em;
+    gap: 0.35em;
+  }
+}
+
+#zoneNotes .gateLevel {
+  white-space: nowrap;
+  font: 700 0.86em var(--sans);
+  color: var(--gold);
+}

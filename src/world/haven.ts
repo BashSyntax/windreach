@@ -1,3 +1,4 @@
+import { gateMaterial } from './gatewayModels.ts'
 import * as T from 'three'
 import { Batch, stone, shade } from './mesh.ts'
 import { type Point, clamp, distance, random } from './land.ts'
@@ -26,28 +27,36 @@ function districts(root: T.Group, obstacles: T.Box3[]) {
   const box = b.box.bind(b)
   for (const side of [-1, 1]) {
     for (const sign of [-1, 1]) {
-      const x = side * 22,
-        z = sign * 5
-      occluder(x, z, 3.2, 3.2, 9.8)
-      box(x, 3.6, z, 2.6, 7.2, 2.6, slate)
-      for (const h of [0.35, 1, 5.6, 7.3]) box(x, h, z, 3.2, 0.46, 3.2, h === 1 ? gold : marble)
-      for (let i = 1; i <= 3; i++) box(x, 5.1 + i * 0.55, z - sign * i, 2.5, 0.57, 2.5, 0x898398)
-      for (let i = 0; i < 4; i++) box(x, 7.7 + i * 0.53, z, 3.6 - i * 0.77, 0.56, 3.6 - i * 0.77, roof)
-      lights.box(x, 9.86, z, 0.5, 0.6, 0.5, gold)
       // Half-timber cottages with stepped roofs, dormers, mullioned windows and chimneys.
       for (const row of [0, 1]) {
-        const cx = side * (row ? 21 : 13),
-          cz = sign * (row ? 13 : 21),
+        // Recess the gatehouses into the wall. Their street faces and the exterior
+        // rampart are flush, so a rider sliding along the wall never meets a lip.
+        const cx = side * (row ? 22 : 15.9),
+          cz = sign * (row ? 15.9 : 22),
+          sx = row ? 3.24 / 7 : 1,
+          sz = row ? 1 : 3.24 / 6,
           height = 5 + row * 1.5
-        occluder(cx, cz, 7.5, 6.4, height + 2.9)
+        const facade =
+          (batch: Batch) => (x: number, y: number, z: number, w: number, h: number, d: number, c: number) =>
+            batch.box(cx + (x - cx) * sx, y, cz + (z - cz) * sz, w * sx, h, d * sz, c)
+        const box = facade(b),
+          windowLight = facade(lights)
+        occluder(cx, cz, 7.5 * sx, 6.4 * sz, height + 2.9)
+        for (const j of [-1, 1]) {
+          const x = row ? cx + side * 3.65 : cx + j * 1.82,
+            z = row ? cz + j * 1.64 : cz + sign * 3.15
+          windowLight(x, 3.84, z, row ? 0.16 : 1.42, 1.71, row ? 1.42 : 0.16, 0xffb44e)
+          box(x, 3.84, z, row ? 0.22 : 0.15, 1.75, row ? 0.15 : 0.22, timber)
+          box(x, 3.19, z, row ? 0.44 : 1.89, 0.25, row ? 1.89 : 0.44, timber)
+        }
         box(cx, height / 2, cz, 7, height, 6, 0xe6cca0)
         for (const dy of [0.45, 3, height]) box(cx, dy, cz, 7.4, 0.34, 6.4, timber)
         for (const dx of [-3.45, 0, 3.45])
           for (const dz of [-3, 3]) box(cx + dx, height * 0.5, cz + dz, 0.34, height, 0.34, timber)
         for (const f of [-1, 1]) {
           for (const y of [1.75, 4.1]) {
-            lights.box(cx + f * 1.85, y, cz - 3 * sign, 1.32, 1.38, 0.18, 0xffad47)
-            lights.box(cx - side * 3.5, y, cz + f * 1.42, 0.18, 1.38, 1.3, 0xffad47)
+            windowLight(cx + f * 1.85, y, cz - 3 * sign, 1.32, 1.38, 0.18, 0xffad47)
+            windowLight(cx - side * 3.5, y, cz + f * 1.42, 0.18, 1.38, 1.3, 0xffad47)
             box(cx + f * 1.85, y, cz - 3.13 * sign, 0.14, 1.55, 0.15, timber)
             box(cx + f * 1.85, y - 0.77, cz - 3.15 * sign, 1.68, 0.21, 0.5, oak)
             box(cx - side * 3.63, y, cz + f * 1.42, 0.16, 1.52, 0.14, timber)
@@ -71,7 +80,7 @@ function districts(root: T.Group, obstacles: T.Box3[]) {
       // Orange lanterns and flower beds.
       for (const [px, pz] of [
         [11, 10],
-        [6, 15],
+        [7.7, 15],
         [16, 9],
       ]) {
         const X = px * side,
@@ -103,65 +112,52 @@ function districts(root: T.Group, obstacles: T.Box3[]) {
       for (const dx of [-1, 1]) box(bx + dx, 0.34, bz, 0.36, 0.66, 1, slate)
       for (let j = -1; j <= 1; j++) box(bx, 0.69, bz + j * 0.31, 3.35, 0.16, 0.28, oak)
       box(bx, 1.17, bz + sign * 0.5, 3.35, 0.64, 0.18, timber)
-      for (let j = 0; j < 8; j++) box(side * (j + 1) * 2.7, 0.63, sign * 22, 0.5, 1.26, 0.5, slate)
-      box(11 * side, 1.24, 22 * sign, 21, 0.22, 0.55, marble)
     }
-    box(side * 22, 7, 0, 2.9, 1.1, 9, slate)
-    // North pavilion and heraldry
-    for (const z of [-19, -23]) {
-      box(side * 4, 3.6, z, 0.98, 7.2, 0.98, marble)
-      for (const h of [1, 6.5]) box(side * 4, h, z, 1.4, 0.47, 1.4, gold)
-    }
-    box(side * 3.9, 4.1, -18.41, 1.64, 4.4, 0.11, 0x173e74)
-    for (const d of [-1, 1]) box(side * 3.9 + d * 0.79, 4.1, -18.32, 0.1, 4.4, 0.08, gold)
-    for (let j = -2; j <= 2; j++)
-      box(side * 3.9, 4 + j * 0.25, -18.3, 1 - Math.abs(j) * 0.34, 0.26, 0.1, gold)
-  }
-  for (let i = 0; i < 5; i++) {
-    box(0, 0.16 + i * 0.3, -21 - i * 0.45, 12 - i * 0.6, 0.32, 6 - i * 0.8, marble)
-    box(0, 7 + i * 0.64, -21, 11.6 - i * 2, 0.7, 6.5, i === 4 ? gold : roof)
   }
   // East apothecary
-  for (const z of [-9, -3]) for (const x of [16, 20]) box(x, 2, z, 0.2, 4, 0.2, timber)
+  for (const z of [-9, -6.85]) for (const x of [16, 20]) box(x, 2, z, 0.2, 4, 0.2, timber)
   for (let j = 0; j < 10; j++) {
-    const z = -9 + j * 0.66,
+    const z = -9 + j * 0.24,
       c = j % 2 ? 0xffe0aa : 0xcc3843
-    box(18, 4, z, 5, 0.24, 0.67, c)
-    box(15.55, 3.7, z, 0.24, 0.65, 0.67, c)
+    box(18, 4, z, 5, 0.24, 0.25, c)
+    box(15.55, 3.7, z, 0.24, 0.65, 0.25, c)
   }
-  box(19, 0.59, -6, 1.45, 1.2, 5.85, oak)
+  box(19, 0.59, -8, 1.45, 1.2, 2.5, oak)
   for (let i = 0; i < 12; i++) {
-    const z = -8.6 + 0.45 * i
+    const z = -9 + 0.2 * i
     lights.box(18.7, 1.5, z, 0.28, 0.41, 0.28, [0xf7396e, 0x22bdff, 0x74ff47][i % 3])
     box(18.7, 1.8, z, 0.16, 0.19, 0.16, gold)
   }
-  for (const z of [-10, -2]) {
+  for (const z of [-9.6]) {
     box(18, 0.7, z, 1.4, 1.4, 1.4, oak)
     for (const h of [0.25, 1.2]) box(18, h, z, 1.48, 0.2, 1.48, slate)
     box(16, 0.58, z, 1.1, 1.17, 1.1, timber)
   }
   // West furnace and swords
-  box(-20.6, 2, 7.8, 3.5, 4, 4, slate)
-  box(-20.6, 5, 7.8, 1.8, 5, 2, slate)
-  lights.box(-18.8, 1.7, 7.8, 0.22, 2, 2.6, 0xff5509)
-  box(-16, 0.5, 4, 0.9, 1, 0.87, timber)
-  box(-16, 1.1, 4, 1.3, 0.45, 1.8, slate)
-  box(-16, 1.25, 3, 1, 0.19, 0.8, 0xff8031)
+  box(-21.9, 2, 10.8, 3.2, 4, 3, slate)
+  box(-21.9, 5, 10.8, 1.8, 5, 2, slate)
+  lights.box(-20.22, 1.7, 10.8, 0.22, 2, 2.6, 0xff5509)
+  box(-16, 0.5, 8, 0.9, 1, 0.87, timber)
+  box(-16, 1.1, 8, 1.3, 0.45, 1.8, slate)
+  box(-16, 1.25, 7, 1, 0.19, 0.8, 0xff8031)
   for (const h of [0.55, 1.55]) box(-18, h, 8, 0.4, 0.35, 3, timber)
   for (let i = 0; i < 4; i++) {
     box(-17.7, 1.65, 7 + i * 0.6, 0.18, 2.4, 0.19, marble)
     box(-17.7, 1, 7 + i * 0.6, 0.3, 0.18, 0.6, gold)
   }
-  for (let x = 5; x <= 13; x += 2) box(x, 0.93, 19, 0.33, 1.86, 0.33, timber)
-  for (const y of [0.55, 1.36]) box(9, y, 19, 8, 0.21, 0.24, oak)
+  for (let x = 7; x <= 13; x += 2) box(x, 0.93, 19, 0.33, 1.86, 0.33, timber)
+  for (const y of [0.55, 1.36]) box(10, y, 19, 6, 0.21, 0.24, oak)
   for (let j = 0; j < 3; j++) {
     box(11 + (j % 2), 0.6 + (j === 2 ? 1 : 0), 17, 1.3, 1.1, 1.55, 0xefab32)
     box(11 + (j % 2), 0.6 + (j === 2 ? 1 : 0), 17, 0.17, 1.15, 1.62, timber)
   }
   const bloom = flowers.mesh(stone, false)
   root.add(
-    b.mesh(stone),
-    lights.mesh(new T.MeshBasicMaterial({ vertexColors: true, color: new T.Color(2.5, 2, 1.3) }), false),
+    b.mesh(gateMaterial(stone.clone())),
+    lights.mesh(
+      gateMaterial(new T.MeshBasicMaterial({ vertexColors: true, color: new T.Color(2.5, 2, 1.3) })),
+      false,
+    ),
     bloom,
   )
   return bloom

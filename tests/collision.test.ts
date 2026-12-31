@@ -25,9 +25,9 @@ for (const npc of [...town, ...adventurers])
 test('depenetrate a pillar, slide, then recover without healing', () => {
   const r = new Realm(),
     p = r.join('a', starter())
-  Object.assign(p, { x: 22, z: 5, hp: 22 })
+  Object.assign(p, { x: 22, z: 7.75, hp: 22 })
   slide(p, 0, 0)
-  assert.ok(distance(p, { x: 22, z: 5 }) > 1.6)
+  assert.ok(distance(p, { x: 22, z: 7.75 }) > 1.6)
   slide(p, 0.7, -0.5)
   assert.ok(p.x > 22.6 && p.z > 6.6)
   r.act(p.id, 'unstuck')

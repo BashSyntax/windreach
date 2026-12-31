@@ -1,3 +1,5 @@
+import { crossing, levels } from '../world/gates.ts'
+import './gates.css'
 import { closeButton, closeIcon } from './close.ts'
 import { questRewards } from './questRewards.ts'
 import { tracker } from './questTracker.ts'
@@ -117,6 +119,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
      <div id="north"><div id="compass">${compass}<em></em><b id="heading"></b></div>
     <h1 id="zone">Windreach Vale</h1>
   </div>
+     <div id="gateRibbon" role="status" hidden></div>
      <div id="target" hidden></div>
      <button id="routePill" aria-label="Cancel navigation" hidden></button>
      <aside id="arrival" role="status" hidden></aside>
@@ -193,6 +196,9 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     { capture: true, signal },
   )
   const draw = cartography()
+  const ribbon = $('gateRibbon')
+  let previous: { x: number; z: number; resetSeq: number } | undefined
+  let fade: Animation | undefined
   const input = $<HTMLInputElement>('entry')
   const actionButtons = Array.from(document.querySelectorAll<HTMLElement>('.ability'))
   const ticks = Array.from(document.querySelectorAll<HTMLElement>('.tick'))
@@ -1067,6 +1073,25 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
             : goalFor(h))
     const route = navigator.destination ? [...navigator.nodes, navigator.destination] : undefined
     const at = zone(h.x, h.z)
+    if (previous && previous.resetSeq === h.resetSeq && distance(previous, h) < 12) {
+      const entry = crossing(previous, h)
+      if (entry) {
+        fade?.cancel()
+        ribbon.textContent = entry.name + ' · Lv ' + levels[entry.name]
+        ribbon.hidden = false
+        fade = ribbon.animate(
+          [{ opacity: 0 }, { offset: 0.1, opacity: 1 }, { offset: 0.81, opacity: 1 }, { opacity: 0 }],
+          2200,
+        )
+        fade.onfinish = () => {
+          ribbon.hidden = true
+        }
+      }
+    } else if (!ribbon.hidden) {
+      fade?.cancel()
+      ribbon.hidden = true
+    }
+    previous = { x: h.x, z: h.z, resetSeq: h.resetSeq }
     if (last !== at) {
       last = at
       set('zone', at)

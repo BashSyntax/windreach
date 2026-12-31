@@ -20,6 +20,7 @@ import {
   type StableAction,
 } from './mounts.ts'
 import { rangedImpact, techniques, type Role } from './classes.ts'
+import { eject, moveFoe, verticalLimit } from './world/gateCollision.ts'
 import { slide } from './world/collision.ts'
 import type { SocialCommand, Notice, Roster } from './community.ts'
 import {
@@ -743,7 +744,9 @@ export function move(p: Hero, input: Motion, dt: number) {
   const ground = floorAt(p.x, p.z) + (p.flying ? 1.9 : 0)
   if (p.flying) p.vy += (climb * ((climb < 0 ? 15 : 12) + 13 * p.energy) - p.vy) * (1 - Math.exp(-7 * dt))
   else p.vy = jumping ? (p.riding === 2 ? 12 : 9) : Math.max(-26, p.vy - 24 * dt)
-  p.y = clamp(p.y + p.vy * dt, ground, 130)
+  const nextY = clamp(p.y + p.vy * dt, ground, 130)
+  p.y = verticalLimit(p, nextY)
+  if (p.y !== nextY) p.vy = 0
   if (dash && !p.dash) {
     p.speed *= 0.26
     p.vx *= 0.26
@@ -771,6 +774,7 @@ function constrainFoe(m: Foe) {
     m.x = clamp(m.x, huntBounds.west, huntBounds.east)
     m.z = clamp(m.z, -huntBounds.side, huntBounds.side)
   }
+  eject(m, 1.25)
   m.y = floorAt(m.x, m.z)
 }
 export class Realm {
@@ -814,7 +818,7 @@ export class Realm {
         for (let col = 0; col < 5; col++) {
           const tier = field === meadow ? 1 : 4
           monster(
-            (field === meadow ? 52 : 117) + col * 13,
+            field === meadow ? Math.min(100, 52 + col * 13) : 117 + col * 13,
             (row - 1.5) * 10 + (col % 2 ? 2 : 0),
             tier + ((row + col) % 3),
           )
@@ -1136,8 +1140,7 @@ export class Realm {
         if (id === 0 || id === 13) m.slow = 4
         if (id === 1 || id === 2) m.stun = id === 1 ? 0.7 : 1.15
         if (id === 3) {
-          m.x += Math.sin(p.yaw) * 3
-          m.z -= Math.cos(p.yaw) * 3
+          moveFoe(m, Math.sin(p.yaw) * 3, -(Math.cos(p.yaw) * 3))
           constrainFoe(m)
         }
       }
@@ -1177,8 +1180,7 @@ export class Realm {
     if (!martial && skill === (p.role === 'Assassin' ? 3 : 2) && !immovable) m.slow = 3
     if (!martial && p.role === 'Mage' && skill === 2 && !immovable) {
       const angle = distance(p, m) < 0.01 ? p.yaw : Math.atan2(m.x - p.x, p.z - m.z)
-      m.x += Math.sin(angle) * 2.5
-      m.z -= Math.cos(angle) * 2.5
+      moveFoe(m, Math.sin(angle) * 2.5, -(Math.cos(angle) * 2.5))
       constrainFoe(m)
     }
     if (martial && (crit || skill === 3)) m.stagger = skill === 3 ? 0.52 : 0.2
@@ -1190,8 +1192,7 @@ export class Realm {
       m.stun = skill === 2 ? 0.9 : 0.52
     }
     if (skill === 2 && interrupts) {
-      m.x += Math.sin(p.yaw) * 1.75
-      m.z -= Math.cos(p.yaw) * 1.75
+      moveFoe(m, Math.sin(p.yaw) * 1.75, -(Math.cos(p.yaw) * 1.75))
       constrainFoe(m)
     }
     if (m.room) {
@@ -1966,8 +1967,7 @@ export class Realm {
         if (d <= dt * 9) Object.assign(m, m.home, { hp: m.max, evading: false, ready: false, slow: 0 })
         else {
           m.yaw = Math.atan2(m.home.x - m.x, m.z - m.home.z)
-          m.x += Math.sin(m.yaw) * dt * 9
-          m.z -= Math.cos(m.yaw) * dt * 9
+          moveFoe(m, Math.sin(m.yaw) * dt * 9, -(Math.cos(m.yaw) * dt * 9))
         }
         m.y = floorAt(m.x, m.z)
         continue
@@ -1986,8 +1986,7 @@ export class Realm {
         if (gap >= radius) continue
         const yaw = gap < 0.001 ? h.yaw : Math.atan2(m.x - h.x, h.z - m.z)
         const push = Math.min(radius - gap, dt * 8)
-        m.x += Math.sin(yaw) * push
-        m.z -= Math.cos(yaw) * push
+        moveFoe(m, Math.sin(yaw) * push, -(Math.cos(yaw) * push))
         if (m.boss) m.y = floorAt(m.x, m.z)
         else constrainFoe(m)
       }
@@ -2000,8 +1999,7 @@ export class Realm {
           const d = Math.hypot(dx, dz)
           if (d >= 1.8) continue
           const push = Math.min((1.8 - d) * 0.5, dt * 3)
-          m.x += push * (d ? dx / d : m.id < other.id ? -1 : 1)
-          m.z += push * (d ? dz / d : 0)
+          moveFoe(m, push * (d ? dx / d : m.id < other.id ? -1 : 1), push * (d ? dz / d : 0))
         }
         constrainFoe(m)
       }
@@ -2053,8 +2051,7 @@ export class Realm {
       if (gap > 0.01) m.yaw = Math.atan2(aim.x - m.x, m.z - aim.z)
       if (gap > (target ? range : 0.15)) {
         const travel = dt * (m.slow ? 1.3 : provoked && !m.boss && gap > 6 ? 6 : 3)
-        m.x += Math.sin(m.yaw) * travel
-        m.z -= Math.cos(m.yaw) * travel
+        moveFoe(m, Math.sin(m.yaw) * travel, -(Math.cos(m.yaw) * travel))
         if (m.boss) m.y = floorAt(m.x, m.z)
         else constrainFoe(m)
       } else if (target && !m.cd) {
