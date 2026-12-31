@@ -2,6 +2,7 @@ import type { SupabaseStorageProvider } from '../backend/storage.ts'
 import { roles, validName, type Role } from '../classes.ts'
 import { roster as mounts } from '../mounts.ts'
 import { chooseCharacter } from './creation.ts'
+import { mountTurnstile } from './turnstile.ts'
 
 const fields = `<label>Email<input name="email" type="email" autocomplete="email" placeholder="rider@example.com" required></label>
 <label>Password<span><input name="password" type="password" autocomplete="current-password" minlength="8" required placeholder="8+ characters"><button type="button" data-eye>Show</button></span></label>`
@@ -118,18 +119,43 @@ export async function accountGate(store: SupabaseStorageProvider): Promise<Role>
         location.reload()
       }
     }
-    function login(message = '') {
-      box.innerHTML = `<header>REALM GATE</header><h2>Begin your journey</h2><button class="primary" id="guestPlay">✦　Play Instantly (Guest)</button><p>Bind an email later in Settings to play across devices.</p>
- <div class="authTabs"><button aria-pressed="true">Sign In</button><button aria-pressed="false">Create Account</button></div>
- <form novalidate>${fields}<output role="status"></output><button id="signIn">Sign In　→</button></form>`
+    function login() {
+      box.innerHTML = `<header>REALM GATE</header><h2>Begin your journey</h2>
+ <form class="realmLogin" novalidate>
+   <div class="credentials">
+     <div class="authTabs"><button type="button" aria-pressed="true">Sign In</button><button type="button" aria-pressed="false">Create Account</button></div>
+     ${fields}
+   </div>
+   <div class="access">
+     <div class="challenge"></div>
+     <div class="checkStatus" role="status"></div>
+     <button type="button" class="retryCheck" hidden>Try again</button>
+     <output role="status"></output>
+     <button id="signIn" type="submit" disabled>Sign In　→</button>
+     <button class="primary" id="guestPlay" type="button" disabled>✦　Play Instantly (Guest)</button>
+   </div>
+   <p>Bind an email later in Settings to play across devices.</p>
+ </form>`
       const form = box.querySelector('form')!,
         { pass, email } = wire(form),
         out = form.querySelector('output')!,
-        tabs = box.querySelectorAll('.authTabs button'),
-        submit = form.querySelector('button#signIn')!,
-        guest = box.querySelector<HTMLButtonElement>('#guestPlay')!
-      let register = false
-      out.textContent = message
+        tabs = form.querySelectorAll<HTMLButtonElement>('.authTabs button'),
+        submit = form.querySelector<HTMLButtonElement>('#signIn')!,
+        guest = form.querySelector<HTMLButtonElement>('#guestPlay')!,
+        status = form.querySelector<HTMLElement>('.checkStatus')!,
+        retry = form.querySelector<HTMLButtonElement>('.retryCheck')!
+      let register = false,
+        busy = false
+      const check = mountTurnstile(
+        form.querySelector<HTMLElement>('.challenge')!,
+        (ready, message, action) => {
+          submit.disabled = guest.disabled = busy || !ready
+          status.textContent = message
+          retry.hidden = !action
+          retry.textContent = action === 'reload' ? 'Reload page' : 'Verify again'
+          retry.onclick = () => (action === 'reload' ? location.reload() : check.reset())
+        },
+      )
       tabs.forEach((b, i) =>
         b.addEventListener('click', () => {
           register = !!i
@@ -140,25 +166,44 @@ export async function accountGate(store: SupabaseStorageProvider): Promise<Role>
         }),
       )
       async function run(mode: 'guest' | 'login' | 'register') {
-        if (mode !== 'guest' && !email.validity.valid) {
-          out.textContent = 'Enter a valid email address.'
-          email.focus()
-          return
-        }
-        if (mode !== 'guest' && pass.value.length < 8) {
-          out.textContent = 'Use at least 8 characters.'
-          pass.focus()
-          return
-        }
-        out.textContent = 'Connecting…'
-        box.querySelectorAll('button').forEach((b) => (b.disabled = true))
+        const captchaToken = check.getToken()
+        if (busy || !captchaToken) return
+        busy = true
+        let signedIn = false
+        submit.disabled = guest.disabled = retry.disabled = true
+        tabs.forEach((tab) => (tab.disabled = true))
         try {
-          if (await store.login(mode, email.value.trim(), pass.value)) await roster(mode === 'guest')
-          else out.textContent = 'Check your email to confirm your account, then sign in.'
+          if (mode !== 'guest' && !email.validity.valid) {
+            out.textContent = 'Enter a valid email address.'
+            email.focus()
+            return
+          }
+          if (mode !== 'guest' && pass.value.length < 8) {
+            out.textContent = 'Use at least 8 characters.'
+            pass.focus()
+            return
+          }
+          out.textContent = 'Connecting…'
+          signedIn = await store.login(mode, email.value.trim(), pass.value, captchaToken)
+          if (!signedIn) out.textContent = 'Check your email to confirm your account, then sign in.'
         } catch (e) {
           out.textContent = reason(e)
         } finally {
-          box.querySelectorAll('button').forEach((b) => (b.disabled = false))
+          busy = signedIn
+          check.reset()
+          if (signedIn) check.destroy()
+          else {
+            retry.disabled = false
+            tabs.forEach((tab) => (tab.disabled = false))
+          }
+        }
+        if (signedIn) {
+          box.innerHTML = '<p role="status">Loading your heroes…</p>'
+          try {
+            await roster(mode === 'guest')
+          } catch (e) {
+            unavailable(e)
+          }
         }
       }
       guest.onclick = () => void run('guest')
@@ -167,14 +212,17 @@ export async function accountGate(store: SupabaseStorageProvider): Promise<Role>
         void run(register ? 'register' : 'login')
       }
     }
+    function unavailable(e: unknown) {
+      box.innerHTML = '<h2>Realm unavailable</h2><output></output><button>Reconnect</button>'
+      box.querySelector('output')!.textContent = reason(e)
+      box.querySelector('button')!.onclick = () => void start()
+    }
     async function start() {
       try {
         if (await store.resume()) await roster()
         else login()
       } catch (e) {
-        box.innerHTML = '<h2>Realm unavailable</h2><output></output><button>Reconnect</button>'
-        box.querySelector('output')!.textContent = reason(e)
-        box.querySelector('button')!.onclick = () => void start()
+        unavailable(e)
       }
     }
     void start()

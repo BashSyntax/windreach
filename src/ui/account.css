@@ -148,6 +148,60 @@
 }
 #accountGate button:disabled {
   opacity: 0.6;
+  cursor: not-allowed;
+}
+#accountGate article,
+#accountGate .realmLogin > *,
+#accountGate input {
+  min-width: 0;
+}
+#accountGate .challenge {
+  min-height: 65px;
+  width: 100%;
+  text-align: center;
+}
+#accountGate .checkStatus:empty,
+#accountGate .realmLogin output:empty {
+  display: none;
+}
+#accountGate .challenge:empty {
+  min-height: 0;
+}
+#accountGate .checkStatus,
+#accountGate .realmLogin output {
+  font-size: 13px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  color: var(--sand);
+  text-align: center;
+  margin: 6px 0;
+}
+#accountGate .realmLogin output {
+  color: var(--gold);
+}
+#accountGate .realmLogin button {
+  min-height: 40px;
+}
+#accountGate .access > button {
+  margin-top: 9px;
+}
+#accountGate .realmLogin > p {
+  margin: 10px 0 0;
+  text-wrap: balance;
+}
+#accountGate .realmLogin input {
+  font-size: 16px;
+}
+#accountGate .realmLogin [data-eye] {
+  padding-block: 5px;
+}
+#accountGate:has(.realmLogin) {
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+    max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+}
+#accountGate article:has(.realmLogin) {
+  touch-action: pan-y;
+  max-height: 100%;
 }
 #accountGate label,
 .bindCard label {
@@ -271,6 +325,97 @@
   }
 }
 
+@media (max-width: 760px) {
+  #accountGate:has(.realmLogin) {
+    grid-template-columns: minmax(0, 430px);
+    grid-template-rows: auto minmax(0, max-content);
+    gap: 14px;
+    align-content: safe center;
+  }
+  #accountGate:has(.realmLogin) .havenBrand img {
+    height: clamp(42px, 8vh, 75px);
+  }
+  #accountGate:has(.realmLogin) .havenBrand h1 {
+    margin: 0;
+  }
+  #accountGate article:has(.realmLogin) {
+    padding: 16px;
+  }
+  #accountGate .realmLogin .authTabs button {
+    padding: 6px;
+    font-size: 14px;
+  }
+}
+@media (max-height: 750px) and (max-width: 760px) {
+  #accountGate:has(.realmLogin) .havenBrand :is(img, b, small) {
+    display: none;
+  }
+}
+@media (max-height: 595px) {
+  #accountGate:has(.realmLogin) {
+    grid-template-columns: minmax(0, 430px);
+    grid-template-rows: minmax(0, max-content);
+    align-content: center;
+  }
+  #accountGate:has(.realmLogin) .havenBrand {
+    display: none;
+  }
+  #accountGate article:has(.realmLogin) {
+    padding: 14px 18px;
+  }
+}
+@media (max-height: 595px) and (min-width: 540px) {
+  #accountGate:has(.realmLogin) {
+    grid-template-columns: minmax(0, 770px);
+  }
+  #accountGate .realmLogin {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
+    column-gap: clamp(14px, 3vw, 30px);
+    align-items: center;
+  }
+  #accountGate .access {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+  #accountGate .realmLogin .authTabs button {
+    font-size: 13px;
+    padding: 5px;
+  }
+  #accountGate .realmLogin > p {
+    margin-top: 0;
+    align-self: start;
+  }
+}
+@media (max-height: 350px) and (min-width: 540px) {
+  #accountGate article:has(.realmLogin) {
+    padding-block: 8px;
+  }
+}
+@media (max-width: 380px) and (max-height: 690px) {
+  #accountGate:has(.realmLogin) header {
+    display: none;
+  }
+  #accountGate:has(.realmLogin) h2 {
+    font-size: 18px;
+    margin: 0 0 8px;
+  }
+  #accountGate .realmLogin .authTabs {
+    margin-bottom: 8px;
+  }
+  #accountGate .realmLogin input {
+    margin: 3px 0 7px;
+    padding-block: 9px;
+  }
+  #accountGate .realmLogin [data-eye] {
+    top: 3px;
+  }
+  #accountGate .access > button {
+    margin-top: 6px;
+    padding: 8px;
+    font-size: 14px;
+  }
+}
 #networkPill {
   display: inline-block;
   padding: 7px 13px;

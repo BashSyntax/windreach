@@ -16,6 +16,7 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/icon-180.png" />
     <title>Windreach • Dragon Realms</title>
+    <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>
   </head>
   <body>
     <style>
@@ -281,6 +282,8 @@
         }
         const timeout = setTimeout(fail, 45000)
         const error = (e) => {
+          // The account gate handles a blocked challenge independently of game assets.
+          if (e.target?.src?.startsWith('https://challenges.cloudflare.com/turnstile/')) return
           if (e.target?.tagName === 'SCRIPT' || e.target?.tagName === 'LINK' || e.error) fail()
         }
         window.addEventListener('error', error, true)

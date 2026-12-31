@@ -9,6 +9,7 @@ import { huntReceipts } from './huntCases.ts'
 import { verifyCinema, seedCinema } from './cinema.mjs'
 import { verifyGates } from './gates.mjs'
 import { verifyHud } from './hud.mjs'
+import { simulateTurnstile, verifyAuth } from './turnstile.mjs'
 import { seedRewards, verifyRewards, closeReward } from './questRewards.mjs'
 import { verifyMounts } from './mountShowcase.mjs'
 import { regions } from '../src/world/frontier.ts'
@@ -22,7 +23,11 @@ import assert from 'node:assert/strict'
 const outDir = mkdtempSync(join(tmpdir(), 'wind-online-'))
 mkdirSync('playtest', { recursive: true })
 const base = 'http://127.0.0.1:4373'
+const authOnly = process.argv.includes('--auth')
+const missing = authOnly && process.argv.includes('--no-site-key')
+const blocked = authOnly && process.argv.includes('--blocked')
 Object.assign(process.env, {
+  VITE_TURNSTILE_SITE_KEY: missing ? '' : 'fixture-site-key',
   VITE_PLAYTEST: 'true',
   VITE_BACKEND_MODE: 'supabase',
   VITE_SUPABASE_URL: base,
@@ -63,6 +68,9 @@ const sync = () => {
 }
 
 try {
+  const robots = await fetch(base + '/robots.txt')
+  assert.match(robots.headers.get('content-type'), /^text\/plain/)
+  assert.equal(await robots.text(), readFileSync('public/robots.txt', 'utf8'))
   const manifest = await (await fetch(base + '/loading-manifest.json')).json()
   const paths = readdirSync(join(outDir, 'assets')).map((name) => '/assets/' + name)
   assert.deepEqual(Object.keys(manifest.files).sort(), paths.sort())
@@ -112,7 +120,8 @@ try {
           : ridge || rewardsOnly
             ? [1280, 844, 390]
             : [1280, 844]
-  for (const width of widths) {
+  const authWidths = missing || blocked ? [390] : [1280, 844, 568, 390, 360, 320]
+  for (const width of authOnly ? authWidths : widths) {
     const mobile = width !== 1280,
       area = ridge ? regions[widths.indexOf(width)] : undefined,
       uid = mobile && width !== 844 ? crypto.randomUUID() : mobile ? bob : alice,
@@ -126,13 +135,18 @@ try {
               : 'Kaelen'
     if (mobile && width !== 844) await db.query('insert into auth.users values($1,true)', [uid])
     await db.query('update auth.users set is_anonymous=true where id=$1', [uid])
-    const viewport = { width, height: { 390: 844, 740: 360, 844: 390, 915: 412, 1280: 720 }[width] }
+    const viewport = {
+      width,
+      height: { 320: 568, 360: 640, 390: 844, 568: 320, 740: 360, 844: 390, 915: 412, 1280: 720 }[width],
+    }
     const page = await browser.newPage({
       viewport,
       isMobile: mobile,
       hasTouch: mobile,
     })
     page.setDefaultTimeout(15000)
+    await simulateTurnstile(page, authOnly, blocked)
+    const tokens = new Set()
     const errors = [],
       updates = [],
       realmPosts = [],
@@ -256,6 +270,15 @@ try {
           if (path.endsWith('/user')) {
             updates.push(Object.keys(body))
             return await send(user())
+          }
+          const password = url.searchParams.get('grant_type') === 'password'
+          if (password || path.endsWith('/signup')) {
+            const token = body.gotrue_meta_security?.captcha_token
+            assert.match(token, /^fixture-/)
+            assert.ok(!tokens.has(token), 'Reused captcha token')
+            tokens.add(token)
+            if (authOnly && password && tokens.size === 2)
+              return await route.fulfill({ status: 400, json: { message: 'Invalid login credentials' } })
           }
           if (body.email && path.endsWith('/signup')) return await send(user())
           if (body.email) guest = false
@@ -403,10 +426,13 @@ try {
       }
     })
     page.on('console', (m) => {
+      if (blocked && m.text().includes('ERR_BLOCKED_BY_CLIENT')) return
+      if (authOnly && m.location().url.includes('/auth/v1/token') && m.text().includes('400')) return
       if (m.type() === 'error') errors.push(m.text())
     })
     page.on('pageerror', (e) => errors.push(e.stack))
     page.on('response', (r) => {
+      if (authOnly && r.status() === 400 && r.url().includes('/auth/v1/token')) return
       if (r.status() >= 400) errors.push(r.url())
     })
     await page.addInitScript(() => {
@@ -445,6 +471,13 @@ try {
       assert.ok((await page.locator('#bootSize').innerText()).replaceAll(',', '').includes(String(total)))
       await snap('load')
       await page.waitForSelector('#boot', { state: 'detached' })
+      if (authOnly) {
+        await verifyAuth(page, width, tokens, { missing, blocked })
+        assert.deepEqual(errors, [])
+        console.log('Auth verified', { width, missing, blocked, requests: tokens.size })
+        await page.close()
+        continue
+      }
       await snap('gate')
       await click('#accountGate .authTabs button:last-child')
       await click('#signIn')

@@ -55,14 +55,16 @@ export class SupabaseStorageProvider implements StorageProvider {
     this.guest = await this.rpc<boolean>('rpc_resume')
     return true
   }
-  async login(mode: 'guest' | 'login' | 'register', email = '', password = '') {
+  async login(mode: 'guest' | 'login' | 'register', email: string, password: string, captchaToken: string) {
+    if (!captchaToken.trim()) throw Error('Complete the security check before continuing.')
     const auth = this.sdk.auth
+    const options = { captchaToken }
     const result =
       mode === 'guest'
-        ? await auth.signInAnonymously()
+        ? await auth.signInAnonymously({ options })
         : mode === 'register'
-          ? await auth.signUp({ email, password })
-          : await auth.signInWithPassword({ email, password })
+          ? await auth.signUp({ email, password, options })
+          : await auth.signInWithPassword({ email, password, options })
     if (result.error) throw result.error
     return !!result.data.session && (await this.resume())
   }
