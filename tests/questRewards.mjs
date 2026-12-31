@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict'
 import { starter } from '../src/game.ts'
-import { reconcileJournal } from '../src/journal.ts'
+import { reconcileJournal, periods, stories, tasks } from '../src/journal.ts'
 
-export async function seedRewards(db, id) {
+export async function seedRewards(db, id, trackerOnly = false) {
   const journal = reconcileJournal({ ...starter(), level: 2 })
   journal.Daily.counts.kills = 3
+  if (trackerOnly) {
+    journal.Weekly.counts.kills = 38
+    journal.Daily.counts.gather = 1 // One claimable contract for the Quick Menu badge.
+  }
   await db.query(
     `update characters set level=2,xp=125,world_pos='{"x":52,"z":-15}',
       currencies=currencies||'{"potions":10}',progress=progress||$2::jsonb where id=$1`,
@@ -148,4 +152,104 @@ export async function verifyRewards(page, db, errors) {
     'errors',
     errors,
   )
+}
+
+export async function verifyTracker(page, db, errors) {
+  const { width } = page.viewportSize()
+  const shot = (label) => page.screenshot({ path: 'playtest/tracker-' + label + '-' + width + '.png' })
+  const pins = () => page.locator('#trackedQuest option').evaluateAll((rows) => rows.map((o) => o.value))
+  const frame = page.locator('#questFrame')
+  await page.waitForSelector('#quest')
+  assert.equal(await page.innerText('#qname'), 'Verdant Meadow Hunt')
+  assert.deepEqual(await pins(), ['campaign'])
+  await shot('main')
+
+  // Check the entire card, including the route label and collapsed switcher, during every hunt.
+  await frame.evaluate(
+    (el, excluded) => {
+      window.trackerLeaks = []
+      const check = () => {
+        if (excluded.some((s) => el.textContent.includes(s))) window.trackerLeaks.push(el.textContent)
+      }
+      check()
+      new MutationObserver(check).observe(el, { subtree: true, characterData: true, childList: true })
+    },
+    ['Frontier Patrol', ...periods, ...periods.flatMap((k) => tasks(k, 2).map(([name]) => name))],
+  )
+
+  await page.click('#menuKey')
+  await page.waitForFunction(() => document.querySelector('#bookCount').textContent === '1 ready')
+  await page.click('#bookKey')
+  for (const period of periods) {
+    if (period !== 'Daily') await page.keyboard.press('j')
+    await page.click('[data-cycle="' + period + '"]')
+    const go = page.locator('[data-go="' + period + ':0"]')
+    await go.waitFor()
+    const row = go.locator('..')
+    assert.equal(await row.locator('strong').innerText(), tasks(period, 2)[0][0])
+    if (period === 'Weekly') assert.match(await row.innerText(), /39\/40/)
+    await go.scrollIntoViewIfNeeded()
+    await shot(period)
+    await go.click()
+    await page.waitForSelector('#routePill')
+    assert.ok(await page.isHidden('#overlay'))
+    assert.ok(await page.isHidden('#stopRoute'))
+    if (period === 'Daily') {
+      await closeReward(page, /Verdant Meadow Hunt/)
+      await closeReward(page, /Thin the packs/)
+    } else if (period === 'Weekly') {
+      await closeReward(page, /Frontier sweep/)
+    } else {
+      await shot('contract')
+      await page.click('#routePill')
+      await page.waitForSelector('#routePill', { state: 'hidden' })
+    }
+    await page.waitForSelector('#quest')
+    assert.equal(await page.innerText('#qname'), 'Art of the Forge')
+    assert.equal(await page.inputValue('#trackedQuest'), 'campaign')
+  }
+  const id = await page.evaluate(() => window.fixtureHero().id)
+  const saved = (await db.query('select wind_private.hydrate($1) s', [id])).rows[0].s.profile
+  assert.equal(saved.quest, 2)
+  assert.deepEqual(saved.journal.Daily.claimed, [0])
+  assert.deepEqual(saved.journal.Weekly.claimed, [0])
+  assert.equal(saved.orbs, 3)
+  await shot('forge')
+
+  // Only the display fixture changes here. No campaign left, but contracts and a patrol are active.
+  await page.evaluate((end) => {
+    const h = window.fixtureHero()
+    Object.assign(h, { quest: 7, patrols: 1, patrolActive: true, level: 30 })
+    h.journal.stage = end
+  }, stories.length)
+  await frame.waitFor({ state: 'hidden' })
+  assert.deepEqual(await pins(), [])
+  assert.equal(await page.textContent('#qname'), '')
+  assert.equal(await page.textContent('#routeStatus'), '')
+  await shot('empty')
+  await page.keyboard.press('j')
+  await page.click('[data-cycle="Daily"]')
+  await page.waitForSelector('[data-claim^="Daily:"]')
+  // Simulate the next reset without touching the server clock. Re-open a fresh hunt from J.
+  const fresh = reconcileJournal({ ...starter(), level: 30 }, Date.now() + 40 * 86400000)
+  await page.evaluate(
+    ({ cycles, periods }) => {
+      const j = window.fixtureHero().journal
+      for (const k of periods) j[k] = cycles[k]
+    },
+    { cycles: fresh, periods },
+  )
+  await page.click('[data-go="Daily:0"]')
+  await page.waitForSelector('#routePill')
+  assert.ok(await frame.isHidden())
+  assert.deepEqual(await pins(), [])
+  await page.click('#routePill')
+  await page.waitForSelector('#routePill', { state: 'hidden' })
+  await page.evaluate(() => (window.fixtureHero().journal.stage = 0))
+  await frame.waitFor({ state: 'visible' })
+  assert.deepEqual(await pins(), ['story'])
+  assert.equal(await page.innerText('#qname'), stories[0].name)
+  assert.deepEqual(await page.evaluate(() => window.trackerLeaks), [])
+  assert.deepEqual(errors, [])
+  console.log('Main-only HUD, journal navigation, rewards, empty state and story unlock', width, errors)
 }

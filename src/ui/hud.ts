@@ -110,7 +110,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     </div>
   </div>
 
-    <div id="questFrame"><div id="questTools"><button id="questLog" aria-label="Quest journal" title="Quests ▸">${icon('quest')}</button><label title="Switch tracked quest">⌄<select id="trackedQuest" aria-label="Switch tracked quest"></select></label></div>
+    <div id="questFrame" hidden><div id="questTools"><button id="questLog" aria-label="Quest journal" title="Quests ▸">${icon('quest')}</button><label title="Switch tracked quest">⌄<select id="trackedQuest" aria-label="Switch tracked quest"></select></label></div>
     <button id="quest" title="Click to Auto-Navigate"><div><h2 id="qname"></h2>
     <small id="checks"></small><p id="task"></p><small id="goal"></small><small id="routeStatus"></small></div><b id="stopRoute" title="Stop route" hidden>${closeIcon}</b></button>
       <button id="foldQuest" aria-label="Collapse quest" aria-expanded="true">⌃</button>
@@ -422,7 +422,10 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     view.world.nav.cancel()
     navigator.startHunt(link.hero, target)
   }
+  // Contract navigation belongs to the route pill, never to the pinned quest.
+  let contractRoute = false
   function guide(id: string) {
+    contractRoute = id !== 'story' && id !== 'bridle'
     if (id === 'bridle') {
       if (link.hero.room) return notify('Return to the overworld first')
       if (navigator.active) return navigator.cancel(link.hero)
@@ -431,8 +434,8 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     }
     const j = link.hero.journal
     if (!j) return
-    tracked.focus(id)
     if (id === 'story') {
+      tracked.focus('story')
       const s = stories[j.stage]
       if (!s) return
       if ((j.accepted || s.target) && j.count >= s.total) {
@@ -684,6 +687,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
       if (b.id === 'autoStatus') return $('auto').click()
       if (b.id === 'routePill' || node.id === 'stopRoute') return navigator.cancel(link.hero)
       if (b.dataset.travel) {
+        contractRoute = false
         const z = zoneDetails(+b.dataset.travel)
         return travel(z.goal, z.name, true)
       }
@@ -784,6 +788,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
         if (tab) toggle()
         $('elder').hidden = true
         view.world.nav.cancel()
+        contractRoute = false
         if (b.id === 'quest' && navigator.active && navigator.mode !== 'travel') navigator.cancel(link.hero)
         else
           navigator.start(
@@ -1086,7 +1091,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     }
     const reporting = !patrolComplete(h) && !lesson(h) && navigator.report === h.quest
     const objective = tracked.update(h, payouts.visible())
-    const pin = objective?.pin
+    const routing = !!objective && navigator.active && !contractRoute
     const bridle = objective?.key === 'bridle'
     const story = objective?.key === 'story' && h.journal ? stories[h.journal.stage] : undefined
     const dest =
@@ -1211,7 +1216,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     )
     trigger.classList.toggle('guiding', !h.quest && !!h.progress && !h.growth.legacy)
     hide('loanBadge', lesson(h) !== 'fly' || h.mounts.some((i) => i >= 6))
-    set('qname', pin?.name ?? objective?.name ?? '')
+    set('qname', objective?.name ?? '')
     const training = lesson(h)
     const steps =
       !h.growth.legacy &&
@@ -1236,15 +1241,11 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
           .map((s) => '✓ ' + s)
           .join(' ')
       : ''
-    set('checks', pin || story || bridle ? '' : checks)
+    set('checks', !objective || story || bridle ? '' : checks)
     set(
       'task',
-      pin
-        ? pin.k +
-            ' · ' +
-            (ready(h.journal![pin.k], pin.k, pin.i)
-              ? 'Claim ✓'
-              : Math.min(pin.total, h.journal![pin.k].counts[pin.event] ?? 0) + '/' + pin.total)
+      !objective
+        ? ''
         : bridle
           ? h.bridle === 1
             ? 'Defeat a meadow beast'
@@ -1269,27 +1270,27 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     hide('quest', !objective)
     hide('foldQuest', !objective)
     hide('heading', !dest)
-    $('quest').classList.toggle('routing', navigator.active)
-    hide('stopRoute', !navigator.active)
+    $('quest').classList.toggle('routing', routing)
+    hide('stopRoute', !routing)
     const title = story
       ? story.name + ' · ' + story.task + ' · Auto-Quest'
-      : navigator.active
+      : routing
         ? 'Cancel navigation'
         : 'Click to Auto-Navigate'
     if ($('quest').title !== title) $('quest').title = title
     const meters = dest ? Math.round(distance(h, dest)) + ' m' : ''
-    set('goal', pin || story || navigator.active ? '' : meters)
+    set('goal', !objective || story || navigator.active ? '' : meters)
     set(
       'routeStatus',
-      pin
-        ? 'Tap to guide'
+      !objective
+        ? ''
         : story
           ? h.journal!.count >= story.total
             ? story.target
               ? 'Completing…'
               : '✓ Tap to claim'
             : story.region.name + ' · J'
-          : navigator.active
+          : routing
             ? navigator.mode === 'hunt'
               ? 'Auto-Hunting ' +
                 navigator.label +

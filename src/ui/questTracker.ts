@@ -1,27 +1,28 @@
-import { patrolComplete, questFor, type Hero } from '../game.ts'
-import { periods, stories, tasks, type Period } from '../journal.ts'
-import { lesson } from '../mounts.ts'
-import { claimed } from '../questState.ts'
+import { questFor, type Hero } from '../game.ts'
+import { stories } from '../journal.ts'
+import { campaignIds, claimed } from '../questState.ts'
 
-type Pin = { k: Period; i: number; name: string; event: ReturnType<typeof tasks>[number][1]; total: number }
-type Choice = { key: string; name: string; pin?: Pin }
-// The Stable Master also offers this at level 3 outside the guided riding lessons.
-const bridleAvailable = (h: Hero) => h.level >= 3 && !claimed(h, 'bridle') && !lesson(h)
+type Choice = { key: string; name: string }
+const mainKeys = new Set(['campaign', 'story', 'bridle'])
+
+// First Bridle can be started during Forge if the upcoming riding lesson still needs a mount.
+const bridleAvailable = (h: Hero) =>
+  h.quest === 2 &&
+  !h.growth.legacy &&
+  h.level >= 3 &&
+  !h.mounts.length &&
+  !h.boxes &&
+  !claimed(h, 'bridle') &&
+  !claimed(h, 'saddle-up')
+
 export function objectives(h: Hero) {
   const choices: Choice[] = []
-  if (!patrolComplete(h)) choices.push({ key: 'campaign', name: questFor(h).name })
+  if (campaignIds[h.quest]) choices.push({ key: 'campaign', name: questFor(h).name })
+  else if (h.patrolActive) choices.push({ key: 'patrol', name: questFor(h).name })
   const j = h.journal
   const s = j && stories[j.stage]
   if (s && h.level >= s.level) choices.push({ key: 'story', name: s.name })
   if (bridleAvailable(h)) choices.push({ key: 'bridle', name: 'First Bridle' })
-  if (!j) return choices
-  for (const k of periods) {
-    const c = j[k]
-    tasks(k, c.level).forEach(([name, event, total], i) => {
-      if (!c.claimed.includes(i))
-        choices.push({ key: k + ':' + i, name: k + ' · ' + name, pin: { k, i, name, event, total } })
-    })
-  }
   return choices
 }
 
@@ -55,35 +56,33 @@ export function tracker(select: HTMLSelectElement, frame: HTMLElement, reduced: 
   }
   select.onkeydown = (e) => e.stopPropagation()
   return {
-    focus(key: string) {
+    focus(key: 'campaign' | 'story') {
       selected = key
     },
     update(h: Hero, modal: boolean) {
       const j = h.journal
-      const current = patrolComplete(h) ? '' : questFor(h).name
+      const current = campaignIds[h.quest] ? questFor(h).name : ''
       const stage = j && h.level >= stories[j.stage]?.level ? stories[j.stage].name : ''
-      const bridle = bridleAvailable(h)
-      const key = [current, stage, bridle, ...periods.map((k) => j && [j[k].key, ...j[k].claimed])].join(
-        '|',
-      )
+      const key = [current, stage, bridleAvailable(h)].join('|')
       if (key !== signature) {
-        const newBridle = bridle && !choices.some((c) => c.key === 'bridle')
-        choices = objectives(h)
+        // Manual patrols remain playable in the journal, never as a fallback HUD pin.
+        choices = objectives(h).filter((c) => mainKeys.has(c.key))
         if (signature && current && campaign !== current) selected = 'campaign'
         else if (signature && stage && chapter !== stage) selected = 'story'
-        else if (signature && newBridle && !chapter) selected = 'bridle'
         campaign = current
         chapter = stage
         signature = key
         select.replaceChildren(...choices.map((c) => new Option(c.name, c.key)))
         select.parentElement!.hidden = choices.length < 2
+        frame.hidden = !choices.length
       }
       const choice = choices.find((c) => c.key === selected) ?? choices[0]
       selected = choice?.key ?? ''
       if (select.value !== selected) select.value = selected
-      if (shown !== choice?.name) {
-        if (shown) pulse = true
-        shown = choice?.name ?? ''
+      const name = choice?.name ?? ''
+      if (shown !== name) {
+        pulse = !!shown && !!name
+        shown = name
       }
       if (pulse && !modal && !h.validatingQuest) {
         pulse = false

@@ -11,7 +11,7 @@ import { verifyGates } from './gates.mjs'
 import { seedEquipment, verifyEquipment } from './gearUI.mjs'
 import { verifyHud } from './hud.mjs'
 import { simulateTurnstile, verifyAuth } from './turnstile.mjs'
-import { seedRewards, verifyRewards, closeReward } from './questRewards.mjs'
+import { seedRewards, verifyRewards, verifyTracker, closeReward } from './questRewards.mjs'
 import { verifyMounts } from './mountShowcase.mjs'
 import { regions } from '../src/world/frontier.ts'
 import { mail } from '../server/whispers.ts'
@@ -106,6 +106,7 @@ try {
   const geared = hudOnly && process.argv.includes('--geared')
   const gatesOnly = process.argv.includes('--gates')
   const rewardsOnly = process.argv.includes('--rewards')
+  const trackerOnly = process.argv.includes('--tracker')
   const mountsOnly = process.argv.includes('--mounts')
   const hunt = process.argv.includes('--hunt')
   const mastery = process.argv.includes('--mastery')
@@ -314,9 +315,9 @@ try {
                 [body.id],
               )
           }
-          if (rewardsOnly && body.seq === 1 && !seeded) {
+          if ((rewardsOnly || trackerOnly) && body.seq === 1 && !seeded) {
             seeded = true
-            await seedRewards(db, body.id)
+            await seedRewards(db, body.id, trackerOnly)
           }
           if (shopOnly && body.seq === 1 && !seeded) {
             seeded = true
@@ -554,8 +555,9 @@ try {
         await page.close()
         continue
       }
-      if (rewardsOnly) {
-        await verifyRewards(page, db, errors)
+      if (trackerOnly || rewardsOnly) {
+        if (trackerOnly) await verifyTracker(page, db, errors)
+        else await verifyRewards(page, db, errors)
         await page.close()
         continue
       }
