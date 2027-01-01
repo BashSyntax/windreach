@@ -104,6 +104,8 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     })
     .join('')
   const app = $('hud')
+  const syncMotion = () => document.body.classList.toggle('calm', view.options.reduced)
+  syncMotion()
   app.innerHTML = `
   <div id="shade"></div>
   <div id="hudTop">
@@ -138,7 +140,8 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
    </div>
    <div id="mapTools">
      <div><button id="movieMode" aria-label="Movie Mode" aria-keyshortcuts="Alt+H" title="Movie Mode · Alt + H">${icon('cinema')}</button><button id="menuKey" aria-label="Menu" aria-controls="drawer" aria-expanded="false">☰<span>Menu</span></button>
-       <small id="online" title="Online players"></small><small id="fpsCounter" hidden></small></div>
+       <small id="online" title="Online players"></small><small id="fpsCounter" hidden></small>
+       <small id="cursorHint" role="status"></small></div>
      <button id="mini" aria-label="Open world map" data-tab="map"><canvas id="radar" width="342" height="342"></canvas>${dial}<strong>N</strong><span id="clock">${icon('sun')}<b></b></span></button>
    </div>
   </div>
@@ -460,15 +463,29 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
   function toggle(next?: Tab, stone?: Stone) {
     if (!veil.hidden) showMenu(false)
     confirmMount = 0
-    document.getElementById('petTab')?.remove()
+    const overlay = $('overlay')
+    if (overlay.hidden) $('content').replaceChildren()
     tab = tab === next ? undefined : next
-    $('overlay').hidden = !tab
+    overlay.inert = overlay.hidden = !tab
     finishChat(false)
     if (!tab) {
       panels.open('')
-      $('content').replaceChildren()
+      // Keep the outgoing contents only while the display transition is visible.
+      // A rapid reopen owns its new content immediately.
+      const clear = () => {
+        if (overlay.hidden) {
+          $('content').replaceChildren()
+          document.getElementById('petTab')?.remove()
+        }
+      }
+      const fade = overlay
+        .getAnimations()
+        .find((a) => a instanceof CSSTransition && a.transitionProperty === 'opacity')
+      if (fade) fade.finished.then(clear, clear)
+      else clear()
       return
     }
+    document.getElementById('petTab')?.remove()
     const h = link.hero
     set('title', titles[tab])
     const content = $('content')
@@ -514,7 +531,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
       <div id="connectionError"></div><strong>Visible Remote Peers</strong><div id="visiblePeers" data-scrollable="true"></div>
       </section><div id="networkPill"></div><h3>Controls</h3>
       <div class="controls"><b>Status / Skills</b><span>C / K</span><b>Move / sprint</b><span>WASD / Shift</span><b>Auto / Social</b><span>Z / O</span><b>Town interaction</b><span>Tap E</span><b>Turn / look</b><span>Q / E or drag</span><b>Zoom</b><span>Scroll</span>
-      <b>Movie Mode / restore UI</b><span>Alt + H / Esc</span><b>Movie touch</b><span>Drag lower left to move, hold right edge to climb or descend</span><b>Jump / ascend</b><span>Space</span><b>Descend</b><span>C</span><b>Mount / dismount</b><span>F</span><b>Attack / skills</b><span>R / 1–5</span><b>Mount skills</b><span>G / T</span><b>Collect loot</b><span>L</span><b>Gather / potion</b><span>G or Shift + G / H</span><b>Walk / select</b><span>Click</span><b>Cycle / clear</b><span>Tab / Esc</span><b>Bag / journal / map / stables</b><span>B or I / J / M / V</span></div>
+      <b>Free cursor / mouse look</b><span>Left Alt / Backquote</span><b>Movie Mode / restore UI</b><span>Alt + H / Esc</span><b>Movie touch</b><span>Drag lower left to move, hold right edge to climb or descend</span><b>Jump / ascend</b><span>Space</span><b>Descend</b><span>C</span><b>Mount / dismount</b><span>F</span><b>Attack / skills</b><span>R / 1–5</span><b>Mount skills</b><span>G / T</span><b>Collect loot</b><span>L</span><b>Gather / potion</b><span>G or Shift + G / H</span><b>Walk / select</b><span>Click</span><b>Cycle / clear</b><span>Tab / Esc</span><b>Bag / journal / map / stables</b><span>B or I / J / M / V</span></div>
       <h3>Preferences</h3>
       <button id="calm">Reduced motion and flashes · ${view.options.reduced ? 'On' : 'Off'}</button><button id="characters">Create New Character / Switch</button><button data-act="unstuck">Unstuck</button><button data-act="return">Return to Windreach</button>`
     if (tab === 'settings') {
@@ -867,6 +884,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
       if (b.id === 'talk') talk()
       if (b.id === 'calm') {
         view.options.reduced = !view.options.reduced
+        syncMotion()
         localStorage.calm = view.options.reduced ? '1' : '0'
         b.textContent = 'Reduced motion and flashes · ' + (view.options.reduced ? 'On' : 'Off')
       }
@@ -885,6 +903,45 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     !input.hidden ||
     social.inspecting() ||
     !!document.querySelector('#merchant[open]')
+  // Popovers use the cursor without pausing movement or cancelling navigation.
+  function cursorUI() {
+    return (
+      modal() ||
+      movie.active() ||
+      !social.network.panel.hidden ||
+      !$('social').hidden ||
+      !$('settingsAuto').hidden ||
+      !$('elder').hidden ||
+      !!document.querySelector('dialog[open]')
+    )
+  }
+  let hintTimer = 0
+  const cursorStatus = $('cursorHint')
+  function cursorHint(locked: boolean) {
+    window.clearTimeout(hintTimer)
+    cursorStatus.textContent = locked ? 'Locked · Left Alt or ` to free' : 'Free · Left Alt or ` to lock'
+    cursorStatus.classList.add('visible')
+    hintTimer = window.setTimeout(() => cursorStatus.classList.remove('visible'), 1800)
+  }
+  signal.addEventListener('abort', () => window.clearTimeout(hintTimer), { once: true })
+  function dismissUI() {
+    if (link.needsReload) return
+    const dialog = document.activeElement?.closest('dialog[open]') ?? document.querySelector('dialog[open]')
+    if (dialog instanceof HTMLDialogElement) {
+      // Respect cancel handlers for trades, rewards and nested confirmations.
+      if (dialog.requestClose) dialog.requestClose()
+      else if (dialog.dispatchEvent(new Event('cancel', { cancelable: true }))) dialog.close()
+      return
+    }
+    if (movie.active()) movie.toggle()
+    if (expeditions.visible()) expeditions.close()
+    if (!veil.hidden) showMenu(false)
+    if (tab) toggle()
+    if (!input.hidden) finishChat(false)
+    if (!social.network.panel.hidden) social.network.toggle()
+    social.close()
+    $('settingsAuto').hidden = $('elder').hidden = true
+  }
   function key(code: string) {
     if (link.needsReload) return true
     if (movie.active())
@@ -1441,6 +1498,9 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     assist,
     navigator,
     modal,
+    cursorUI,
+    cursorHint,
+    dismissUI,
     update,
     dispose: () => {},
   }

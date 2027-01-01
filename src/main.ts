@@ -5,7 +5,9 @@ import './ui/windreach.css'
 import { Timer } from 'three'
 import { Link } from './link.ts'
 import { createView, prepareView } from './world/view.ts'
+import { mouseLook } from './ui/mouseLook.ts'
 import { hud } from './ui/hud.ts'
+import { HuntCamera, orbitMotion } from './world/camera.ts'
 import { clamp } from './world/land.ts'
 
 declare global {
@@ -94,6 +96,21 @@ document.addEventListener(
 const held = new Set<string>()
 const actions = ['KeyR', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'KeyH', 'KeyF', 'Digit5']
 const camera = view.input
+const huntCamera = new HuntCamera()
+function rotate(x: number, y: number) {
+  if (drag && mouse.locked()) moved += Math.hypot(x, y)
+  camera.yaw -= x * 0.0053
+  camera.pitch = clamp(camera.pitch - y * 0.004, -0.3, 1.04)
+  huntCamera.lookAround()
+}
+const mouse = mouseLook(
+  canvas,
+  signal,
+  () => link.hero.id === 'guest' || !!document.getElementById('boot') || ui.cursorUI(),
+  ui.dismissUI,
+  rotate,
+  ui.cursorHint,
+)
 const touches = new Map<number, { x: number; y: number }>()
 function span() {
   const [a, b] = touches.values()
@@ -128,6 +145,7 @@ function frame() {
     view.world.clear()
     link.selected = ''
     view.resetPose()
+    huntCamera.reset()
     camera.yaw = link.hero.yaw
     // An input received after the respawn packet can precede its first rendered frame.
     if (jumpReset !== lastReset) jumpUntil = 0
@@ -136,6 +154,7 @@ function frame() {
   timer.update()
   const dt = clamp(timer.getDelta(), 0, 0.1)
   const controls = !ui.modal()
+  camera.hunting = false
   if (controls) {
     camera.pitch = clamp(camera.pitch + axis('ArrowDown', 'ArrowUp') * dt, -0.3, 1.04)
   }
@@ -172,17 +191,17 @@ function frame() {
     )
     quest.tick(dt, link.hero, link.state.foes, link.motion)
     const waypoint = quest.nodes[0] ?? quest.destination
-    if (waypoint && !drag && Math.abs(view.world.nav.turn) < 0.01) {
+    camera.hunting = !!waypoint && quest.mode === 'hunt'
+    if (!camera.hunting) huntCamera.reset()
+    if (drag || Math.abs(view.world.nav.turn) >= 0.01) huntCamera.lookAround()
+    else if (waypoint) {
       const target = link.motion.face ?? Math.atan2(waypoint.x - link.hero.x, link.hero.z - waypoint.z)
-      const flank = auto.enabled
-        ? clamp((8 - Math.hypot(waypoint.x - link.hero.x, waypoint.z - link.hero.z)) / 5) * 1.04
-        : 0
-      const delta = target + flank - link.motion.yaw
-      const turn = Math.atan2(Math.sin(delta), Math.cos(delta)) * (1 - Math.exp(-dt * 4))
-      const { x, z } = link.motion
-      link.motion.x = x * Math.cos(turn) - z * Math.sin(turn)
-      link.motion.z = z * Math.cos(turn) + x * Math.sin(turn)
-      link.motion.yaw += turn
+      const range = Math.hypot(waypoint.x - link.hero.x, waypoint.z - link.hero.z)
+      const delta = target + (auto.enabled ? clamp((8 - range) / 5) * 1.04 : 0) - link.motion.yaw
+      const turn = camera.hunting
+        ? huntCamera.turn(dt, link.motion.yaw, target, range, auto.enabled)
+        : Math.atan2(Math.sin(delta), Math.cos(delta)) * (1 - Math.exp(-dt * 4))
+      orbitMotion(link.motion, turn)
     }
     camera.yaw = link.motion.yaw
     if (auto.enabled && !link.hero.validatingQuest) {
@@ -200,6 +219,7 @@ function frame() {
   link.advance(dt)
   quest.checkCompletion(link.hero)
   ui.update(dt)
+  mouse.sync()
   view.draw(dt)
   if (link.cloud && !entered) {
     entered = true
@@ -338,7 +358,7 @@ canvas.addEventListener(
   'pointerdown',
   (e) => {
     if (ui.modal()) return
-    canvas.setPointerCapture(e.pointerId)
+    if (!mouse.locked()) canvas.setPointerCapture(e.pointerId)
     if (e.pointerType === 'touch') {
       if (ui.movie.active()) {
         if (
@@ -382,7 +402,7 @@ canvas.addEventListener(
       stickY = clamp((movieStick.y - e.clientY) / 36, -1, 1)
       return
     }
-    if (!drag || movieLift?.id === e.pointerId) return
+    if (!drag || mouse.locked() || movieLift?.id === e.pointerId) return
     const touch = touches.get(e.pointerId)
     if (touch) {
       touch.x = e.clientX
@@ -400,8 +420,7 @@ canvas.addEventListener(
     moved = 6
     dx = e.clientX
     dy = e.clientY
-    camera.yaw -= x * 0.0053
-    camera.pitch = clamp(camera.pitch - y * 0.004, -0.3, 1.04)
+    rotate(x, y)
   },
   { signal },
 )
@@ -418,21 +437,23 @@ canvas.addEventListener(
       return
     }
     if (drag && moved < 6 && e.button === 0 && Math.hypot(e.clientX - dx, e.clientY - dy) < 6) {
-      const stone = !ui.movie.active() && view.waystones.pick(e.clientX, e.clientY)
+      const x = mouse.locked() ? innerWidth / 2 : e.clientX
+      const y = mouse.locked() ? innerHeight / 2 : e.clientY
+      const stone = !ui.movie.active() && view.waystones.pick(x, y)
       if (stone) {
         drag = false
         ui.openStone(stone)
         return
       }
       quest.cancel(link.hero)
-      const friend = view.world.pick(e.clientX, e.clientY)
+      const friend = view.world.pick(x, y)
       if (auto.enabled) auto.yield()
       if (ui.movie.active()) {
         drag = false
         return
       }
       if (friend.startsWith('npc')) ui.assist.interact(Number(friend.at(-1)))
-      else if (friend) ui.social.open(e.clientX, e.clientY)
+      else if (friend) ui.social.open(x, y)
     }
     drag = false
   },

@@ -178,7 +178,8 @@ Follow the road east through Verdant Meadow and Ironwood Plains. After flight tr
 | Input | Action |
 | --- | --- |
 | WASD, Shift | Turn and move relative to the camera, sprint or boost |
-| Drag or arrow keys, mouse wheel | Look, zoom |
+| Mouse, drag or arrow keys, mouse wheel | Look, zoom |
+| Left Alt or Backquote | Release the cursor and close the active panel, or return to mouse look |
 | F | Summon or dismiss a mount, including midair flight |
 | Space, C | Jump or climb, descend in flight |
 | C, K | Character & Equip on foot, Skills |
@@ -198,6 +199,8 @@ Follow the road east through Verdant Meadow and Ironwood Plains. After flight tr
 | Alt + H | Toggle Movie Mode |
 
 Use **/w Name message** or select a rider and open Whisper. Tap an incoming sender or use **/r message** to reply. Online whispers show **Sending…** until the recipient's client acknowledges them. Tap a failed row to retry.
+
+On desktop, mouse look starts when gameplay begins or on the first mouse click in the world or movement key if the browser needs a gesture. Locked clicks aim at the centre dot. Tap **Left Alt** or **Backquote** to use the HUD or click anywhere in the world, then tap it again to lock. Opening a panel releases the cursor automatically.
 
 Press **S** to turn toward the camera. Releasing movement keeps the last heading. **Q/E** and mouse drag orbit the stationary hero or hovering dragon. A ground click sets a destination and WASD cancels it. On Skywing, combine **Shift** with **Space** to power climb or **C** to dive.
 

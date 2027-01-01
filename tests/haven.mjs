@@ -144,11 +144,15 @@ try {
       await click('[data-piece="1"]')
       await snap('bag')
       assert.equal(await page.locator('.gridBag>*').count(), 40)
-      assert.equal(await page.locator('.itemInfo h3').evaluate((e) => e.style.color), 'rgb(251, 191, 36)')
+      // Legendary uses the theme's --amber. Check what the player actually sees.
+      assert.equal(
+        await page.locator('.itemInfo h3').evaluate((e) => getComputedStyle(e).color),
+        'rgb(240, 185, 75)',
+      )
       assert.ok(
         await page
           .locator('.gridBag .tile')
-          .evaluateAll((es) => es.every((e) => !e.textContent.trim().replace(/[E×+0-9🔒]/gu, ''))),
+          .evaluateAll((es) => es.every((e) => !e.textContent.trim().replace(/[E×+0-9🔒▲]/gu, ''))),
       )
       await click('[data-category="2"]')
       const filter = (k, v) => page.locator('[data-choice=' + k + ']').selectOption('' + v)
@@ -253,6 +257,14 @@ try {
       await page.evaluate((w) => (sessionStorage.rider = 'fresh' + w), width)
       await page.reload()
       await ready()
+      await until(() => hero?.name === 'New' + width)
+      if (!mobile) {
+        // Start gameplay with a gesture, then release mouse look for the HUD.
+        await key('w')
+        await page.waitForSelector('body.mouseLook')
+        await key('Alt')
+        await page.waitForFunction(() => !document.pointerLockElement)
+      }
       await click('#quest')
       await page.waitForSelector('#elder')
       await snap('elder')

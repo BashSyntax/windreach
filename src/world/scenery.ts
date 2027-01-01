@@ -423,13 +423,15 @@ export function landscape(scene: T.Scene, range = 1) {
   }
   const updateRidge = ridgeScenery(scene, obstacles)
   const ray = new T.Ray(),
-    hit = new T.Vector3()
-  function clip(from: T.Vector3, to: T.Vector3) {
+    hit = new T.Vector3(),
+    padded = new T.Box3()
+  function clip(from: T.Vector3, to: T.Vector3, radius: number) {
     const inHaven = Math.abs(from.x) < 46 && Math.abs(from.z) < 46
     ray.origin.copy(from)
     ray.direction.subVectors(to, from).normalize()
     let length = from.distanceTo(to)
-    let blockedAt = Infinity
+    let blockedAt = Infinity,
+      approach = Infinity
     for (const box of inHaven ? havenObstacles : obstacles) {
       if (
         box.min.x > from.x + 20 ||
@@ -439,13 +441,23 @@ export function landscape(scene: T.Scene, range = 1) {
         box.containsPoint(from)
       )
         continue
+      // Keep the cutaway for gates and houses. Anticipate solid ridge props
+      // with the same shoulder clearance used for terrain.
+      const cutaway = inHaven || gateObstacles.has(box)
+      if (!cutaway) {
+        padded.copy(box).expandByScalar(radius)
+        if (!padded.containsPoint(from) && ray.intersectBox(padded, hit)) {
+          approach = Math.min(approach, Math.max(0.6, Math.hypot(hit.x - from.x, hit.z - from.z)))
+        }
+      }
       if (!ray.intersectBox(box, hit)) continue
       const gap = hit.distanceTo(from)
-      if (inHaven || gateObstacles.has(box)) blockedAt = Math.min(blockedAt, gap)
+      if (cutaway) blockedAt = Math.min(blockedAt, gap)
       else length = Math.min(length, Math.max(0.6, gap - 0.35))
     }
     gateCutaway.value = blockedAt < length + 0.3 ? length - 0.1 : 0
     ray.at(length, to)
+    return approach
   }
   const masonry = new Batch(),
     fire = new Batch(),

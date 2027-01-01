@@ -4,6 +4,37 @@ import { buildMount } from '../mounts/builders/index.ts'
 import { mountMagic } from '../world/mountMagic.ts'
 import { disposeTree } from '../world/mesh.ts'
 import { signatures } from '../mounts.ts'
+
+// Fixed orbit envelopes in the orthographic camera's space, indexed by mount.
+// [pedestal radius, maximum radial reach, bottom, top] across idle, run, flight
+// and skill poses. A turn or wing beat must never reframe the stage.
+const exhibits = [
+  [1.5, 2.55, -0.67, 3.85],
+  [1.6, 2.6, -0.7, 2.4],
+  [1.86, 2.6, -0.77, 2.45],
+  [1.72, 3.15, -0.73, 2.9],
+  [1.94, 4.45, -0.79, 1.95],
+  [2, 2.7, -0.8, 3.9],
+  [2.25, 5.75, -1.95, 7.5],
+  [2.65, 6.6, -1.3, 7.9],
+  [4.4, 8.5, -3.5, 11.4],
+  [4.4, 8.5, -3.5, 11.4],
+  [2.15, 2.4, -0.85, 3.75],
+  [2.54, 6.3, -2.45, 8.35],
+  [3.05, 6.1, -1.1, 7.05],
+]
+
+export function frameExhibit(camera: T.OrthographicCamera, id: number, aspect: number) {
+  const [, radius, bottom, top] = exhibits[id]
+  const cy = (bottom + top) / 2
+  const half = Math.max((top - bottom) * 0.54, (radius * 1.06) / aspect)
+  camera.right = half * aspect
+  camera.left = -camera.right
+  camera.top = cy + half
+  camera.bottom = cy - half
+  camera.updateProjectionMatrix()
+}
+
 export function stage(signal: AbortSignal) {
   const renderer = new T.WebGLRenderer({ alpha: true, antialias: true })
   const canvas = renderer.domElement,
@@ -54,23 +85,12 @@ export function stage(signal: AbortSignal) {
     seals.setMatrixAt(j, mark.matrix)
   }
   scene.add(sky, dais, trim, seals)
-  const pedestals = [1.5, 1.6, 1.86, 1.72, 1.94, 2, 2.25, 2.65, 4.4, 4.4, 2.15, 2.54, 3.05]
-  const bounds = new T.Box3(),
-    box = new T.Box3(),
-    view = new T.Matrix4()
   camera.position.set(0, 6, 24)
   camera.lookAt(0, 0, 0)
-  camera.updateMatrixWorld()
-  function measure(node: T.Object3D) {
-    if (!(node instanceof T.Mesh) || node instanceof T.InstancedMesh) return
-    if (!node.geometry.boundingBox) node.geometry.computeBoundingBox()
-    view.multiplyMatrices(camera.matrixWorldInverse, node.matrixWorld)
-    bounds.union(box.copy(node.geometry.boundingBox!).applyMatrix4(view))
-  }
   let phase = 0,
     dragging = false,
     resume = 0,
-    framing = 0
+    framed = -1
   let id = -1,
     frame = 0,
     yaw = 2.34,
@@ -81,6 +101,7 @@ export function stage(signal: AbortSignal) {
     flight = false,
     prev = 0
   canvas.onpointerdown = (e) => {
+    if (!e.isPrimary) return
     canvas.setPointerCapture(e.pointerId)
     last = e.clientX
     dragging = true
@@ -97,6 +118,7 @@ export function stage(signal: AbortSignal) {
   }
   function draw(ms: number) {
     if (!canvas.isConnected) {
+      dragging = false
       frame = 0
       return
     }
@@ -107,7 +129,11 @@ export function stage(signal: AbortSignal) {
       dt = Math.min(0.04, t - prev)
     prev = t
     if (!w || !h) return
-    if (canvas.width !== w * 2 || canvas.height !== h * 2) renderer.setSize(w * 2, h * 2, false)
+    if (framed !== id || canvas.width !== w * 2 || canvas.height !== h * 2) {
+      renderer.setSize(w * 2, h * 2, false)
+      frameExhibit(camera, id, w / h)
+      framed = id
+    }
     const model = models.get(id)!,
       air = id >= 6,
       elapsed = t - start
@@ -115,7 +141,7 @@ export function stage(signal: AbortSignal) {
     const casting = skill >= 0
     if (!dragging && t > resume) yaw += dt * 0.33
     rig.rotation.y = yaw
-    const size = pedestals[id]
+    const [size] = exhibits[id]
     dais.scale.set(size, 1, size)
     trim.scale.setScalar(size)
     seals.scale.setScalar(size)
@@ -141,23 +167,6 @@ export function stage(signal: AbortSignal) {
       model.root.rotation.z = flight ? 0.17 * Math.sin(t * 2) : 0
       model.root.rotation.x = casting ? (skill === 6 ? -0.32 : 0.13) * Math.sin(elapsed * 1.57) : 0
     }
-    // Fit the animated silhouette in camera space, independent of particle extent.
-    rig.updateMatrixWorld(true)
-    bounds.makeEmpty()
-    model.root.traverseVisible(measure)
-    const left = Math.min(bounds.min.x, -size * 1.1),
-      right = Math.max(bounds.max.x, size * 1.1)
-    const bottom = Math.min(bounds.min.y, -size * 0.27 - 0.26),
-      top = bounds.max.y
-    const target = Math.max((top - bottom) * 0.56, ((right - left) * 0.55 * h) / w)
-    framing = Math.max(target, framing + (target - framing) * (1 - Math.exp(-dt * 2.4)))
-    const cx = (left + right) * 0.5,
-      cy = (bottom + top) * 0.5
-    camera.left = cx - (framing * w) / h
-    camera.right = cx + (framing * w) / h
-    camera.top = cy + framing
-    camera.bottom = cy - framing
-    camera.updateProjectionMatrix()
     magic.update(
       skill,
       elapsed,
@@ -200,7 +209,7 @@ export function stage(signal: AbortSignal) {
         run = flight = false
         skill = -1
         yaw = 2.34
-        framing = 0
+        framed = -1
         if (!models.has(i)) {
           const m = i === 8 || i === 9 ? legacyDragon(i) : buildMount(i)
           models.set(i, m)

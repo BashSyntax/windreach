@@ -1,7 +1,7 @@
 import { gateMaterial } from './gatewayModels.ts'
 import * as T from 'three'
 import { Batch, stone, shade } from './mesh.ts'
-import { type Point, clamp, distance, random } from './land.ts'
+import { type Point, clamp, distance, random, smooth, mix } from './land.ts'
 const tau = Math.PI * 2
 const slate = 0x49506a,
   marble = 0xd6c9b1,
@@ -164,6 +164,21 @@ function districts(root: T.Group, obstacles: T.Box3[]) {
 }
 
 export type BirdMode = 'circle' | 'land' | 'rim' | 'peck' | 'bathe' | 'shake' | 'scatter' | 'rise'
+const touchdown = 2.6,
+  hopTime = 0.2,
+  foldTime = 0.36
+const settle = touchdown + hopTime + foldTime
+const birdStride = 0.26
+const walkIn = 0.32,
+  brakeTime = 0.62 + hopTime
+// Integral of smoothstep velocity. Sampling the endpoints gives the same
+// distance when a frame is split at touchdown, wing fold or the first step.
+function easedTime(t: number, duration: number) {
+  if (t >= duration) return t - duration * 0.5
+  const u = Math.max(0, t / duration)
+  return duration * u ** 3 * (1 - u * 0.5)
+}
+const duration = { land: settle, rim: 1, bathe: 4.2, shake: 0.85, peck: 6, rise: 2.6, scatter: 1.2 }
 export class Bird {
   mode: BirdMode = 'circle'
   age = 0
@@ -176,6 +191,13 @@ export class Bird {
   bath = false
   wing = 0
   dip = 0
+  folded = 0
+  stepPhase = 0
+  walking = 0
+  private takeoffHeight = 0
+  private takeoffRadius = 0
+  private takeoffWing = 0
+  private takeoffFold = 0
   index = 0
   constructor(index: number) {
     this.index = index
@@ -189,73 +211,114 @@ export class Bird {
   private position() {
     const t = this.age,
       a = this.angle
-    const rim = this.bath
-      ? this.mode === 'rim'
-        ? clamp(2 - t * 2)
-        : this.mode === 'shake'
-          ? clamp(t * 3)
-          : this.mode === 'bathe'
-            ? 0
+    const landing = this.mode === 'land'
+    const leaving = this.mode === 'scatter' || this.mode === 'rise'
+    const rim =
+      this.mode === 'rim'
+        ? 1 - smooth((t - 0.5) * 2)
+        : this.mode === 'bathe'
+          ? 0
+          : this.mode === 'shake'
+            ? smooth(t * 3)
             : 1
-      : 0
     const ground = this.bath ? 0.69 + 0.25 * rim : 0.19
     const lift =
       this.mode === 'circle'
         ? 1
-        : this.mode === 'land'
-          ? 1 - clamp(t / 2.6)
-          : this.mode === 'scatter'
-            ? clamp(t / 1.2)
-            : this.mode === 'rise'
-              ? clamp(t / 2.6)
-              : 0
-    const f = lift * lift * (3 - 2 * lift)
-    const r = 0.54 * rim * (1 - f) + this.radius + (10 + (this.index % 7) - this.radius) * f
+        : landing
+          ? 1 - clamp(t / touchdown)
+          : leaving
+            ? clamp(t / (this.mode === 'scatter' ? 1.2 : 2.6))
+            : 0
+    const f = smooth(lift)
+    const baseRadius = leaving ? this.takeoffRadius : this.radius + (this.bath ? 0.54 * rim : 0)
+    const r = mix(baseRadius, 10 + (this.index % 7), f)
     this.x = r * Math.sin(a)
     this.z = r * Math.cos(a)
+    const hop = landing ? clamp((t - touchdown) / hopTime) : 0
+    const fold = smooth((t - touchdown - hopTime) / foldTime)
+    this.walking = this.mode === 'peck' ? smooth(t / walkIn) : 0
     this.y =
-      ground +
-      f * (6 + (this.index % 4) + Math.sin(a * 2)) +
-      (this.mode === 'peck' ? 0.11 * Math.max(0, Math.sin(t * 5)) : 0)
+      mix(leaving ? this.takeoffHeight : ground, 6.19 + (this.index % 4) + Math.sin(a * 2), f) +
+      0.095 * (4 * hop * (1 - hop)) ** 2 +
+      this.walking * 0.014 * Math.sin(this.stepPhase) ** 2
     this.yaw = a - Math.PI / 2
-    this.wing = lift
-      ? Math.sin(t * (this.mode === 'circle' ? 9 : 23)) *
-        1.03 *
-        (this.mode === 'circle' && Math.cos(t * 1.7) < -0.3 ? 0.12 : 1)
-      : this.mode === 'bathe'
-        ? 0.68 * Math.sin(27 * t)
-        : this.mode === 'shake'
-          ? 0.4 * Math.sin(t * 34)
-          : -1.18
+    const flap =
+      Math.sin(t * (this.mode === 'circle' ? 9 : 23)) *
+      1.03 *
+      (this.mode === 'circle' && Math.cos(t * 1.7) < -0.3 ? 0.12 : 1)
+    this.folded = landing
+      ? fold
+      : this.mode === 'peck'
+        ? 1
+        : this.mode === 'rim'
+          ? 1 - smooth((t - 0.55) / 0.45)
+          : leaving
+            ? this.takeoffFold * (1 - smooth(t / 0.16))
+            : 0
+    if (landing) {
+      const brake = smooth((t - touchdown + 0.36) / 0.36)
+      this.wing = mix(mix(flap, 0.43 - 0.32 * smooth(hop), brake), -1.18, fold)
+    } else if (leaving) this.wing = mix(this.takeoffWing, flap, smooth(t / 0.16))
+    else if (this.mode === 'circle') this.wing = flap
+    else if (this.mode === 'bathe') this.wing = 0.68 * Math.sin(27 * t)
+    else if (this.mode === 'shake') this.wing = 0.4 * Math.sin(t * 34)
+    else this.wing = -1.18 * this.folded
     this.dip =
       this.mode === 'peck'
-        ? Math.max(0, Math.sin(t * 4)) * 0.22
+        ? this.walking * smooth(Math.sin(t * 4)) * 0.22
         : this.mode === 'bathe'
           ? 0.14 + 0.1 * Math.sin(14 * t)
           : 0
   }
   step(dt: number, players: Point[]) {
-    this.age += dt
-    const t = this.age,
-      ground = ['rim', 'bathe', 'peck', 'shake'].includes(this.mode)
+    const ground =
+      ['rim', 'bathe', 'peck', 'shake'].includes(this.mode) ||
+      (this.mode === 'land' && this.age >= touchdown)
     const startled =
       ground && players.some((p) => (!('y' in p) || Number(p.y) < 27) && distance(p, this) < 2.45)
     const enter = (m: BirdMode) => {
+      if (m === 'scatter' || m === 'rise') {
+        this.takeoffHeight = this.y
+        this.takeoffRadius = Math.hypot(this.x, this.z)
+        this.takeoffWing = this.wing
+        this.takeoffFold = this.folded
+      }
+      if (m === 'land') {
+        this.bath = !this.bath
+        this.radius = this.bath ? 3.54 : 6 + (this.index % 5)
+        this.stepPhase = 0
+      }
       this.mode = m
       this.age = 0
     }
     if (startled) enter('scatter')
-    else if (this.mode === 'circle' && t > 6 + (this.index % 5)) {
-      this.bath = !this.bath
-      this.radius = this.bath ? 3.54 : 6 + (this.index % 5)
-      enter('land')
-    } else if (this.mode === 'land' && t >= 2.6) enter(this.bath ? 'rim' : 'peck')
-    else if (this.mode === 'rim' && t >= 1) enter('bathe')
-    else if (this.mode === 'bathe' && t > 4.2) enter('shake')
-    else if ((this.mode === 'shake' && t > 0.85) || (this.mode === 'peck' && t > 6)) enter('rise')
-    else if ((this.mode === 'rise' && t > 2.6) || (this.mode === 'scatter' && t > 1.2)) enter('circle')
-    this.angle += dt * (this.mode === 'circle' ? 0.43 : this.mode === 'peck' ? 0.085 : ground ? 0 : 0.29)
-    this.position()
+    // Carry the remainder through state changes, including low-FPS touchdown.
+    while (dt > 0) {
+      const m = this.mode
+      const end = m === 'circle' ? 6 + (this.index % 5) : duration[m]
+      const slice = Math.min(dt, end - this.age)
+      if (m === 'peck') {
+        const travel = 0.48 * (easedTime(this.age + slice, walkIn) - easedTime(this.age, walkIn))
+        this.angle += travel / this.radius
+        this.stepPhase += (tau * travel) / birdStride
+      } else if (m === 'land') {
+        const remaining = touchdown + hopTime - this.age
+        this.angle += 0.29 * (easedTime(remaining, brakeTime) - easedTime(remaining - slice, brakeTime))
+      } else if (m === 'circle') this.angle += slice * 0.43
+      else if (m === 'scatter' || m === 'rise') this.angle += slice * 0.29
+      this.age += slice
+      dt -= slice
+      this.position()
+      if (this.age >= end) {
+        if (m === 'circle') enter('land')
+        else if (m === 'land') enter(this.bath ? 'rim' : 'peck')
+        else if (m === 'rim') enter('bathe')
+        else if (m === 'bathe') enter('shake')
+        else if (m === 'shake' || m === 'peck') enter('rise')
+        else enter('circle')
+      }
+    }
     return startled
   }
 }
@@ -437,13 +500,13 @@ export function haven(scene: T.Scene, obstacles: T.Box3[] = []) {
     let flutter = false
     for (const bird of birds) {
       if (bird.step(dt, players)) flutter = true
-      const { x, y, z, yaw: a, wing, dip, index: i } = bird,
+      const { x, y, z, yaw: a, wing, dip, folded, index: i } = bird,
         c = i % 3 === 1 ? 0xd6ac80 : i % 3 === 2 ? 0x8994ac : 0xf9f5df
       const dx = Math.sin(a),
         dz = Math.cos(a)
-      block(x, y, z, 0.32, 0.28, 0.54, c, a)
-      block(x - dx * 0.21, y + 0.19 - dip, z - dz * 0.21, 0.225, 0.24, 0.22, c, a)
-      block(x - dx * 0.36, y + 0.16 - dip, z - dz * 0.36, 0.085, 0.08, 0.14, 0xff9b1f, a)
+      block(x, y, z, 0.32, 0.255, 0.54, c, a, 0, -0.09 * folded)
+      block(x - dx * 0.21, y + 0.19 - 0.04 * folded - dip, z - dz * 0.21, 0.225, 0.24, 0.22, c, a)
+      block(x - dx * 0.36, y + 0.16 - 0.04 * folded - dip, z - dz * 0.36, 0.085, 0.08, 0.14, 0xff9b1f, a)
       block(
         x + dx * 0.32,
         y + 0.07,
@@ -459,7 +522,7 @@ export function haven(scene: T.Scene, obstacles: T.Box3[] = []) {
       for (const side of [-1, 1]) {
         block(
           x - dx * 0.26 + side * dz * 0.115,
-          y + 0.22 - dip,
+          y + 0.22 - 0.04 * folded - dip,
           z - dz * 0.26 - side * dx * 0.115,
           0.035,
           0.043,
@@ -467,14 +530,30 @@ export function haven(scene: T.Scene, obstacles: T.Box3[] = []) {
           0x1a1524,
           a,
         )
-        const spread = 0.16 + 0.21 * Math.cos(wing)
+        const spread = mix(0.16 + 0.21 * Math.cos(wing), 0.16, folded)
+        if (folded > 0) {
+          const phase = (bird.stepPhase / tau + (side < 0 ? 0.5 : 0)) % 1
+          const swing = Math.max(0, phase * 2 - 1)
+          const back = folded * birdStride * (phase < 0.5 ? phase - 0.25 : 0.25 - smooth(swing) * 0.5)
+          const lift = bird.walking * 0.052 * Math.sin(Math.PI * swing)
+          block(
+            x + dx * back + side * dz * 0.083,
+            y - 0.15 * folded + lift,
+            z + dz * back - side * dx * 0.083,
+            0.044,
+            0.079,
+            0.104,
+            0xdf872d,
+            a,
+          )
+        }
         block(
-          x + side * dz * spread,
-          y + 0.1 + 0.21 * Math.sin(wing),
-          z - side * dx * spread,
-          0.51,
+          x + side * dz * spread + dx * folded * 0.064,
+          y + mix(0.1 + 0.21 * Math.sin(wing), 0.023, folded),
+          z - side * dx * spread + dz * folded * 0.064,
+          mix(0.51, 0.18, folded),
           0.075,
-          0.32,
+          mix(0.32, 0.4, folded),
           c,
           a,
           wing * side,

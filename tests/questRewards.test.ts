@@ -172,7 +172,9 @@ test('First Bridle reports ownership once only after Stable Master hands over th
   assert.match(objectives(h)[0].name, /Saddle Up/)
 })
 
-test('An independent First Bridle unlock can grant a box without replacing the active campaign', () => {
+test('An independent First Bridle unlock can grant a box without replacing the active campaign', (t) => {
+  // A Novice Seal can drop during the same mountLoot call as the quest box.
+  t.mock.method(Math, 'random', () => 0.5)
   const r = new Realm(),
     h = r.join('p', { ...starter(), level: 2, quest: 2 })
   const bridle = () => objectives(h).some((q) => q.key === 'bridle')

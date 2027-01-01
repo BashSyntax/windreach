@@ -104,17 +104,23 @@ test('manual direction cancels quest steering without overriding input', () => {
     assert.ok(!nav.active && !auto.enabled)
   }
 })
-test('all guided hunts end at their own quota and preserve skill preferences', () => {
+test('all guided hunts end at their own quota and preserve skill preferences', (t) => {
+  // Exercise navigation without random crits, evasion or extra armor/potion drops.
+  t.mock.method(Math, 'random', () => 0.5)
   for (const q of [1, 2, 3, 5, 7]) {
     const { p, nav, auto, run, realm } = harness(q)
     auto.settings.allowed = [1, 4]
     const saved = JSON.stringify(auto.settings)
     if (q === 5) {
+      // Spend 10 of the level-seven hero's 30 points on vitality. The starter
+      // kit alone can fall on the last pull without a lucky armor drop.
+      p.growth.stats[3] = 10
       Object.assign(p, arch, { y: 40 })
       realm.act(p.id, 6)
     }
     nav.start(p)
     run()
+    assert.equal(p.resetSeq, 0, `Hero respawned during hunt ${q} at progress ${p.progress}`)
     assert.equal(p.quest, Math.min(q + 1, 7))
     assert.equal(p.progress, 0)
     assert.ok(!auto.enabled)

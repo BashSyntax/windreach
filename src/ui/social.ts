@@ -240,6 +240,7 @@ export function socialUI(
   return {
     play,
     open,
+    close,
     update,
     blocked,
     network,

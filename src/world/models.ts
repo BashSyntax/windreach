@@ -16,6 +16,8 @@ const edge = 0xdceafa,
   gold = 0xf5b841,
   sun = 0xffdf79
 const aqua = 0x4cffff
+// The simulation counts down from 78 ms. Only the pose runs ahead of launch.
+const jumpPose = { countdown: 0.078, push: 0.048, absorb: 0.055, recovery: 0.22 }
 
 export function knight(role: Role = 'Warrior') {
   const rogue = role === 'Assassin',
@@ -409,7 +411,8 @@ export function knight(role: Role = 'Warrior') {
   let stride = 0,
     gait = 0,
     air = 0,
-    land = 0,
+    landingTime = Infinity,
+    landingWeight = 0,
     fall = 0
   const springs = new Float32Array(cloth.length)
   function animate(
@@ -429,21 +432,44 @@ export function knight(role: Role = 'Warrior') {
     seatId = -1,
     enhancement = 0,
     riderPose: (typeof saddles)[number]['riderPose'] = 'straddle',
+    aboveGround = false,
   ) {
     const k = 1 - Math.exp(-14 * dt)
     const old = stride
     stride += dt * Math.min(15, speed * 1.6)
     gait += (Math.min(1, speed / 6) * (1 - ride) - gait) * k
-    air += ((Math.abs(vy) > 0.35 ? 1 - ride : 0) - air) * k
-    const landed = fall < -4 && vy === 0 && ride < 0.2
-    fall = vy
-    land = landed ? 1 : land * Math.exp(-dt * 12)
-    const walk = Math.sin(stride) * gait * (1 - air),
+    // Clearance keeps the float pose through a zero-velocity apex.
+    const airborne = ride < 0.2 && (aboveGround || Math.abs(vy) > 0.35)
+    const landed = !airborne && fall < -4 && vy === 0 && ride < 0.2
+    fall = ride < 0.2 ? vy : 0
+    if (airborne || ride || crouch) landingTime = Infinity
+    else if (landed) {
+      landingTime = 0
+      landingWeight = 1
+    } else landingTime += dt
+    air += (Number(airborne) - air) * (1 - Math.exp(-dt * (airborne ? 16 : 32)))
+    // Once locomotion or an attack takes over, don't reapply the squash
+    // between successive swings or when movement ends early.
+    const { countdown, push: pushTime, absorb, recovery } = jumpPose
+    if (landingTime > 0 && landingTime < recovery)
+      landingWeight *= Math.exp(-28 * dt * Math.min(1, speed / 4 + Math.abs(attack) * 2))
+    const land =
+      landingWeight *
+      smooth(landingTime / absorb) *
+      (1 - smooth((landingTime - absorb) / (recovery - absorb)))
+    const windup = (countdown - crouch) / pushTime
+    const push = (1 - ride) * Math.sin(Math.PI * T.MathUtils.clamp(windup, 0, 1))
+    const bend = push * 0.44 + land * 0.54
+    const extension = (1 - ride) * smooth(windup * 2 - 1) * smooth(crouch / (countdown - pushTime))
+    const rise = air * smooth(vy / 8) + extension * 0.5
+    const apex = airborne ? air * (1 - smooth(Math.abs(vy) / 7)) : 0
+    const walk = Math.sin(stride) * gait * (1 - air) * (1 - bend),
       sprint = Math.min(1, speed / 10) * gait
-    const squash = 0.13 * land + 0.1 * Math.sin((Math.PI * crouch) / 0.078)
-    body.scale.y = 0.064 * (1 - squash + 0.065 * air * Math.tanh(vy * 0.2))
-    body.position.y = -0.34 * ride + 0.018 * Math.sin(t * 2.7) + Math.abs(walk) * 0.1
-    body.rotation.x = -0.2 * ride - 0.18 * sprint - 0.35 * dash - 0.08 * air
+    body.scale.y = 0.064 * (1 - 0.045 * bend + 0.026 * rise)
+    // Drop the pelvis by the amount lost to flexion so boots stay planted.
+    body.position.y =
+      -0.34 * ride + 0.018 * Math.sin(t * 2.7) + Math.abs(walk) * 0.1 - 0.75 * (1 - Math.cos(bend))
+    body.rotation.x = -0.2 * ride - 0.18 * sprint - 0.35 * dash - 0.08 * air - 0.24 * bend
     body.rotation.z = turn * 0.21 * (1 - ride)
     hips.rotation.y = walk * 0.19
     torso.rotation.set(0, -walk * 0.22 + attack * 0.95, 0)
@@ -451,11 +477,25 @@ export function knight(role: Role = 'Warrior') {
     head.rotation.x = -aim * 0.42
     legs.forEach((leg, i) => {
       const s = i ? 1 : -1
-      leg.rotation.x = 0.9 * ride + walk * s * 0.76 + air * (0.33 + s * 0.32)
+      leg.rotation.x =
+        0.9 * ride +
+        walk * s * 0.76 +
+        bend +
+        air * (0.22 + s * 0.14) +
+        rise * (0.05 + s * 0.25) +
+        apex * (0.36 + s * 0.18)
       leg.rotation.z = s * (0.033 + ride * 0.61)
-      knees[i].rotation.x = -Math.max(0, -Math.cos(stride) * s) * gait * 0.76 - air * 0.7 - ride * 0.82
+      knees[i].rotation.x =
+        -Math.max(0, -Math.cos(stride) * s) * gait * (1 - air) * (1 - bend) * 0.76 -
+        2 * bend -
+        air * 0.39 -
+        rise * 0.21 -
+        apex * 0.64 -
+        ride * 0.82
       arms[i].rotation.x = ride * 1.07 - walk * s * 0.7 + (i ? attack * 1.56 : -attack * 0.42)
-      arms[i].rotation.z = s * (0.13 + 0.04 * Math.sin(t * 2.7) + air * 0.94) + (i ? attack * 0.58 : 0)
+      arms[i].rotation.x += (rise * 0.36 - bend * 0.44) * (1 - attack)
+      arms[i].rotation.z =
+        s * (0.13 + 0.04 * Math.sin(t * 2.7) + air * 0.66 + apex * 0.27) + (i ? attack * 0.58 : 0)
       elbows[i].rotation.x = 0.1 + sprint * 0.58 + Math.abs(attack) * 0.51
     })
     arms[1].rotation.z += 0.32

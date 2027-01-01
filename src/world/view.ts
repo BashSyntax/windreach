@@ -13,9 +13,10 @@ import { mountMagic } from './mountMagic.ts'
 import { haven } from './haven.ts'
 import { groundMount } from './mountModels.ts'
 import { spells } from './spells.ts'
+import { FollowCamera } from './camera.ts'
 import { FlightPose } from './flight.ts'
 import { windEffects } from './wind.ts'
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { townActor } from './townsfolk.ts'
 import { interaction, adventurers } from '../interaction.ts'
 import { effects, pose } from './effects.ts'
 import * as T from 'three'
@@ -24,7 +25,7 @@ import { landscape } from './scenery.ts'
 import { sky } from './sky.ts'
 import { creature, deathTime } from './creature.ts'
 import { knight, dragon, crystal } from './models.ts'
-import { Batch, painted, disposeTree } from './mesh.ts'
+import { disposeTree } from './mesh.ts'
 import { nest, town, clamp, distance, floorAt, mix } from './land.ts'
 import type { Link } from '../link.ts'
 import type { Body, Hero, Effect } from '../game.ts'
@@ -148,6 +149,7 @@ function rider(role: Hero['role']) {
       p.riding,
       p.growth.gear.find((g) => g.slot === 0 && g.worn)?.plus ?? 0,
       p.flying ? ('riderPose' in mount ? mount.riderPose : 'straddle') : ground?.riderPose,
+      p.riding < 0 && p.y > floorAt(p.x, p.z) + 0.02,
     )
     const geom = trail.geometry,
       attr = geom.attributes.position
@@ -344,7 +346,7 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
   const companion = follower(scene, true)
   const companions = new Map<string, ReturnType<typeof follower>>()
   const others = new Map<string, ReturnType<typeof rider>>()
-  // Static town warriors share the picking path but need only one draw per body.
+  // Walking guides share the player picking path but remain non-targetable.
   const pickable = new Map<string, { root: T.Group }>()
   // Pool separate indicators so simultaneous Ironhide slams remain readable.
   const ring = duelRing(scene),
@@ -355,88 +357,30 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
     frustum = new T.Frustum(),
     vp = new T.Matrix4(),
     bounds = new T.Sphere(new T.Vector3(), 6)
-  for (const p of [
-    ...adventurers,
-    ...[...town, ...portals].map((n, i) => ({
-      ...n,
-      id: 'npc' + i,
-      y: floorAt(n.x, n.z),
-      yaw: [Math.PI, -Math.PI / 2, 0, Math.PI / 2, Math.PI, Math.PI][i],
-    })),
-  ]) {
-    const npc = p.id.startsWith('npc')
-    const model = knight(),
-      parts: T.BufferGeometry[] = []
-    model.animate(1, 0.016, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 1)
-    model.root.updateMatrixWorld(true)
-    model.root.traverse((o) => {
-      if (
-        o instanceof T.Mesh &&
-        o.visible &&
-        o.parent !== model.holster &&
-        (!npc || o !== model.tip.parent)
-      )
-        parts.push(o.geometry.applyMatrix4(o.matrixWorld))
-    })
-    if (npc) {
-      const outfit = new Batch()
-      if (p.id === 'npc0') {
-        outfit.box(0, 1.38, -0.39, 0.54, 0.33, 0.24, 0xe3ddd1)
-        outfit.box(0, 1.14, -0.4, 0.34, 0.24, 0.21, 0xc4c9cb)
-        outfit.box(0, 1.98, 0, 0.87, 0.24, 0.76, 0xe4dfd6)
-        outfit.box(0.66, 0.93, -0.26, 0.08, 1.88, 0.08, 0x774928)
-        outfit.box(0.66, 1.87, -0.26, 0.21, 0.2, 0.2, 0xffbc47)
-        outfit.box(0.66, 2.05, -0.26, 0.13, 0.21, 0.13, 0x78fee5)
-        outfit.box(0, 0.71, 0, 0.78, 0.92, 0.57, 0x174769)
-        outfit.box(0, 0.29, 0, 0.85, 0.09, 0.62, 0xffc45c)
-      } else if (p.id === 'npc3') {
-        outfit.box(0, 1.84, 0, 0.95, 0.18, 0.92, 0x414555)
-        outfit.box(0, 0.88, -0.29, 0.83, 1, 0.25, 0x6c3324)
-        outfit.box(0, 0.73, -0.43, 0.86, 0.14, 0.08, 0xe28b39)
-        outfit.box(0.63, 0.91, -0.34, 0.1, 1.17, 0.12, 0x6c3324)
-        outfit.box(0.63, 1.43, -0.34, 0.64, 0.36, 0.36, 0x423c4a)
-        outfit.box(0.63, 1.43, -0.34, 0.22, 0.38, 0.38, 0xff9734)
-      } else if (p.id === 'npc2') {
-        outfit.box(0, 1.96, 0, 1.24, 0.12, 1.22, 0x492936)
-        outfit.box(0, 2.13, 0, 0.78, 0.34, 0.75, 0x653941)
-        outfit.box(0, 2.05, 0, 0.81, 0.08, 0.8, 0xffbc57)
-        outfit.box(0, 0.79, -0.29, 0.72, 0.85, 0.19, 0x176052)
-        outfit.box(0, 1.25, -0.32, 0.78, 0.2, 0.23, 0xeeab47)
-      } else {
-        outfit.box(0, 1.98, 0, 1.14, 0.12, 1.08, 0x763d1d)
-        outfit.box(0, 2.12, 0, 0.82, 0.24, 0.72, 0xa25921)
-        outfit.box(0, 2.05, 0, 0.85, 0.07, 0.76, 0xfeb940)
-        outfit.box(0, 0.78, -0.3, 0.64, 0.86, 0.15, 0x93542f)
-        outfit.box(0, 0.69, -0.4, 0.68, 0.16, 0.08, 0x422a21)
-        outfit.box(0, 0.69, -0.46, 0.18, 0.2, 0.06, 0xffb544)
-      }
-      parts.push(outfit.mesh().geometry)
-    }
-    const mesh = new T.Mesh(mergeGeometries(parts), painted)
-    mesh.castShadow = mesh.receiveShadow = true
-    disposeTree(model.root)
-    const root = new T.Group(),
-      tag = label(
-        npc ? ['◆  ', '⚗  ', '♞  ', '⚒  ', '◈  ', '♛  '][Number(p.id.at(-1))] + p.name : p.name,
-        npc ? '#ffdf87' : '#90ffe2',
-      )
+  const residents = landmarks.map((n, i) => {
+    const actor = townActor(i)
+    const tag = label(['◆  ', '⚗  ', '♞  ', '⚒  ', '◈  ', '♛  '][i] + n.name, '#ffdf87')
     tag.position.y = 2.84
-    root.add(mesh, tag)
-    root.position.set(p.x, p.y, p.z)
-    root.rotation.y = -p.yaw
-    scene.add(root)
-    if (npc) {
-      npcs.set(p.id, root)
-      const colors = mesh.geometry.attributes.color
-      for (let i = 0; i < colors.count; i++) {
-        if (colors.getX(i) > 0.5 && colors.getY(i) < 0.04) colors.setXYZ(i, 0.12, 0.38, 0.49)
-        if (p.id === 'npc0' && colors.getX(i) < 0.1 && colors.getY(i) < 0.025)
-          colors.setXYZ(i, 0.67, 0.62, 0.54)
-      }
-    } else pickable.set(p.id, { root })
-  }
+    actor.root.add(tag)
+    actor.root.position.set(n.x, floorAt(n.x, n.z), n.z)
+    actor.root.rotation.y = -[Math.PI, -Math.PI / 2, 0, Math.PI / 2, Math.PI, Math.PI][i]
+    npcs.set('npc' + i, actor.root)
+    scene.add(actor.root)
+    return actor
+  })
+  const patrols = adventurers.map((p, i) => {
+    const actor = townActor(landmarks.length + i)
+    const tag = label(p.name, '#90ffe2')
+    tag.position.y = 2.84
+    actor.root.add(tag)
+    actor.root.position.copy(pos(p))
+    scene.add(actor.root)
+    pickable.set(p.id, actor)
+    return actor
+  })
   const world = interaction(scene, camera, link, pickable, enemies, npcs)
-  const input = { yaw: 0, pitch: 0.158, zoom: 1 }
+  const input = { yaw: 0, pitch: 0.158, zoom: 1, hunting: false }
+  const follow = new FollowCamera()
   const vfx = effects(scene, camera, renderer, local.model.root)
   const rigs = new Map<string, ReturnType<typeof creature>>()
   let flight = 0,
@@ -790,15 +734,12 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
     for (const h of link.state.heroes) if (h.id !== p.id && h.y < 27) nearby.push(h)
     ambience.flutter = plaza.update(t, dt, nearby)
     ambience.water = clamp(1 - Math.hypot(p.x, p.z, p.y - 24) / 19)
-    for (let j = 0; j < adventurers.length; j++) {
-      const a = adventurers[j],
-        o = pickable.get(a.id)?.root
-      if (o?.visible) {
-        a.z = 1.75 + 3.5 * Math.cos(t * 0.29 + j * 2)
-        a.x = (j ? 9 : -9) + Math.sin(t * 0.29 + j * 2) * 1.8
-        o.position.set(a.x, a.y + Math.abs(Math.sin(5 * t)) * 0.048, a.z)
-        o.rotation.y = -Math.atan2(1.8 * Math.cos(t * 0.29 + j * 2), 3.5 * Math.sin(t * 0.29 + j * 2))
-      }
+    for (const actor of residents) if (actor.root.visible) actor.update(t, dt)
+    for (const [j, actor] of patrols.entries()) {
+      if (!actor.root.visible) continue
+      actor.update(t, dt)
+      adventurers[j].x = actor.root.position.x
+      adventurers[j].z = actor.root.position.z
     }
     grace.visible = p.grace > 0
     if (grace.visible) {
@@ -872,29 +813,10 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
       c = velocity + 11 * offset
     arm = goal + (offset + c * dt) * decay
     velocity = (velocity - c * 11 * dt) * decay
-    const length = arm
     focus = mix(focus, local.state.focus, ease(dt, 12))
-    look.set(point.x, point.y + (raid ? 7.6 : focus), point.z)
-    camera.position.set(
-      point.x - Math.sin(yaw) * length,
-      look.y + Math.tan(pitch) * length,
-      point.z + Math.cos(yaw) * length,
-    )
-    // Test the sightline as well as the endpoint on stepped cliffs.
-    for (let i = 1; i <= 18; i++) {
-      const u = i / 18
-      const ground = floorAt(mix(look.x, camera.position.x, u), mix(look.z, camera.position.z, u))
-      if (ground + 0.44 > mix(look.y, camera.position.y, u)) {
-        if (i < 16 && ground > look.y + 2) {
-          camera.position.lerp(look, 1 - Math.max(0.12, (i - 1) / 18))
-          arm = Math.max(2, (length * (i - 1)) / 18)
-          velocity = 0
-          break
-        }
-        camera.position.y = look.y + (ground + 0.44 - look.y) / u
-      }
-    }
-    terrainUpdate.clip(look, camera.position)
+    look.copy(follow.follow(point, input.hunting && !reduced, dt))
+    look.y += raid ? 7.6 : focus
+    follow.place(look, camera.position, yaw, pitch, arm, dt, terrainUpdate.clip)
     decals.end(dt)
     vfx.shake(shakePoint)
     vfx.options.impact.tick(dt)
@@ -972,6 +894,7 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
     waystones,
     poses,
     resetPose() {
+      follow.reset()
       vfx.reset()
       local.cast(5)
       local.root.position.copy(pos(link.hero))
