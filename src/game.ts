@@ -1,3 +1,16 @@
+import {
+  petState,
+  pets,
+  unlockPet,
+  managePet,
+  petGain,
+  lootTotals,
+  locateDrop,
+  petPickup,
+  type PetState,
+  type PetRun,
+  type Drop,
+} from './pets.ts'
 import { activeSet } from './equipment.ts'
 import { buyBatch } from './shop.ts'
 import { beginReward, type QuestReward } from './questRewards.ts'
@@ -310,36 +323,37 @@ export const canFight = (p: Hero) =>
   p.quest >= 6 && p.level >= 7 && !p.flying && distance(p, nest) <= arenaRadius && p.y < 29
 export const maxHP = (lv: number) => 120 + 20 * (lv - 1)
 export const needed = (lv: number) => 100 * lv
-export type Profile = ReturnType<typeof initialStable> & {
-  journal?: Journal
-  claimedQuestIds?: string[]
-  patrols?: number
-  patrolActive?: boolean
-  straps?: number
-  trail?: number
-  sky?: number
-  bagCapacity: number
-  growth: RPG.Growth
-  role: Role
-  story: number
-  greater: number
-  charm: boolean
-  cloak: boolean
-  armor: boolean
-  lootGold: number
-  lootPotions: number
-  lootGear: number
-  lootArmor: boolean
-  name: string
-  level: number
-  xp: number
-  gold: number
-  crystals: number
-  potions: number
-  blade: number
-  quest: number
-  progress: number
-}
+export type Profile = ReturnType<typeof initialStable> &
+  Partial<PetState> & {
+    journal?: Journal
+    claimedQuestIds?: string[]
+    patrols?: number
+    patrolActive?: boolean
+    straps?: number
+    trail?: number
+    sky?: number
+    bagCapacity: number
+    growth: RPG.Growth
+    role: Role
+    story: number
+    greater: number
+    charm: boolean
+    cloak: boolean
+    armor: boolean
+    lootGold: number
+    lootPotions: number
+    lootGear: number
+    lootArmor: boolean
+    name: string
+    level: number
+    xp: number
+    gold: number
+    crystals: number
+    potions: number
+    blade: number
+    quest: number
+    progress: number
+  }
 export const starter = (name = 'Kael'): Profile => ({
   name,
   role: 'Warrior',
@@ -366,8 +380,10 @@ export const starter = (name = 'Kael'): Profile => ({
 })
 export type Body = Point & { y: number; yaw: number; hp: number; id: string }
 export type Hero = Body &
-  Profile & {
+  Profile &
+  PetState & {
     entityKind: 'player'
+    petRun?: PetRun
     awaitingTrail?: boolean
     validatingQuest?: boolean
     combatSeed?: number
@@ -485,6 +501,7 @@ export const extras = [
   'buyBatch',
   'gear',
   'collect',
+  'pet',
   'manualLoot',
   'autoLoot',
   'gather',
@@ -494,6 +511,7 @@ export const extras = [
 ] as const
 export type Action = (typeof extras)[number] | number | 'gather' | 'forge' | 'brew' | 'return'
 export type Effect = {
+  petPickup?: boolean
   questReward?: QuestReward
   purchase?: { order: string; ok: boolean }
   actor: string
@@ -546,6 +564,7 @@ export type Command =
   | { type: 'chat'; text: string; key?: string }
 export const spawn = (id: string, p: Profile): Hero => ({
   ...p,
+  ...petState(p),
   entityKind: 'player',
   id,
   ...arrival,
@@ -560,6 +579,7 @@ export const spawn = (id: string, p: Profile): Hero => ({
   resetSeq: 0,
   grace: 0,
   collect: true,
+  petRun: undefined,
   riding: -1,
   ward: 0,
   flying: false,
@@ -588,7 +608,7 @@ export const spawn = (id: string, p: Profile): Hero => ({
   cds: skills.map(() => 0),
 })
 export function migrate(data: Partial<Profile>): Profile {
-  const p = { ...starter(), ...data }
+  const p = { ...starter(), ...data, ...petState(data) }
   if (!Array.isArray(data.mounts)) {
     p.mounts = [8]
     p.equipped = 8
@@ -616,6 +636,11 @@ export function migrate(data: Partial<Profile>): Profile {
   return p
 }
 const optionalKeys = [
+  'ownedPets',
+  'activePetId',
+  'petAutoLootEnabled',
+  'petFractions',
+  'groundLoot',
   'claimedQuestIds',
   'straps',
   'trail',
@@ -626,7 +651,7 @@ const optionalKeys = [
 ] as const
 export function replaceProfile(h: Hero, save: Profile) {
   for (const key of optionalKeys) if (save[key] === undefined) delete h[key]
-  Object.assign(h, save)
+  Object.assign(h, save, petState(save))
 }
 const savedKeys = Object.keys(starter()) as (keyof Profile)[]
 export const profile = (p: Hero): Profile => {
@@ -722,6 +747,7 @@ export function move(p: Hero, input: Motion, dt: number) {
   const alignment = independent ? 1 : Math.max(0, Math.cos(desired - p.yaw))
   const target =
     speed *
+    (p.activePetId ? 1 + pets[p.activePetId].speed / 100 : 1) *
     (surge ? 1.65 : 1) *
     (p.radiance > 0 ? 1.25 : 1) *
     (p.role === 'Assassin' && p.roar && !p.flying && p.riding < 0 ? 1.3 : 1) *
@@ -925,6 +951,8 @@ export class Realm {
     }
   }
   award(p: Hero, xp: number, gold: number) {
+    gold = petGain(p, 'gold', gold)
+    xp = petGain(p, 'xp', xp)
     p.gold += gold
     p.xp += xp
     this.message(p, '+' + xp + ' XP' + (gold ? '   ·   +' + gold + ' gold' : ''))
@@ -1032,33 +1060,46 @@ export class Realm {
     if (index === 1 || index === 4) this.reconcile(p)
     if (index === 4 && !p.growth.legacy) this.message(p, 'Aerial Trial Complete! Return to Stable Master')
   }
-  collect(p: Hero) {
+  collect(p: Hero, drop?: Drop) {
+    const gold = petGain(p, 'gold', drop?.gold ?? p.lootGold)
+    const potions = drop?.potions ?? p.lootPotions
+    const armor = drop?.armor ?? p.lootArmor
+    const crystals = drop?.crystals ?? p.lootGear
     if (p.growth.pending.length && p.growth.gear.length === p.bagCapacity)
       this.message(p, 'Bag full · Sell gear and collect pending loot')
-    if (p.lootGold)
+    if (gold)
       this.message(
         p,
         '+' +
-          p.lootGold +
+          gold +
           ' gold' +
-          (p.lootPotions ? ' · +' + p.lootPotions + ' potion' : '') +
-          (p.lootArmor ? ' · Leather armor' : ''),
+          (potions ? ' · +' + potions + ' potion' : '') +
+          (armor ? ' · Leather armor' : ''),
       )
-    RPG.pickup(p)
-    if (p.lootArmor) {
+    RPG.pickup(p, drop)
+    if (armor) {
+      p.lootArmor = false
       p.armor = true
       RPG.addGear(p, 1, 4, 0, true)
     }
-    p.lootArmor = false
-    if (p.lootGold) {
+    if (gold) {
       record(p, 'pickup')
-      record(p, 'gold', p.lootGold)
+      record(p, 'gold', gold)
     }
-    p.gold += p.lootGold
-    p.potions += p.lootPotions
+    p.gold += gold
+    p.potions += potions
     if (p.quest === 5) this.reconcile(p)
-    p.crystals += p.lootGear
-    p.lootGold = p.lootPotions = p.lootGear = 0
+    p.crystals += crystals
+    p.lootGold -= drop?.gold ?? p.lootGold
+    p.lootPotions -= potions
+    p.lootGear -= crystals
+    if (drop && p.groundLoot) {
+      p.groundLoot = p.groundLoot.filter((d) => d !== drop)
+      if (!p.groundLoot.length && !p.lootGold) delete p.groundLoot
+    } else {
+      delete p.groundLoot
+      p.petRun = undefined
+    }
   }
   private attacks: {
     p: Hero
@@ -1102,6 +1143,7 @@ export class Realm {
     this.time = s.time
     for (const h of this.heroes.values()) {
       RPG.sanitizeEquipment(h)
+      if (!h.ownedPets) Object.assign(h, petState())
       h.orbs ??= 0
       h.epicPity ??= 0
       h.legendPity ??= 0
@@ -1267,6 +1309,13 @@ export class Realm {
         if (wild && m.level === 30) record(ally, 'archon')
         if (wild) creditStory(ally, m.level)
         this.award(ally, wild ? m.level * (wild.elite ? 16 : 5) : m.boss ? 170 : 24, 0)
+        const unlocked = m.boss
+          ? unlockPet(ally, 'golem')
+          : wild?.elite
+            ? unlockPet(ally, 'kitsune')
+            : undefined
+        if (unlocked) this.message(ally, unlocked)
+        const before = ally.activePetId || !ally.collect ? lootTotals(ally) : undefined
         RPG.spoils(ally, m.boss ? 7 : m.level)
         const bridle = ally.bridle === 1 && !claimed(ally, 'bridle') ? beginReward(ally) : undefined
         mountLoot(ally, m.level, (text) => this.message(ally, text))
@@ -1275,7 +1324,8 @@ export class Realm {
         if (Math.random() < 0.28) ally.lootPotions++
         if (!wild && !ally.armor && m.level >= 4 && Math.random() < 0.1) ally.lootArmor = true
         if (m.boss) ally.lootGear += 3
-        if (ally.collect) this.collect(ally)
+        if (before) locateDrop(ally, m, before)
+        else this.collect(ally)
         if (
           matchesQuest(ally.quest, m) &&
           (ally.quest !== 2 || (ally.growth.legacy && !ally.flying)) &&
@@ -1379,16 +1429,21 @@ export class Realm {
         pull: k === 'orb' || k === 'seal' || k === 'openBox' ? { action: k, lock } : undefined,
         reveal: reveal < 0 ? undefined : reveal,
       })
+      if (reveal >= 0 && (k === 'orb' || k === 'seal' || k === 'openBox')) {
+        const unlocked = unlockPet(p, 'owl')
+        if (unlocked) this.message(p, unlocked)
+      }
       if (k === 'summon' && result.startsWith('Equipped')) this.act(id, 6, 'equipped')
       return
     }
+    if (k === 'pet') return managePet(p, lock)
     if (k === 'collect') {
       if (inPickupRange(p)) this.collect(p)
       return
     }
     if (k === 'manualLoot' || k === 'autoLoot') {
       p.collect = k === 'autoLoot'
-      if (p.collect) this.collect(p)
+      if (p.collect && !p.activePetId) this.collect(p)
       return
     }
     if (k === 'journal') {
@@ -1915,7 +1970,10 @@ export class Realm {
     this.time += dt
     for (const p of this.heroes.values()) {
       if (actor && p.id !== actor) continue
-      if (p.downed) continue
+      if (p.downed) {
+        p.petRun = undefined
+        continue
+      }
       if (Math.floor(this.time) !== Math.floor(this.time - dt)) reconcileJournal(p)
       if (p.journal?.accepted) creditStory(p, 0)
       p.grace = Math.max(0, p.grace - dt)
@@ -1932,6 +1990,15 @@ export class Realm {
         dt,
       )
       this.tickMount(p, dt)
+      if (p.activePetId) {
+        const pickup = petPickup(p, dt, inPickupRange(p))
+        if (pickup) {
+          const run = p.petRun
+          this.collect(p, pickup.drop)
+          p.petRun = run
+          this.events.push({ actor: p.id, skill: -1, petPickup: true })
+        }
+      }
       p.window = Math.max(0, p.window - dt)
       if (!p.window) p.combo = 0
       const limits = RPG.derived(p)

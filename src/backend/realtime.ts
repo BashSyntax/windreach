@@ -1,4 +1,5 @@
 import type { Packet } from '../socialPlay.ts'
+import { isPet } from '../pets.ts'
 import { mergeHunts } from './questMerge.ts'
 import { floorAt } from '../world/land.ts'
 import { roster } from '../mounts.ts'
@@ -418,6 +419,7 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
     h.room = room
     h.level = Number.isInteger(meta.level) ? Math.min(100, Math.max(1, meta.level)) : 1
     const load = meta.visualLoadout
+    h.activePetId = isPet(load?.activePetId) ? load.activePetId : null
     if (
       load &&
       load.job === role &&

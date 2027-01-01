@@ -87,6 +87,7 @@ export function visualLoadout(h: Hero) {
   return {
     job: h.role,
     mount: h.riding,
+    activePetId: h.activePetId ?? null,
     slots: h.growth.gear.filter((g) => g.worn).map((g) => [g.slot, g.id, g.tier, g.plus] as const),
   }
 }

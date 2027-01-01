@@ -24,10 +24,11 @@ import { join } from 'node:path'
 import assert from 'node:assert/strict'
 const outDir = mkdtempSync(join(tmpdir(), 'wind-online-'))
 mkdirSync('playtest', { recursive: true })
+const petsOnly = process.argv.includes('--pets')
 const installOnly = process.argv.includes('--install')
 const graphicsOnly = process.argv.includes('--graphics')
 const waystonesOnly = process.argv.includes('--waystones')
-const port = installOnly ? 4383 : graphicsOnly ? 4382 : waystonesOnly ? 4381 : 4373
+const port = petsOnly ? 4386 : installOnly ? 4383 : graphicsOnly ? 4382 : waystonesOnly ? 4381 : 4373
 const base = 'http://127.0.0.1:' + port
 const authOnly = process.argv.includes('--auth')
 const missing = authOnly && process.argv.includes('--no-site-key')
@@ -48,7 +49,7 @@ const server = await preview({
 // Low battery can cap even a blank tab at 30 Hz. For a full-rate HUD benchmark,
 // opt out in a disposable Chrome profile only. Keep normal launches unchanged.
 const benchmark =
-  (graphicsOnly || process.argv.includes('--hud') || process.argv.includes('--social')) &&
+  (petsOnly || graphicsOnly || process.argv.includes('--hud') || process.argv.includes('--social')) &&
   process.argv.includes('--no-energy-saver')
 const chromeDir = benchmark && mkdtempSync(join(tmpdir(), 'wind-hud-profile-'))
 if (chromeDir) {
@@ -110,7 +111,8 @@ try {
   const receiptsOnly = process.argv.includes('--receipts')
   const cinemaOnly = process.argv.includes('--cinema')
   const equipmentOnly = process.argv.includes('--equipment')
-  const hudOnly = installOnly || graphicsOnly || process.argv.includes('--hud')
+  const hudOnly =
+    (petsOnly && !presenceOnly) || installOnly || graphicsOnly || process.argv.includes('--hud')
   const geared = hudOnly && process.argv.includes('--geared')
   const gatesOnly = process.argv.includes('--gates')
   const rewardsOnly = process.argv.includes('--rewards')
@@ -137,7 +139,7 @@ try {
   const authWidths = missing || blocked ? [390] : [1280, 844, 568, 390, 360, 320]
   for (const width of authOnly ? authWidths : widths) {
     if (
-      (installOnly || graphicsOnly) &&
+      (petsOnly || installOnly || graphicsOnly) &&
       process.env.WIDTHS &&
       !process.env.WIDTHS.split(',').includes(String(width))
     )
@@ -614,6 +616,7 @@ try {
           },
         }
         await rendezvous(firstClient, client)
+        if (petsOnly && firstClient) await (await import('./pets.mjs')).peers(firstClient, client)
         if (!firstClient) firstClient = client
         else {
           await page.close()
@@ -649,6 +652,14 @@ try {
         continue
       }
       if (hudOnly) {
+        if (petsOnly) {
+          await (await import('./pets.mjs')).verifyPets(page, db, name)
+          assert.deepEqual(errors, [])
+          if (!process.argv.includes('--hud')) {
+            await page.close()
+            continue
+          }
+        }
         if (installOnly) {
           await install.testMenu(page, width)
           assert.deepEqual(errors, [])

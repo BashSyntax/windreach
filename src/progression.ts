@@ -1,3 +1,4 @@
+import type { Drop } from './pets.ts'
 import type { Profile, Hero } from './game.ts'
 import { activeSet, armorNames, classRestriction, exclusive, gearSet } from './equipment.ts'
 import type { Role } from './classes.ts'
@@ -360,14 +361,18 @@ export function spoils(p: Hero, level: number) {
   if (g.pending.length < p.bagCapacity) g.pending.push(item)
   else p.lootGold += sale(item)
 }
-export function pickup(p: Hero) {
-  const g = p.growth
-  g.stones += g.supplies[0]
-  g.iron += g.supplies[1]
-  g.stars += g.supplies[2]
-  g.supplies.fill(0)
+export function pickup(p: Hero, drop?: Drop) {
+  const g = p.growth,
+    supplies = drop?.supplies ?? g.supplies
+  g.stones += supplies[0]
+  g.iron += supplies[1]
+  g.stars += supplies[2]
+  for (let i = 0; i < 3; i++) g.supplies[i] -= supplies[i]
   sanitizeEquipment(p)
-  g.gear.push(...g.pending.splice(0, p.bagCapacity - g.gear.length))
+  if (drop) {
+    const index = g.pending.findIndex((item) => item.id === drop.serial)
+    if (index >= 0 && g.gear.length < p.bagCapacity) g.gear.push(...g.pending.splice(index, 1))
+  } else g.gear.push(...g.pending.splice(0, p.bagCapacity - g.gear.length))
 }
 export const compatible = (p: Profile, i: Gear) => !i.job || i.job === p.role
 export const junk = (p: Profile) =>

@@ -1,3 +1,4 @@
+import { follower } from '../pets/follow.ts'
 import { GraphicsSettings, applyGraphics, quality, type Preferences } from '../graphics/graphicsSettings.ts'
 import { duelRing, gesture, emoteOrnaments } from './socialStage.ts'
 import type { Pose } from '../socialPlay.ts'
@@ -338,6 +339,8 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
   const arrow = new T.ArrowHelper(new T.Vector3(1, 0, 0), new T.Vector3(), 3, 0xffda66, 1, 0.65)
   for (const hint of [marker, beam, arrow]) hint.traverse((o) => o.layers.set(1))
   scene.add(marker, beam, arrow, ...signs)
+  const companion = follower(scene, true)
+  const companions = new Map<string, ReturnType<typeof follower>>()
   const others = new Map<string, ReturnType<typeof rider>>()
   // Static town warriors share the picking path but need only one draw per body.
   const pickable = new Map<string, { root: T.Group }>()
@@ -534,6 +537,8 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
     v.model.auraMaterial.dispose()
     v.model.glitter.dispose()
     disposeTree(v.root)
+    companions.get(id)?.dispose()
+    companions.delete(id)
     others.delete(id)
     pickable.delete(id)
   }
@@ -551,6 +556,7 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
       if (!other) {
         other = rider(p.role)
         others.set(p.id, other)
+        companions.set(p.id, follower(scene))
         pickable.set(p.id, other)
         // Keep the world anchor at the network coordinates. Separate only the
         // rendered models when two riders occupy the same point.
@@ -597,6 +603,7 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
       other.root.visible = true
       other.root.position.set(Math.cos(input.yaw) * overlap * 2, 0, Math.sin(input.yaw) * overlap * 2)
       other.update(p, dt)
+      companions.get(p.id)!.update(p, dt, t, p.x + other.root.position.x, p.z + other.root.position.z)
       const pose = poses.get(p.id)
       other.emote(pose)
       anchor.updateMatrixWorld()
@@ -825,6 +832,7 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
     if (!p.room) terrainUpdate(point.x, point.y, point.z, t)
     waystones.update(p, t, dt)
     actors(dt)
+    companion.update(link.hero, dt, t, point.x, point.z)
     magic.update(dt, link.state.heroes, vfx.options.particles)
     world.update(t, dt)
 
@@ -907,6 +915,7 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
     if (import.meta.env.VITE_PLAYTEST === 'true')
       Object.assign(window, {
         socialScene: { ring: ring.active, poses: Object.fromEntries(poses) },
+        companionScene: { local: companion.id, peers: Array.from(companions.values(), (v) => v.id) },
         renderStats: renderer.info.render,
         orbit: arm,
         gateCameraDistance: camera.position.distanceTo(look),
@@ -937,6 +946,7 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
   }
   function dispose() {
     window.removeEventListener('resize', resize)
+    companion.dispose()
     for (const [id, v] of others) despawn(id, v)
     marker.material.dispose()
     magic.dispose()

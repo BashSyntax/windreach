@@ -25,6 +25,7 @@ import { expeditionUI } from './encounters.ts'
 import { progressionUI } from './progression.ts'
 import { active, derived, fee, points, skillGate } from '../progression.ts'
 import { stage } from './stage.ts'
+import { petPanel } from './pets.ts'
 import { ritual, collection } from './stables.ts'
 import { mountSkills, signatures, roster as mounts, rideChoice, type StableAction } from '../mounts.ts'
 import { FullscreenManager } from './fullscreen.ts'
@@ -49,12 +50,13 @@ import { denied, stones, type Stone } from '../waystones.ts'
 import { updateStone, atlasPanel, zoneDetails, cartography } from './map.ts'
 
 const tabs = ['bag', 'book', 'map', 'settings'] as const
-type Tab = 'summoning' | 'skills' | 'status' | 'forge' | 'stable' | (typeof tabs)[number]
+type Tab = 'pets' | 'summoning' | 'skills' | 'status' | 'forge' | 'stable' | (typeof tabs)[number]
 const titles = {
   skills: 'Skill mastery',
   status: 'Hero status',
   forge: 'Blacksmith forge',
   stable: 'Mount collection',
+  pets: 'Companion Pets',
   summoning: 'Mount Summon',
   bag: 'Inventory',
   book: 'Quest journal',
@@ -313,6 +315,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
       $('notifications').querySelector(':scope > div:not([data-level])')?.remove()
     item.addEventListener('animationend', () => item.remove(), { once: true })
   }
+  const petUI = petPanel($('content'), signal, (command) => link.act('pet', command))
   let showcase: ReturnType<typeof stage> | undefined
   let inspected = 8,
     confirmMount = 0
@@ -450,6 +453,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
   function toggle(next?: Tab, stone?: Stone) {
     if (!veil.hidden) showMenu(false)
     confirmMount = 0
+    document.getElementById('petTab')?.remove()
     tab = tab === next ? undefined : next
     $('overlay').hidden = !tab
     finishChat(false)
@@ -464,6 +468,14 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     content.className = tab
     if (tab === 'map') atlasPanel(content, h, stone)
     panels.open(tab)
+    if (tab === 'stable' || tab === 'pets') {
+      const mounts = tab === 'stable'
+      $('title').insertAdjacentHTML(
+        'afterend',
+        `<button id="petTab" data-tab="${mounts ? 'pets' : 'stable'}">${mounts ? 'Pets' : 'Mounts'}</button>`,
+      )
+      if (!mounts) petUI.open(h)
+    }
     if (tab === 'book')
       content.innerHTML = '<button data-expedition="finder">⚔ Party Dungeons & World Boss Raid</button>'
     if (tab === 'summoning' && inspected > 9) inspected = 8
@@ -723,6 +735,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
         link.act(6)
         return toggle()
       }
+      if (tab === 'pets' && petUI.click(b, link.hero)) return
       if (panels.click(b)) return
       if (b.dataset.cast) {
         navigator.cancel(link.hero)
@@ -965,6 +978,10 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
         }
         continue
       }
+      if (e.petPickup) {
+        if (e.actor === h.id) audio.play('coin')
+        continue
+      }
       view.fx(e)
       if (e.actor === h.id || e.target === h.id) {
         if (
@@ -1205,7 +1222,8 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
         )
         .join('')
     }
-    if (tab) refresh(h)
+    if (tab === 'pets') petUI.update(h)
+    else if (tab) refresh(h)
     social.update()
     set(
       'grit',

@@ -72,6 +72,7 @@ export class Link {
   private stale = 0
   private sinceFrame = 0
   private predicted = {} as Hero
+  private petCache = ''
   private stopped = false
   private connected = false
   get online() {
@@ -143,7 +144,27 @@ export class Link {
   private update(frame: Snapshot) {
     this.state = frame
     const hero = frame.heroes.find((h) => h.id === this.id)
-    if (hero) this.hero = hero
+    if (hero) {
+      this.hero = hero
+      // Account snapshots are authoritative. Keep only this character's last
+      // confirmed pet selection locally, never import ownership into the realm.
+      const { ownedPets, activePetId, petAutoLootEnabled } = hero
+      if (ownedPets) {
+        const key = this.id + ':' + hero.name
+        const signature = key + ':' + ownedPets.length + ':' + activePetId + ':' + petAutoLootEnabled
+        if (signature !== this.petCache) {
+          this.petCache = signature
+          try {
+            localStorage.setItem(
+              'windreach.pets:' + (this.cloud ? this.id : hero.name),
+              JSON.stringify({ ownedPets, activePetId, petAutoLootEnabled }),
+            )
+          } catch {
+            /* Storage may be disabled. */
+          }
+        }
+      }
+    }
     this.events.push(...frame.events)
     if (this.events.length > 90) this.events.splice(0, this.events.length - 90)
     this.stale = 0
