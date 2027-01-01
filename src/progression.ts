@@ -3,6 +3,7 @@ import type { Drop } from './pets.ts'
 import type { Profile, Hero } from './game.ts'
 import { activeSet, armorNames, classRestriction, exclusive, gearSet } from './equipment.ts'
 import type { Role } from './classes.ts'
+import { has, frenzied, moveFactor, resetTalents, selectTalent } from './talents.ts'
 import { distance, town } from './world/land.ts'
 export const attributes = ['STR', 'AGI', 'INT', 'VIT']
 export const slots = ['Weapon', 'Armor', 'Helm', 'Cloak', 'Relic', 'Boots']
@@ -166,7 +167,7 @@ export function breakdown(i: Gear) {
     .join(' · ')
 }
 export function derived(
-  p: Profile & Pick<LifeRuntime, 'meal'>,
+  p: Profile & Pick<LifeRuntime, 'meal'> & Partial<Pick<Hero, 'talentRun' | 'hp'>>,
   stats = p.growth.stats,
   gear = true,
   passive = true,
@@ -204,23 +205,56 @@ export function derived(
       attack +
       (mage ? int * 2 : str * (bow || rogue ? 1 : 2) + (bow || rogue ? agi * 2 : 0))) *
       (1 + master * 0.025) *
-      (1 + (bonuses?.atk ?? 0) / 100),
+      (1 + (bonuses?.atk ?? 0) / 100) *
+      (has(p, 'bloodlust') ? 1.12 : has(p, 'aim') ? 1.1 : 1) *
+      (p.talentRun?.counter ? 1.15 : 1),
   )
-  const def = hundredths((armor + vit * 2) * (1 + body * 0.04) * (1 + (bonuses?.def ?? 0) / 100)),
-    hp =
+  const def = hundredths(
+      (armor + vit * 2) *
+        (1 + body * 0.04) *
+        (1 + (bonuses?.def ?? 0) / 100) *
+        (has(p, 'fortitude') ? 1.12 : 1),
+    ),
+    baseHP =
       Math.round((120 + (p.level - 1) * 20 + health + vit * 10) * (1 + body * 0.025)) + (bonuses?.hp ?? 0),
-    mana = Math.round(80 + int * 5 + energy + (bonuses?.mp ?? 0))
-  const crit = Math.min(65, hundredths(agi * 0.5 + keen * 1.2 + precision + (bonuses?.crit ?? 0))),
-    damage = 150 + keen * 3 + (bonuses?.damage ?? 0) + (mage ? 0 : str * 1.5),
-    speed = hundredths(100 + agi * 1.2 + (bow ? art * 2 : 0) + haste + (bonuses?.speed ?? 0)),
-    move = 6.3 + Math.min(2, agi * 0.025)
+    hp = has(p, 'fortitude') ? Math.round(baseHP * 1.15) : baseHP,
+    mana = Math.round(80 + int * 5 + energy + (bonuses?.mp ?? 0)) + (has(p, 'reservoir') ? 100 : 0)
+  const meal = p.meal && mealStats(p.meal.index)
+  const frenzy = frenzied(p, hp + (meal?.health ?? 0))
+  const crit = Math.min(
+      65,
+      hundredths(
+        agi * 0.5 + keen * 1.2 + precision + (bonuses?.crit ?? 0) + (has(p, 'precision') ? 12 : 0),
+      ),
+    ),
+    damage =
+      150 +
+      keen * 3 +
+      (bonuses?.damage ?? 0) +
+      (mage ? 0 : str * 1.5) +
+      (has(p, 'precision') ? 18 : has(p, 'aim') ? 15 : 0),
+    speed = hundredths(
+      100 +
+        agi * 1.2 +
+        (bow ? art * 2 : 0) +
+        haste +
+        (bonuses?.speed ?? 0) +
+        (has(p, 'stride') ? 12 : frenzy ? 25 : 0),
+    ),
+    move = (6.3 + Math.min(2, agi * 0.025)) * moveFactor(p)
   const evade = Math.min(
     60,
     Math.min(40, agi * 0.3 + (rogue ? art * 1.5 : 0)) +
       (bonuses?.evade ?? 0) +
+      (has(p, 'siphon') ? 10 : 0) +
+      (p.talentRun?.evasion ? 12 : 0) +
       (rogue && 'roar' in p && p.roar ? 20 : 0),
   )
-  const lifesteal = (bonuses?.lifesteal ?? 0) + (r === 'Warrior' ? art : 0)
+  const lifesteal =
+    (bonuses?.lifesteal ?? 0) +
+    (r === 'Warrior' ? art : 0) +
+    (has(p, 'bloodlust') ? 6 : has(p, 'siphon') ? 8 : 0) +
+    (frenzy ? 10 : 0)
   const cp = Math.round(
     atk * 4 +
       def * 3 +
@@ -238,8 +272,7 @@ export function derived(
       (passive ? p.growth.ranks.slice(0, 5).reduce((a, b) => a + b, 0) * 4 : 0),
   )
   // Meals are temporary. Keep permanent combat power and gear comparisons stable.
-  if (p.meal) {
-    const meal = mealStats(p.meal.index)
+  if (meal) {
     return {
       atk: hundredths(atk * meal.attack),
       def: hundredths(def * meal.defense),
@@ -440,6 +473,8 @@ export const actions = [
   'junk',
   'lockStack',
   'train',
+  'selectTalent',
+  'resetTalents',
   'allocate',
   'respec',
   'wear',
@@ -453,6 +488,8 @@ export const actions = [
 export type ProgressAction = (typeof actions)[number]
 export function progress(p: Hero, action: ProgressAction, args: string) {
   sanitizeEquipment(p)
+  if (action === 'selectTalent') return selectTalent(p, args)
+  if (action === 'resetTalents') return resetTalents(p, args)
   if (action === 'sellBatch') return sellBatch(p, args)
   if (action === 'autoEquip' || action === 'strip') return dress(p, action === 'autoEquip')
   if (!/^\d+(,\d+)*$/.test(args) && action !== 'smith' && action !== 'respec') return 'Invalid selection'

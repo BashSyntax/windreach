@@ -1,3 +1,5 @@
+import { talentTree } from './talents.ts'
+import { unspent, skillCooldown, skillDamage, frenzied, has, radiusFactor } from '../talents.ts'
 import { closeButton } from './close.ts'
 import * as R from '../progression.ts'
 import { kits, type Hero } from '../game.ts'
@@ -43,8 +45,22 @@ function status(h: Hero, draft: number[]) {
     left = R.points(h) - draft.reduce((a, b) => a + b),
     now = R.derived(h),
     next = R.derived(h, stats),
-    base = R.derived(h, stats, false, false),
-    gear = R.derived(h, stats, true, false)
+    plain = { ...h, selectedTalents: [], talentRun: undefined },
+    base = R.derived(plain, stats, false, false),
+    gear = R.derived(plain, stats, true, false),
+    trained = R.derived(plain, stats)
+  const modifiers = [
+    has(h, 'inferno') &&
+      'Skill damage +' +
+        num(100 * (skillDamage(h) - 1)) +
+        '% · Area radius +' +
+        num(100 * (radiusFactor(h) - 1)) +
+        '%',
+    has(h, 'reservoir') && 'Skill cooldowns −' + num(100 * (1 - skillCooldown(h, 1, 1))) + '%',
+    has(h, 'rend') && 'Offensive skill crit +20%',
+  ]
+    .filter(Boolean)
+    .join(' · ')
   const labels = {
     atk: 'Attack',
     def: 'Defense',
@@ -57,14 +73,17 @@ function status(h: Hero, draft: number[]) {
     evade: 'Evasion (Miss %)',
     lifesteal: 'Lifesteal %',
   }
-  return `<section><h3>Attributes　<span class="gain">${left} points left</span></h3>
+  return `<section>${modifiers ? '<small class="gain">Talents · ' + modifiers + '</small>' : ''}<h3>Attributes　<span class="gain">${left} points left</span></h3>
  ${R.attributes.map((a, i) => `<div class="attr"><div><strong>${a}　${stats[i]}</strong> ${{ Warrior: [0, 3], Mage: [2], Archer: [1, 0], Assassin: [1, 0] }[h.role].includes(i) ? '<em>Recommended for ' + h.role + '</em>' : ''}<small>${['Physical attack · Crit damage', 'Speed · Crit · Evasion · Bow and dagger power', 'Magic · Mana · Spell power', 'HP · Defense · Regeneration'][i]}</small></div>${[1, 5].map((n) => `<button data-add="${i},${n}" ${left < n ? 'disabled' : ''}>+${n}</button>`).join('')}</div>`).join('')}
  <div class="choices"><button class="primary" data-commit ${left === R.points(h) ? 'disabled' : ''}>Confirm Allocation</button><button data-reset>Reset Preview</button><button data-refund ${h.gold < 25 || !h.growth.stats.some(Boolean) ? 'disabled' : ''}>Refund · 25 gold</button></div>
- <div class="metrics">${(Object.keys(labels) as (keyof typeof labels)[]).map((k) => `<details><summary>${labels[k]} <strong>${num(now[k])}</strong>${now[k] !== next[k] ? ' → ' + num(next[k]) + ' ' + delta(next[k] - now[k]) : ''}</summary><small>Base ${num(base[k])} · Gear +${num(gear[k] - base[k])} · Passive +${num(next[k] - gear[k])}</small></details>`).join('')}</div></section></div>`
+ <div class="metrics">${(Object.keys(labels) as (keyof typeof labels)[]).map((k) => `<details><summary>${labels[k]} <strong>${num(now[k])}</strong>${now[k] !== next[k] ? ' → ' + num(next[k]) + ' ' + delta(next[k] - now[k]) : ''}</summary><small>Base ${num(base[k])} · Gear +${num(gear[k] - base[k])} · Passive +${num(trained[k] - gear[k])}${next[k] !== trained[k] ? ' · Talents +' + num(next[k] - trained[k]) : ''}</small></details>`).join('')}</div></section></div>`
 }
 function skills(h: Hero, tab: number) {
+  const badge = unspent(h) ? '<span class="talentDot" aria-label="Unspent talent"></span>' : ''
+  const tabs = nav(['Active Skills', 'Passive Skills', 'Talents' + badge], tab, 'tree')
+  if (tab === 2) return tabs + talentTree(h)
   return (
-    nav(['Active Skills', 'Passive Skills'], tab, 'tree') +
+    tabs +
     (!h.quest && !h.growth.legacy
       ? `<div class="lesson ${!h.progress ? '' : h.growth.ranks.slice(0, 5).some(Boolean) ? 'stepTwo' : 'stepOne'}">${!h.progress ? 'Talk to Elder Kael for starter gold.' : !h.growth.ranks.slice(0, 5).some(Boolean) ? 'Tutorial 1/2 · Active Skills → Unlock Skill 1 below.' : 'Tutorial 2/2 · Great! Tap Passive Skills → Unlock ' + R.passives[h.role][0] + '.'}</div>`
       : '') +
@@ -79,9 +98,9 @@ function skills(h: Hero, tab: number) {
             : skill
               ? (i === 3
                   ? 'Duration ' + (h.role === 'Mage' ? 8 : 8 + 0.5 * (r - 1)) + 's'
-                  : 'Power ' + Math.round(100 * R.skillMultiplier(r)) + '%') +
+                  : 'Power ' + Math.round(100 * R.skillMultiplier(r) * skillDamage(h)) + '%') +
                 ' · ' +
-                num(skill.cd * (1 - 0.025 * (r - 1))) +
+                num(skillCooldown(h, skill.cd, r)) +
                 's CD'
               : [
                   '+' + num(2.5 * r) + '% ATK',
@@ -246,6 +265,12 @@ export function progressionUI(
     const h = link.hero,
       g = h.growth
     const check = JSON.stringify([
+      h.selectedTalents,
+      screen === 'status' && [
+        !!h.talentRun?.evasion,
+        !!h.talentRun?.counter,
+        has(h, 'frenzy') && frenzied(h, R.derived(h).hp),
+      ],
       h.life?.stacks,
       h.meal?.index,
       h.bagCapacity,
@@ -281,7 +306,7 @@ export function progressionUI(
       )
         clear = ''
     }
-    if (check === key) return
+    if (check === key || content.querySelector('.talentReset[open]')) return
     key = check
     if (screen === 'forge' && h.quest === 2 && h.progress && !g.legacy && !selected) selected = g.smithGift
     const item = g.gear.find((v) => v.id === selected) ?? g.gear[0]
@@ -326,6 +351,24 @@ export function progressionUI(
     const d = b.dataset,
       h = link.hero
     if ((decision || clear) && !d.clear && content.contains(b) && !('cancel' in d) && !d.risk) return true
+    if ('resetTalents' in d) {
+      const dialog = content.querySelector<HTMLDialogElement>('.talentReset')!
+      dialog.dataset.selection = h.selectedTalents?.join() ?? ''
+      dialog.onkeydown = (event) => event.stopPropagation()
+      dialog.showModal()
+      return true
+    }
+    if ('confirmTalents' in d || 'keepTalents' in d) {
+      const dialog = b.closest('dialog')
+      if (!dialog?.open) return true
+      dialog.close()
+      if ('confirmTalents' in d) link.act('resetTalents', dialog.dataset.selection ?? '')
+      return true
+    }
+    if (d.talent) {
+      link.act('selectTalent', d.talent)
+      return true
+    }
     if ('expand' in d) expanding = true
     else if (d.purchase && expanding) {
       expanding = false
@@ -341,8 +384,10 @@ export function progressionUI(
       link.act('respec', '')
       draft.fill(0)
     } else if (d.train) link.act('train', d.train + ',' + h.growth.ranks[+d.train])
-    else if (d.tree) tree = +d.tree
-    else if (d.category) {
+    else if (d.tree) {
+      tree = +d.tree
+      content.scrollTop = 0
+    } else if (d.category) {
       f.category = +d.category
       f.type = 0
       selected = 0

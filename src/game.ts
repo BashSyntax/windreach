@@ -29,6 +29,18 @@ import { boundSpire, spirePrefix, towerRecord, type TowerRecord } from './spire.
 import { hitsZone, type Hazard, Encounters, center as arenaX, type Overview } from './encounters.ts'
 import * as RPG from './progression.ts'
 import {
+  has,
+  moveFactor,
+  radiusFactor,
+  skillDamage,
+  skillCooldown,
+  readTalents,
+  tickTalents,
+  clearTalentEffects,
+  type Talent,
+  type TalentRun,
+} from './talents.ts'
+import {
   roster as mounts,
   initialStable,
   mountSkills,
@@ -346,6 +358,7 @@ export type Profile = ReturnType<typeof initialStable> &
     sky?: number
     bagCapacity: number
     growth: RPG.Growth
+    selectedTalents?: Talent[]
     role: Role
     story: number
     greater: number
@@ -400,6 +413,7 @@ export type Hero = Body &
     awaitingTrail?: boolean
     validatingQuest?: boolean
     combatSeed?: number
+    talentRun?: TalentRun
     remoteMaxHP?: number
     room: string
     stage: number
@@ -459,6 +473,8 @@ export type Foe = Body & {
   alert?: number
   evading?: boolean
   slow?: number
+  chill?: { actor: string; left: number }
+  wounds?: { actor: string; kind: 'scorch' | 'bleed'; total: number; age: number; ticks: number }[]
   poise?: number
   ready?: boolean
   victim?: string
@@ -540,6 +556,7 @@ export type Effect = {
   crit?: boolean
   stage?: number
   damageOnly?: boolean
+  talent?: Talent
   landing?: boolean
   heal?: boolean
   miss?: boolean
@@ -595,6 +612,7 @@ export const spawn = (id: string, p: Profile): Hero => ({
   petRun: undefined,
   riding: -1,
   ward: 0,
+  talentRun: undefined,
   flying: false,
   vy: 0,
   vx: 0,
@@ -639,6 +657,7 @@ export function migrate(data: Partial<Profile>): Profile {
     if (p.quest >= 4) p.blade = Math.max(4, p.blade)
   }
   RPG.restoreGrowth(p, data.growth)
+  if (data.selectedTalents !== undefined) p.selectedTalents = readTalents(p)
   if (data.life) p.life = lifeSave(data.life)
   p.bagCapacity = Math.min(
     100,
@@ -650,6 +669,7 @@ export function migrate(data: Partial<Profile>): Profile {
   return p
 }
 const optionalKeys = [
+  'selectedTalents',
   'life',
   'highestTowerFloor',
   'claimedMilestoneFloors',
@@ -667,6 +687,9 @@ const optionalKeys = [
   'journal',
 ] as const
 export function replaceProfile(h: Hero, save: Profile) {
+  const selected = readTalents(save)
+  const previous = h.selectedTalents ?? []
+  const before = previous.join() !== selected.join() ? RPG.derived(h) : undefined
   const record = towerRecord(save)
   // A late checkpoint must not lower an earned record or reopen a first-clear bonus.
   if (h.highestTowerFloor) {
@@ -676,6 +699,13 @@ export function replaceProfile(h: Hero, save: Profile) {
   }
   for (const key of optionalKeys) if (save[key] === undefined) delete h[key]
   Object.assign(h, save, petState(save), record)
+  if (save.selectedTalents !== undefined) h.selectedTalents = selected
+  if (before) {
+    if (previous.some((id) => !selected.includes(id))) clearTalentEffects(h)
+    const after = RPG.derived(h)
+    h.hp = Math.min(after.hp, (h.hp * after.hp) / before.hp)
+    h.mp = Math.min(after.mana, (h.mp * after.mana) / before.mana)
+  }
 }
 const savedKeys = Object.keys(starter()) as (keyof Profile)[]
 export const profile = (p: Hero): Profile => {
@@ -771,6 +801,7 @@ export function move(p: Hero, input: Motion, dt: number) {
   const alignment = independent ? 1 : Math.max(0, Math.cos(desired - p.yaw))
   const target =
     speed *
+    (p.riding < 0 ? moveFactor(p) : 1) *
     (p.meal?.index === 2 ? 1.05 : 1) *
     (p.activePetId ? 1 + pets[p.activePetId].speed / 100 : 1) *
     (surge ? 1.65 : 1) *
@@ -1141,6 +1172,7 @@ export class Realm {
     victim?: string
     interrupted?: boolean
     shots?: number
+    empowered?: boolean
     hits: Set<string>
   }[] = []
   // Each rush can hit a foe once anywhere along the path, including at launch.
@@ -1172,6 +1204,7 @@ export class Realm {
     this.time = s.time
     for (const h of this.heroes.values()) {
       RPG.sanitizeEquipment(h)
+      if (h.selectedTalents !== undefined) h.selectedTalents = readTalents(h)
       if (!h.ownedPets) Object.assign(h, petState())
       h.orbs ??= 0
       h.epicPity ??= 0
@@ -1248,26 +1281,109 @@ export class Realm {
       }
     }
   }
-  hit(p: Hero, m: Foe, skill: number, stage = 0, scale = 1) {
-    if ((m.room ?? '') !== p.room || p.downed || !m.hp || m.evading || (m.boss && !canFight(p))) return
-    if (!m.aggroTargetId) {
-      m.aggroTargetId = p.id
-      m.alert = 0.85
+  private shorten(p: Hero, seconds: number, except = -1) {
+    for (const k of RPG.active) if (k !== except) p.cds[k] = Math.max(0, p.cds[k] - seconds)
+  }
+  private heal(p: Hero, amount: number, max: number) {
+    const healed = Math.min(max - p.hp, amount)
+    if (healed <= 0) return
+    p.hp += healed
+    this.events.push({
+      actor: p.id,
+      skill: 5,
+      target: p.id,
+      amount: Math.ceil(healed),
+      heal: true,
+      siphon: true,
+      damageOnly: true,
+    })
+  }
+  private onSkill(p: Hero, k: number) {
+    if (k === 4 && has(p, 'aegis')) {
+      p.ward = Math.round(RPG.derived(p).hp * 0.15)
+      ;(p.talentRun ??= {}).shield = 5
     }
+    if ((k === 2 || k === 3) && has(p, 'tailwind')) {
+      this.shorten(p, 1.5, k)
+      ;(p.talentRun ??= {}).evasion = 4
+    }
+    if (k === 1 && has(p, 'ambush')) (p.talentRun ??= {}).ambush = 3
+    if (has(p, 'flow')) {
+      const { hp, mana } = RPG.derived(p)
+      this.heal(p, hp * 0.04, hp)
+      p.mp = Math.min(mana, p.mp + mana * 0.06)
+    }
+  }
+
+  // Both field and instance AI consume the same slowed movement/attack clock.
+  // Wounds pay the rounded total exactly, even when a tick spans multiple seconds.
+  tickAfflictions(m: Foe, dt: number) {
+    let elapsed = dt
+    if (m.chill) {
+      const owner = this.heroes.get(m.chill.actor)
+      if (owner && has(owner, 'chill') && owner.room === (m.room ?? '')) {
+        elapsed -= 0.3 * Math.min(dt, m.chill.left)
+        m.chill.left -= dt
+        if (m.chill.left < 1e-8) delete m.chill
+      } else delete m.chill
+    }
+    if (!m.wounds) return elapsed
+    const wounds = m.wounds
+    for (let i = wounds.length - 1; i >= 0 && m.hp; i--) {
+      const w = wounds[i],
+        owner = this.heroes.get(w.actor)
+      if (
+        !owner ||
+        owner.downed ||
+        !has(owner, w.kind) ||
+        owner.room !== (m.room ?? '') ||
+        m.evading ||
+        (m.boss && !canFight(owner))
+      ) {
+        wounds.splice(i, 1)
+        continue
+      }
+      w.age += dt
+      while (m.hp && w.ticks < 3 && w.age + 1e-8 >= w.ticks + 1) {
+        const paid = Math.round((w.total * w.ticks) / 3)
+        const amount = Math.round((w.total * ++w.ticks) / 3) - paid
+        if (amount) this.deal(owner, m, amount, RPG.derived(owner), 0, 0, false, w.kind)
+      }
+      if (w.ticks === 3) wounds.splice(i, 1)
+    }
+    if (!wounds.length) delete m.wounds
+    return elapsed
+  }
+
+  hit(p: Hero, m: Foe, skill: number, stage = 0, scale = 1, splitEligible = true) {
+    if ((m.room ?? '') !== p.room || p.downed || !m.hp || m.evading || (m.boss && !canFight(p))) return
     const martial = p.role === 'Warrior' || p.flying
     const stats = RPG.derived(p),
       art = p.growth.ranks[8]
     const nova = !martial && p.role === 'Mage' && skill === 0 && stage === 3
+    const offensive = RPG.active.includes(skill) && skill !== 4
+    const ambush = !p.flying && skill !== 1 && !!p.talentRun?.ambush
+    if (ambush) p.talentRun!.ambush = 0
+    const edge = offensive && has(p, 'rend')
     const crit =
       !nova &&
-      (combatRoll(p) < (stats.crit + (p.role === 'Assassin' && m.hp < m.max * 0.3 ? 2 * art : 0)) / 100 ||
+      (ambush ||
+        combatRoll(p) <
+          (stats.crit + (edge ? 20 : 0) + (p.role === 'Assassin' && m.hp < m.max * 0.3 ? 2 * art : 0)) /
+            100 ||
         (stage === 3 && (skill === 0 || skill === 7)) ||
         ((p.role === 'Archer' || p.role === 'Assassin') && p.roar > 0 && combatRoll(p) < 0.25) ||
         (p.role === 'Mage' && skill === 7))
     const bonus = stats.atk - 24 + (m.boss ? (p.level - 1) * 2 + (p.blade - 1) * 3 : 0)
     const defense = m.boss ? 1 : 1 / (1 + 0.035 * (m.level - 1))
+    const opening =
+      !p.flying && (skill === 3 || (!skill && stage === 3)) && m.hp > m.max / 2 && has(p, 'opening')
+    const quake = skill === 3 && has(p, 'quake')
     const amount = Math.round(
       scale *
+        (opening ? 1.3 : 1) *
+        (quake ? 1.25 : 1) *
+        (offensive ? skillDamage(p) : 1) *
         (m.special === 'ignis' && (this.encounters.room(p)?.breakTime ?? 0) > 0 ? 1.5 : 1) *
         (p.radiance > 0 ? 1.25 : 1) *
         ((martial ? skills : kits[p.role])[skill].power + bonus + (p.flying && !skill ? 5 : 0)) *
@@ -1298,26 +1414,86 @@ export class Realm {
       moveFoe(m, Math.sin(p.yaw) * 1.75, -(Math.cos(p.yaw) * 1.75))
       constrainFoe(m)
     }
+    const spell = !p.flying && p.role === 'Mage' && (offensive || skill === 0)
+    const chill = spell && has(p, 'chill')
+    const blast = spell && crit && has(p, 'blast')
+    const dealt = this.deal(
+      p,
+      m,
+      amount,
+      stats,
+      skill,
+      stage,
+      crit,
+      blast ? 'blast' : chill ? 'chill' : edge ? 'rend' : quake ? 'quake' : undefined,
+    )
+    if (!dealt || p.flying) return
+    if (blast) {
+      for (const other of this.enemies(p)) {
+        if (
+          other === m ||
+          other.evading ||
+          !other.hp ||
+          (other.boss && !canFight(p)) ||
+          Math.abs(other.y - m.y) > 4 ||
+          distance(m, other) > 3 * radiusFactor(p)
+        )
+          continue
+        this.deal(p, other, Math.round(amount * 0.3), stats, 0, 0, false, 'blast')
+      }
+    }
+    if (!m.hp) return
+    if (chill) m.chill = { actor: p.id, left: 3 }
+    const finisher = (stage === 3 && (skill === 0 || skill === 7)) || (skill === 2 && stage === 4)
+    const kind = spell && has(p, 'scorch') ? 'scorch' : finisher && has(p, 'bleed') ? 'bleed' : undefined
+    if (kind) {
+      ;(m.wounds ??= []).push({
+        actor: p.id,
+        kind,
+        total: Math.round(dealt * (kind === 'scorch' ? 0.2 : 0.25)),
+        age: 0,
+        ticks: 0,
+      })
+    }
+    if (crit && has(p, 'echo')) this.deal(p, m, Math.round(dealt * 0.25), stats, 0, 0, false, 'echo')
+    if (
+      splitEligible &&
+      (skill === 0 || skill === 1 || skill === 7) &&
+      has(p, 'split') &&
+      combatRoll(p) < 0.3
+    )
+      this.deal(p, m, Math.round(dealt * 0.5), stats, 0, 0, false, 'split')
+  }
+
+  // Secondary hits share damage, contribution, death and loot handling but
+  // never re-roll crits, crowd control, or another talent.
+  private deal(
+    p: Hero,
+    m: Foe,
+    amount: number,
+    stats: ReturnType<typeof RPG.derived>,
+    skill: number,
+    stage: number,
+    crit: boolean,
+    talent?: Talent,
+  ) {
     const previous = m.hp
+    if (!m.aggroTargetId) {
+      m.aggroTargetId = p.id
+      m.alert = 0.85
+    }
     if (m.room) this.encounters.damage(m, p.id, amount)
     else m.hp = Math.max(0, m.hp - amount)
     const dealt = previous - m.hp
-    if (dealt <= 0) return
-    this.events.push({ actor: p.id, skill, target: m.id, amount, crit, stage, damageOnly: true })
-    if (stats.lifesteal && p.hp < stats.hp) {
-      const healed = Math.min(stats.hp - p.hp, Math.max(1, Math.round((dealt * stats.lifesteal) / 100)))
-      p.hp += healed
-      this.events.push({
-        actor: p.id,
-        skill: 5,
-        target: p.id,
-        amount: Math.ceil(healed),
-        heal: true,
-        siphon: true,
-        damageOnly: true,
-      })
+    if (dealt <= 0) return 0
+    this.events.push({ actor: p.id, skill, target: m.id, amount, crit, stage, damageOnly: true, talent })
+    if (stats.lifesteal && p.hp < stats.hp)
+      this.heal(p, Math.max(1, Math.round((dealt * stats.lifesteal) / 100)), stats.hp)
+    if (!m.hp) {
+      delete m.chill
+      delete m.wounds
     }
-    if (m.room) return
+    if (m.room) return dealt
     const team = this.assists.get(m.id) ?? new Set<string>()
     team.add(p.id)
     this.assists.set(m.id, team)
@@ -1381,6 +1557,7 @@ export class Realm {
       }
       this.assists.delete(m.id)
     }
+    return dealt
   }
   act(id: string, k: Action, lock = '') {
     const p = this.heroes.get(id)
@@ -1676,8 +1853,9 @@ export class Realm {
     if (p.role === 'Assassin' && k !== 5)
       for (const a of this.attacks) if (a.p === p && a.k === 7) a.interrupted = true
     if (k !== 5 && k !== 6) p.travelCombat = 5
-    p.cds[k] = skill.cd * (1 - 0.025 * Math.max(0, rank - 1))
+    p.cds[k] = RPG.active.includes(k) ? skillCooldown(p, skill.cd, rank) : skill.cd
     p.mp -= RPG.fee(p, k, skill.cost)
+    if (p.selectedTalents?.length && RPG.active.includes(k)) this.onSkill(p, k)
     if (p.role !== 'Warrior' && !p.flying && k !== 5 && k !== 6) {
       if (k === 4) {
         p.roar = 8 + Math.max(0, rank - 1) * 0.5
@@ -1747,6 +1925,12 @@ export class Realm {
         this.events.push({ actor: id, skill: k, stage: k === 0 ? p.combo : 1, endpoint: center, origin })
         return
       }
+      let empowered = false
+      if (!k && has(p, 'deadeye')) {
+        const run = (p.talentRun ??= {})
+        run.arrows = ((run.arrows ?? 0) + 1) % 3
+        empowered = run.arrows === 0
+      }
       const forwardRange = p.role === 'Mage' ? 20 : 16
       let aimed = target
       if (!aimed && p.role === 'Mage' && k === 0) {
@@ -1774,7 +1958,8 @@ export class Realm {
       this.attacks.push({
         p,
         k,
-        stage: k === 0 ? p.combo : 1,
+        stage: empowered ? 3 : k === 0 ? p.combo : 1,
+        empowered,
         time: 0,
         origin: { x: p.x, z: p.z },
         yaw: p.yaw,
@@ -1786,7 +1971,8 @@ export class Realm {
       this.events.push({
         actor: id,
         skill: k,
-        stage: k === 0 ? p.combo : 1,
+        stage: empowered ? 3 : k === 0 ? p.combo : 1,
+        talent: empowered ? 'deadeye' : undefined,
         endpoint: center,
         target: aimed?.id,
       })
@@ -1860,7 +2046,12 @@ export class Realm {
         hits: new Set(),
       })
     }
-    this.events.push({ actor: id, skill: k, stage: k === 0 ? p.combo : 1 })
+    this.events.push({
+      actor: id,
+      skill: k,
+      stage: k === 0 ? p.combo : 1,
+      talent: k !== 0 && k !== 4 && has(p, 'rend') ? 'rend' : undefined,
+    })
   }
   private resolve(dt: number, actor?: string) {
     for (let i = this.attacks.length - 1; i >= 0; i--) {
@@ -1898,7 +2089,13 @@ export class Realm {
           })
           .sort((x, y) => Number(y.id === a.victim) - Number(x.id === a.victim))
         for (const m of targets) {
-          this.hit(p, m, k, k === 7 && last ? 3 : a.stage, k === 2 ? 0.82 : k === 7 && !last ? 0.64 : 1)
+          this.hit(
+            p,
+            m,
+            k,
+            k === 7 && last ? 3 : k === 2 && last && has(p, 'bleed') ? 4 : a.stage,
+            k === 2 ? 0.82 : k === 7 && !last ? 0.64 : 1,
+          )
           if (k === 0 && a.stage !== 2) break
         }
         if (last) this.attacks.splice(i, 1)
@@ -1938,7 +2135,7 @@ export class Realm {
           return line
             ? forward > 0 && forward < 23 && Math.abs(x * Math.cos(yaw) + z * Math.sin(yaw)) < 1.75
             : radius
-              ? distance(m, spot) <= radius
+              ? distance(m, spot) <= radius * radiusFactor(p)
               : m === direct
         })
         if (chain && direct) {
@@ -1953,13 +2150,22 @@ export class Realm {
           }
           this.events.push({ actor: p.id, skill: k, chain: targets.map((m) => ({ x: m.x, z: m.z })) })
         }
+        // Roll once per arrow or volley pulse, even when the shot hits a crowd.
+        const primary = archer && direct && targets.includes(direct) ? direct : targets[0]
         for (const m of targets)
           this.hit(
             p,
             m,
             k,
             k === 7 && final ? 3 : a.stage,
-            k === 0 && count === 2 ? 0.68 : !archer && k === 0 && a.stage === 3 && m !== direct ? 0.35 : 1,
+            a.empowered && has(p, 'deadeye')
+              ? 1.25
+              : k === 0 && count === 2
+                ? 0.68
+                : !archer && k === 0 && a.stage === 3 && m !== direct
+                  ? 0.35
+                  : 1,
+            m === primary,
           )
         if (final) this.attacks.splice(i, 1)
         else a.shots = shot + 1
@@ -1976,7 +2182,13 @@ export class Realm {
                 ? [0.14, 0.29, 0.47][a.stage - 1]
                 : 0
       if (a.time + 1e-6 < at || (k === 3 && p.y > floorAt(p.x, p.z) + 0.05)) continue
-      if (k === 3) this.events.push({ actor: p.id, skill: k, landing: true })
+      if (k === 3)
+        this.events.push({
+          actor: p.id,
+          skill: k,
+          landing: true,
+          talent: has(p, 'quake') ? 'quake' : has(p, 'rend') ? 'rend' : undefined,
+        })
       const wave = k === 7 && a.stage === 3
       const center = wave ? a.origin : p
       const candidates = this.enemies(p)
@@ -1993,7 +2205,7 @@ export class Realm {
               Math.abs(dx * Math.cos(yaw) + dz * Math.sin(yaw)) < 2.4
             )
           if (k === 0) return d <= (p.flying ? 22 : 4) && (along >= -0.5 || m.id === p.locked)
-          return d <= (k === 2 ? 2.1 : k === 7 ? 5 : skills[k].range)
+          return d <= (k === 2 ? 2.1 : k === 7 ? 5 : k === 3 && has(p, 'quake') ? 8 : skills[k].range)
         })
         .sort(
           (x, y) =>
@@ -2042,6 +2254,7 @@ export class Realm {
               : direct,
         dt,
       )
+      if (p.talentRun) tickTalents(p, dt)
       this.tickMount(p, dt)
       if (p.activePetId) {
         const pickup = petPickup(p, dt, inPickupRange(p))
@@ -2149,6 +2362,8 @@ export class Realm {
       }
       if (!m.boss && excluded(m)) Object.assign(m, m.home, { y: floorAt(m.home.x, m.home.z) })
       if (m.boss && !Array.from(this.heroes.values()).some(canFight)) {
+        delete m.wounds
+        delete m.chill
         Object.assign(m, m.home, {
           hp: m.max,
           aggroTargetId: undefined,
@@ -2177,6 +2392,8 @@ export class Realm {
             huntingGround(m.home) &&
             (provoked.x < 29 || provoked.x > 188 || Math.abs(provoked.z) > 36)))
       ) {
+        delete m.wounds
+        delete m.chill
         m.evading = true
         m.aggroTargetId = undefined
         m.danger = undefined
@@ -2194,11 +2411,13 @@ export class Realm {
         m.y = floorAt(m.x, m.z)
         continue
       }
+      const pace = m.chill || m.wounds ? this.tickAfflictions(m, dt) : dt
+      if (!m.hp) continue
       m.slow = Math.max(0, (m.slow ?? 0) - dt)
       m.poise = Math.max(0, (m.poise ?? 0) - dt)
       m.stun = Math.max(0, (m.stun ?? 0) - dt)
       m.stagger = Math.max(0, (m.stagger ?? 0) - dt)
-      m.cd = Math.max(0, m.cd - dt)
+      m.cd = Math.max(0, m.cd - pace)
       m.strike = Math.max(0, (m.strike ?? 0) - dt)
       // Yield space even during passive, wind-up, stun and recovery. Never overwrite player velocity.
       for (const h of this.heroes.values()) {
@@ -2281,7 +2500,7 @@ export class Realm {
       const range = m.boss ? 5 : target?.role === 'Assassin' ? 2.65 : 2.3
       if (gap > 0.01) m.yaw = Math.atan2(aim.x - m.x, m.z - aim.z)
       if (gap > (target ? range : 0.15)) {
-        const travel = dt * (m.slow ? 1.3 : provoked && !m.boss && gap > 6 ? 6 : 3)
+        const travel = pace * (m.slow ? 1.3 : provoked && !m.boss && gap > 6 ? 6 : 3)
         moveFoe(m, Math.sin(m.yaw) * travel, -(Math.cos(m.yaw) * travel))
         if (m.boss) m.y = floorAt(m.x, m.z)
         else constrainFoe(m)
@@ -2327,6 +2546,10 @@ export class Realm {
     if (target.grace > 0) return
     const combat = RPG.derived(target)
     if (combatRoll(target) * 100 < combat.evade) {
+      if (has(target, 'riposte')) {
+        this.heal(target, combat.hp * 0.05, combat.hp)
+        ;(target.talentRun ??= {}).counter = 4
+      }
       this.events.push({
         actor: m.id,
         target: target.id,
@@ -2340,12 +2563,17 @@ export class Realm {
     const amount = Math.round(
       (base * (target.roar && target.role === 'Warrior' ? 0.75 : 1) * 100) / (100 + combat.def),
     )
+    if (amount > 0 && has(target, 'quake') && !target.talentRun?.guard) {
+      this.shorten(target, 0.5)
+      ;(target.talentRun ??= {}).guard = 1
+    }
     const blocked = Math.min(target.ward, amount)
     target.ward -= blocked
     target.hp -= amount - blocked
     target.recovery = 6
     this.events.push({ actor: m.id, skill: 7, target: target.id, amount: amount - blocked })
     if (target.hp <= 0) {
+      clearTalentEffects(target)
       if (target.room) {
         target.downed = true
         target.hp = 0

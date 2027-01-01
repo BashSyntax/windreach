@@ -71,6 +71,16 @@ void main(){
  gl_FragColor=vec4((tint*(1.45*mask+5.*core)+vec3(.85*core))*power,1.);
 }`
 const glow = { transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending }
+const talentColors: Partial<Record<NonNullable<Effect['talent']>, number>> = {
+  scorch: 0xff6314,
+  bleed: 0xff123e,
+  blast: 0xff9d27,
+  chill: 0x75ecff,
+  echo: 0xba61ff,
+  split: 0x50ffc9,
+  rend: 0xff233a,
+  quake: 0xffc745,
+}
 const colors = [
   0x8acaff, 0xffdb88, 0xbdd4ed, 0xffad34, 0xf52912, 0xff2860, 0xffbc44, 0xffb634, 0xff5308, 0xb48e53,
   0xff4032,
@@ -329,6 +339,8 @@ export function effects(scene: T.Scene, camera: T.Camera, renderer: T.WebGLRende
               ? 0xffce77
               : colors[id],
     )
+    const tint = e.talent && talentColors[e.talent]
+    if (tint) s.tint.setHex(tint)
     if (e.siphon || e.miss) s.tint.setHex(e.miss ? 0xffedaa : 0x39ff89)
     if (!options.reduced && id !== 9) {
       lamps[0].position.copy(s.origin)
@@ -337,6 +349,9 @@ export function effects(scene: T.Scene, camera: T.Camera, renderer: T.WebGLRende
     }
     s.sparks.material.color.copy(s.tint).multiplyScalar(id === 9 ? 0.56 : 1.6)
     s.layers.forEach((mesh, i) => {
+      const scale =
+        e.talent === 'quake' && i === 1 ? 1.43 : e.talent === 'scorch' || e.talent === 'bleed' ? 0.32 : 1
+      mesh.scale.set(scale, 1, scale)
       mesh.rotation.set(0, -p.yaw, 0)
       const u = mesh.material.uniforms
       u.kind.value = id
@@ -369,6 +384,7 @@ export function effects(scene: T.Scene, camera: T.Camera, renderer: T.WebGLRende
               : id === 0
                 ? '#fff4cc'
                 : '#91edff'
+      if (tint && !e.crit) c.fillStyle = '#' + tint.toString(16).padStart(6, '0')
       const text = e.miss ? 'MISS' : (e.heal ? '+' : '') + e.amount + (e.siphon ? ' HP' : e.crit ? '!' : '')
       c.strokeText(text, 128, 69)
       c.fillText(text, 128, 69)
@@ -487,7 +503,7 @@ export function effects(scene: T.Scene, camera: T.Camera, renderer: T.WebGLRende
       if (s.sparks.visible) {
         const d = (1 - Math.exp(-life * 3)) * (dust ? (s.landing ? 1.7 : 0.41) : 2.7)
         s.sparks.count =
-          e.siphon || e.miss
+          e.siphon || e.miss || e.talent === 'scorch' || e.talent === 'bleed'
             ? 12
             : Math.round((dust && !s.landing && !s.dissolve ? 6 : 30) * options.particles)
         s.sparks.position.copy(s.end)
@@ -497,7 +513,7 @@ export function effects(scene: T.Scene, camera: T.Camera, renderer: T.WebGLRende
             s.sparks.position.lerpVectors(s.origin, s.end, travel)
           }
           s.sparks.position.y = Math.max(0, floorAt(s.sparks.position.x, s.sparks.position.z)) + 0.15
-          s.sparks.material.color.setHex(id === 7 ? 0xffbf45 : 0x946139)
+          s.sparks.material.color.setHex(e.talent === 'rend' ? 0xffbe40 : id === 7 ? 0xffbf45 : 0x946139)
         }
         for (let j = 0; j < s.sparks.count; j++) {
           const angle = j * 2.4 + (debris && id === 1 ? life * 9 : 0)
@@ -538,6 +554,8 @@ export function effects(scene: T.Scene, camera: T.Camera, renderer: T.WebGLRende
       if ((e.amount || e.miss) && b >= 0) {
         s.number.visible = b < 0.86
         s.number.position.copy(s.end)
+        if (e.talent === 'echo' || e.talent === 'split' || (e.talent === 'blast' && !e.crit))
+          s.number.position.y += 1
         s.number.position.y += (e.miss ? 2.1 : 1.3) + b * 1.9
         const size =
           clamp(camera.position.distanceTo(s.end) * 0.165, 0.42, 8) *

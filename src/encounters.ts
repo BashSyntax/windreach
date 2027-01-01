@@ -632,9 +632,11 @@ export class Encounters {
       }
       for (const m of r.foes) {
         m.alert = Math.max(0, (m.alert ?? 0) - dt)
+        if (!m.hp) continue
+        const pace = m.chill || m.wounds ? this.realm.tickAfflictions(m, dt) : dt
         if (!m.hp || m.special === 'stone') continue
         m.poise = Math.max(0, (m.poise ?? 0) - dt)
-        m.cd -= dt
+        m.cd -= pace
         m.strike = Math.max(0, (m.strike ?? 0) - dt)
         m.slow = Math.max(0, (m.slow ?? 0) - dt)
         m.stun = Math.max(0, (m.stun ?? 0) - dt)
@@ -655,10 +657,10 @@ export class Encounters {
         }
         m.yaw = Math.atan2(victim.x - m.x, m.z - victim.z)
         const reach = m.special === 'archer' ? 14 : r.raid ? 12 : major ? 5 : 2.6
-        if (d > reach) moveTo(m, victim, dt * (m.slow ? 1.5 : 4))
+        if (d > reach) moveTo(m, victim, pace * (m.slow ? 1.5 : 4))
         if (r.spire) boundSpire(m, center, major ? 16 : 17)
         if (major) {
-          if ((r.clock -= dt) <= 0 && !r.hazards.length) {
+          if ((r.clock -= pace) <= 0 && !r.hazards.length) {
             this.warn(r, m, target)
             r.clock = r.phase === 3 ? 2.9 : 3.6
           }

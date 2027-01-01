@@ -1,0 +1,394 @@
+.talentDot {
+  display: inline-block;
+  margin-left: 8px;
+  vertical-align: 2px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ffe8a0;
+  box-shadow: 0 0 7px 2px #eead41bb;
+}
+#hud #panel #content.skills:has(.talentTree) {
+  display: flex;
+  overflow: auto;
+  gap: 10px;
+  padding-bottom: 12px;
+  background: radial-gradient(ellipse at 50% 0%, #39291b, #15100c 61%, var(--ink));
+}
+#content.skills:has(.talentTree) > .purse {
+  display: none;
+}
+#content.skills:has(.talentTree) > .choices button {
+  margin: 0;
+  min-height: 36px;
+  font-weight: 650;
+}
+.talentTree {
+  --axis: 86px;
+  --gutter: 19px;
+  --seal: 56px;
+  --inset: 16px;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  padding: 0 10px;
+}
+.talentInfo,
+.talentFoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--sand);
+}
+.talentInfo {
+  padding: 5px 0 12px;
+  border-bottom: 1px solid #79552d;
+}
+.talentInfo :is(b, strong) {
+  width: 32%;
+  font: 700 14px var(--serif);
+  color: var(--gold);
+}
+.talentInfo b {
+  text-align: right;
+}
+.talentPaths {
+  flex: 1;
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--axis) minmax(0, 1fr);
+  grid-template-rows: auto repeat(3, minmax(min-content, 1fr));
+  row-gap: var(--gutter);
+  padding: 18px 0;
+}
+.pathName {
+  text-align: center;
+  line-height: 1.35;
+}
+.pathName span {
+  color: #d9ae69;
+  text-transform: uppercase;
+  letter-spacing: 0.16em;
+  font-size: 10px;
+  font-weight: 700;
+}
+.pathName strong {
+  display: block;
+  color: var(--ivory);
+  font: 700 21px var(--serif);
+  letter-spacing: 0.035em;
+}
+.pathStar,
+.tierLevel {
+  position: relative;
+  display: grid;
+  place-items: center;
+  color: var(--gold);
+  isolation: isolate;
+}
+.pathStar {
+  font-size: 29px;
+  text-shadow: 0 0 18px var(--amber);
+}
+.tierLevel::before,
+.pathStar::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  width: 1px;
+  top: calc(-1 * var(--gutter));
+  bottom: 0;
+  background: linear-gradient(var(--bronze), var(--gold), var(--bronze));
+}
+.pathStar::before {
+  top: 90%;
+}
+.tierLevel:last-of-type::before {
+  bottom: 50%;
+}
+.tierLevel::after {
+  content: '';
+  position: absolute;
+  width: 100%;
+  z-index: -1;
+  height: 1px;
+  background: var(--brass);
+}
+.tierLevel b {
+  color: #f7d18b;
+  font: 700 13px var(--serif);
+  background: var(--coal);
+  padding: 5px 8px;
+  border-block: var(--frame);
+  box-shadow: inset 0 0 12px #a9732533;
+}
+#content.skills [data-talent] {
+  display: flex;
+  align-items: center;
+  position: relative;
+  text-align: left;
+  padding: 10px var(--inset);
+  gap: 15px;
+  margin: 0;
+  background: linear-gradient(110deg, #49311755, transparent 69%), var(--surface);
+  border: 1px solid #786043;
+  border-radius: 8px;
+  color: #decdb0;
+  box-shadow: var(--bevel);
+  line-height: 1.32;
+}
+#content.skills [data-talent]:disabled {
+  opacity: 1;
+  filter: none;
+  cursor: default;
+}
+#content.skills [data-talent]:nth-of-type(n + 3)::before,
+#content.skills [data-talent]:nth-of-type(n + 3)::after {
+  content: '';
+  position: absolute;
+  left: calc(var(--inset) + var(--seal) / 2);
+  top: calc(-1 * var(--gutter) - 1px);
+  height: var(--gutter);
+  width: 1px;
+  background: var(--brass);
+}
+#content.skills [data-talent]:nth-of-type(n + 3)::after {
+  width: 5px;
+  height: 5px;
+  margin: calc(var(--gutter) / 2 - 2.5px) 0 0 -2px;
+  transform: rotate(45deg);
+  background: #f4d483;
+  box-shadow: 0 0 6px #e98b2e99;
+}
+.talentSeal {
+  width: var(--seal);
+  flex: none;
+  color: #c39858;
+}
+.nodeText {
+  display: grid;
+  flex: 1;
+}
+.nodeTitle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  margin-bottom: 5px;
+}
+.nodeTitle strong {
+  font: 700 16px var(--serif);
+  color: var(--ivory);
+}
+.nodeTitle > span {
+  display: inline-flex;
+  align-items: center;
+  font: 700 10px var(--sans);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.nodeTitle svg {
+  width: 12px;
+  margin-right: 3px;
+}
+.nodeEffect {
+  font: 500 13px/1.4 var(--sans);
+}
+#content.skills [data-state='Available'] {
+  border-color: #d8a44f;
+  box-shadow:
+    inset 0 0 16px #d990211e,
+    0 0 10px #e88d1829;
+}
+[data-state='Available'] .nodeTitle > span,
+[data-state='Active'] .nodeTitle > span {
+  color: #f5c869;
+}
+#content.skills [data-state='Available']:is(:hover, :focus-visible) {
+  background: linear-gradient(110deg, #503216, #281a10);
+  border-color: #ffe6a4;
+}
+#content.skills [data-state='Active'] {
+  border-color: #ffe097;
+  background: radial-gradient(ellipse at 12% 45%, #604013, #34210e 62%, #221508);
+  box-shadow:
+    var(--bevel),
+    inset 0 0 15px #ffbb3330,
+    0 0 10px #ffb63233;
+  color: var(--ivory);
+}
+[data-state='Active'] .talentSeal {
+  color: #ffeb93;
+  filter: drop-shadow(0 0 6px #ffb52da8);
+}
+[data-state='Active'] .nodeTitle strong {
+  color: #ffe597;
+}
+#content.skills [data-state='Unchosen'],
+#content.skills [data-state='Locked'] {
+  background: #171411;
+  border-color: #554531;
+  color: #b6a995;
+}
+:is([data-state='Locked'], [data-state='Unchosen']) .nodeTitle strong {
+  color: #cabda7;
+}
+:is([data-state='Locked'], [data-state='Unchosen']) .talentSeal {
+  color: #94836c;
+}
+.talentFoot {
+  border-top: 1px solid #73532d;
+  padding-top: 10px;
+  color: var(--gold);
+}
+#content.skills [data-reset-talents] {
+  width: auto;
+  margin: 0;
+  padding: 10px 18px;
+  color: #f9d695;
+  font-weight: 650;
+  border-color: var(--brass);
+}
+#content.skills .talentReset {
+  width: min(420px, 90vw);
+  padding: 20px;
+  text-align: center;
+  pointer-events: auto;
+}
+#content.skills .talentReset p {
+  margin: 18px 0;
+  color: var(--sand);
+}
+#content.skills .talentReset .wr-close-btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: var(--close-size);
+  margin: 0;
+  padding: 0;
+  border-radius: 50%;
+}
+@media (max-height: 565px), (max-width: 920px) {
+  #hud #panel #content.skills:has(.talentTree) {
+    gap: 5px;
+    padding: 0 8px 6px;
+  }
+  #content.skills:has(.talentTree) > .choices button {
+    min-height: 31px;
+    padding: 5px;
+  }
+  .talentTree {
+    --gutter: 9px;
+    --axis: 60px;
+    --inset: 8px;
+    --seal: 36px;
+    padding: 0 4px;
+  }
+  .talentPaths {
+    padding: 5px 0 6px;
+  }
+  .pathName strong {
+    font-size: 15px;
+  }
+  .pathName span {
+    font-size: 9px;
+  }
+  .tierLevel b {
+    font-size: 11px;
+    padding: 3px;
+  }
+  .pathStar {
+    font-size: 20px;
+  }
+  #content.skills [data-talent] {
+    padding-block: 5px;
+    gap: 8px;
+  }
+  .nodeTitle {
+    margin: 0 0 2px;
+  }
+  .nodeTitle strong {
+    font-size: 13px;
+  }
+  .nodeTitle > span {
+    font-size: 9px;
+  }
+  .nodeEffect {
+    font-size: 11px;
+    line-height: 1.25;
+  }
+  .talentInfo {
+    font-size: 11px;
+    padding: 0 0 3px;
+  }
+  .talentInfo :is(b, strong) {
+    font-size: 11px;
+    width: auto;
+  }
+  .talentFoot {
+    padding-top: 4px;
+  }
+  #content.skills [data-reset-talents] {
+    padding: 5px 11px;
+    min-height: 31px;
+  }
+}
+@media (max-height: 445px) and (orientation: landscape) {
+  .talentInfo {
+    border: 0;
+    padding: 0;
+  }
+  .pathName span {
+    display: none;
+  }
+  .talentPaths {
+    padding-top: 0;
+    --gutter: 7px;
+    grid-template-rows: auto repeat(3, auto);
+  }
+  #content.skills [data-talent] {
+    padding-block: 4px;
+  }
+  .pathStar {
+    line-height: 1;
+  }
+}
+@media (max-width: 670px) {
+  .talentTree {
+    --axis: 42px;
+    --inset: 5px;
+    padding: 0;
+  }
+  .talentInfo {
+    flex-wrap: wrap;
+  }
+  .talentInfo span {
+    order: 1;
+    width: 100%;
+    text-align: center;
+  }
+  .pathName span {
+    letter-spacing: 0;
+  }
+  .pathName strong {
+    font-size: 13px;
+  }
+  #content.skills [data-talent] {
+    flex-direction: column;
+    gap: 4px;
+    text-align: center;
+  }
+  .nodeTitle {
+    flex-direction: column;
+  }
+  .nodeTitle strong {
+    font-size: 12px;
+  }
+  .nodeEffect {
+    font-size: 11px;
+  }
+  .tierLevel b {
+    font-size: 10px;
+  }
+}

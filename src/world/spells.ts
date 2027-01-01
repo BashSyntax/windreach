@@ -2,7 +2,8 @@ import * as T from 'three'
 import { feathered } from './archery.ts'
 import { Batch } from './mesh.ts'
 import { bowLoose, rangedImpact } from '../classes.ts'
-import type { Effect, Hero } from '../game.ts'
+import { radiusFactor } from '../talents.ts'
+import type { Effect, Foe, Hero } from '../game.ts'
 import { clamp } from './land.ts'
 
 // A bounded instance buffer shares one additive draw for bolts, runes and trails.
@@ -33,6 +34,9 @@ export function spells(scene: T.Scene) {
     age: 100,
     skill: 0,
     stage: 0,
+    empowered: false,
+    split: false,
+    area: 1,
     rogue: false,
     chain: false,
     actor: '',
@@ -57,6 +61,9 @@ export function spells(scene: T.Scene) {
       s.age = 0
       s.skill = e.skill
       s.stage = e.stage ?? 1
+      s.empowered = e.talent === 'deadeye'
+      s.split = e.talent === 'split'
+      s.area = radiusFactor(p)
       s.archer = p.role === 'Archer'
       s.rest = s.archer ? tip : undefined
       s.launchAge = -1
@@ -67,6 +74,7 @@ export function spells(scene: T.Scene) {
       s.start.copy(from)
       if (e.origin) s.start.set(e.origin.x, p.y + 1, e.origin.z)
       s.end.set(end.x, (target?.y ?? p.y) + 1, end.z)
+      if (s.split && target) s.end.set(target.x, target.y + 1, target.z)
       from.copy(s.end)
     }
   }
@@ -79,17 +87,20 @@ export function spells(scene: T.Scene) {
     mesh.setMatrixAt(mesh.count, dummy.matrix)
     mesh.setColorAt(mesh.count++, color)
   }
-  function update(dt: number, heroes: Hero[], budget = 1) {
+  function update(dt: number, heroes: Hero[], budget = 1, foes: Foe[] = []) {
     mesh.count = 0
     arrows.count = 0
     // Persistent wards are driven by replicated buff state, independent of the cast ring buffer.
     for (const hero of heroes) {
-      if (hero.role !== 'Mage' || hero.roar <= 0) continue
+      const shield = hero.role === 'Warrior' && hero.ward > 0 && !!hero.talentRun?.shield
+      if (!shield && (hero.role !== 'Mage' || hero.roar <= 0)) continue
       for (let i = 0; i < 6; i++) {
         const a = (i * Math.PI) / 3 + hero.roar * 0.55
         for (let j = 0; j < 4; j++) {
           const r = [1.28, 1.49, 1.25, 0.72][j]
-          color.setHex(j % 2 ? 0x583cf4 : 0x13ceff).multiplyScalar(0.7)
+          color
+            .setHex(shield ? (j % 2 ? 0xffc442 : 0xffed94) : j % 2 ? 0x583cf4 : 0x13ceff)
+            .multiplyScalar(0.7)
           cube(
             hero.x + r * Math.sin(a),
             hero.y + 0.16 + j * 0.74,
@@ -110,8 +121,17 @@ export function spells(scene: T.Scene) {
             a,
           )
         }
-        color.setHex(0x68faff)
+        color.setHex(shield ? 0xffec86 : 0x68faff)
         cube(hero.x + 1.49 * Math.sin(a), hero.y + 1.23, hero.z + 1.49 * Math.cos(a), 0.06, 0.31, 0.06, a)
+      }
+    }
+    for (const m of foes) {
+      if (!m.chill || !m.hp) continue
+      for (let j = 0; j < 12; j++) {
+        const angle = (j * Math.PI) / 6 + m.chill.left * 0.75
+        const h = j % 2 ? 0.34 : 0.7
+        color.setHex(j % 2 ? 0x409fff : 0x7cffff).multiplyScalar(Math.min(1, m.chill.left * 3))
+        cube(m.x + Math.sin(angle), m.y + h / 2, m.z + Math.cos(angle), 0.12, h, 0.12, angle)
       }
     }
     for (const s of slots) {
@@ -234,7 +254,7 @@ export function spells(scene: T.Scene) {
             : [0xb881ff, 0xff5519, 0x65cdff, 0xcb76ff, 0x74dcff, 0, 0, 0xffb538])[k],
         )
         .multiplyScalar(1.7)
-      const delay = rangedImpact(k, s.stage, archer)
+      const delay = s.split ? 0.16 : rangedImpact(k, s.stage, archer)
       const yaw = Math.atan2(b.x - a.x, b.z - a.z)
       if (!archer) {
         if (k === 4) continue
@@ -270,7 +290,7 @@ export function spells(scene: T.Scene) {
         if (life >= 0 && life < 1 && k !== 4) {
           for (let j = 0; j < Math.round(24 * budget); j++) {
             const a = j * 2.4,
-              r = life * (k === 1 ? 5 : k === 2 ? 7 : k === 7 ? 8 : 2)
+              r = life * s.area * (k === 1 ? 5 : k === 2 ? 7 : k === 7 ? 8 : 2)
             color
               .setHex(
                 k === 1
@@ -306,7 +326,7 @@ export function spells(scene: T.Scene) {
         (s.stage === 3 && !archer && t >= delay)
       ) {
         const radius = k === 7 ? (archer ? 4 : 8) : k === 2 ? 7 : k === 4 ? 1.2 : k === 0 ? 4 : 5
-        const r = radius * (t < delay ? 0.87 : clamp((t - delay) * 4))
+        const r = radius * s.area * (t < delay ? 0.87 : clamp((t - delay) * 4))
         for (let i = 0; i < 48; i++) {
           const angle = (i * Math.PI) / 24 + t
           const h =
@@ -336,7 +356,7 @@ export function spells(scene: T.Scene) {
         const pulse = clamp((t - delay) * 3.6)
         for (let arc = 1; arc < 6; arc++) {
           const phi = (arc * Math.PI) / 12,
-            r = Math.cos(phi) * pulse * 8
+            r = Math.cos(phi) * pulse * 8 * s.area
           for (let j = 0; j < 24; j++) {
             const angle = (j * Math.PI) / 12 + t * 2
             cube(
@@ -362,7 +382,7 @@ export function spells(scene: T.Scene) {
         continue
       }
       if (archer) {
-        const loose = bowLoose(k, s.stage)
+        const loose = s.split ? 0 : bowLoose(k, s.stage)
         if (t < loose) continue
         // Read the grip only after the current frame's rider pose has been solved.
         if (s.rest) {
@@ -399,6 +419,11 @@ export function spells(scene: T.Scene) {
             const u = (time - j * 0.007) / duration
             if (u < 0 || u > 1) continue
             at.lerpVectors(a, b, u)
+            if (s.split) {
+              const drift = Math.sin(Math.PI * u) * 1.2
+              at.x += drift * Math.cos(s.yaw)
+              at.z += drift * Math.sin(s.yaw)
+            }
             if (k === 1 && i)
               at.set(b.x + Math.sin(i * 3.7) * 3.3, b.y + (1 - u) * 11, b.z + Math.cos(i * 2.4) * 3.4)
             if (j === 0 && arrows.count < 64) {
@@ -409,7 +434,19 @@ export function spells(scene: T.Scene) {
               arrows.setMatrixAt(arrows.count++, dummy.matrix)
             }
             const size = (power ? 0.115 : s.stage === 2 ? 0.084 : 0.058) * (1 - j / 9)
-            color.setHex(power && j % 2 ? 0xffbd42 : 0x6fffff).multiplyScalar(1.9 - j * 0.18)
+            color
+              .setHex(
+                s.empowered
+                  ? j % 2
+                    ? 0xffb322
+                    : 0xffed83
+                  : s.split
+                    ? 0x44ffad
+                    : power && j % 2
+                      ? 0xffbd42
+                      : 0x6fffff,
+              )
+              .multiplyScalar(1.9 - j * 0.18)
             if (mesh.count < 1024) {
               dummy.position.copy(at)
               dummy.quaternion.copy(orientation)

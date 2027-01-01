@@ -23,6 +23,7 @@ import { chatPanel } from './chat.ts'
 import { lesson } from '../mounts.ts'
 import { accountSettings } from './account.ts'
 import { expeditionUI } from './encounters.ts'
+import { skillCooldown } from '../talents.ts'
 import { progressionUI } from './progression.ts'
 import { active, derived, fee, points, skillGate } from '../progression.ts'
 import { stage } from './stage.ts'
@@ -1421,7 +1422,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
           gate.current
             ? fee(h, i, skills[i].cost) +
                 ' MP · ' +
-                (skills[i].cd * (1 - 0.025 * (gate.current - 1))).toFixed(1) +
+                skillCooldown(h, skills[i].cd, gate.current).toFixed(1) +
                 's'
             : 'Unlock in Skills [K] · Lv ' + gate.level,
         )

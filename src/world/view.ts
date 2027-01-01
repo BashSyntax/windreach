@@ -470,6 +470,7 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
       )
       return
     }
+    if (e.talent === 'split' && e.target) magic.cast(p as Hero, e, actor?.model.bow?.rest, body(e.target))
     if (id === 3 && !e.landing && !e.damageOnly) return
     vfx.cast(e, p, e.target ? body(e.target) : undefined, actor?.jaw)
   }
@@ -777,7 +778,7 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
     waystones.update(p, t, dt)
     actors(dt)
     companion.update(link.hero, dt, t, point.x, point.z)
-    magic.update(dt, link.state.heroes, vfx.options.particles)
+    magic.update(dt, link.state.heroes, vfx.options.particles, link.state.foes)
     world.update(t, dt)
 
     pet.root.visible = !p.room && flight < 0.95 && p.mounts.includes(8)

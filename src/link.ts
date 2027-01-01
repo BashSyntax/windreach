@@ -74,6 +74,7 @@ export class Link {
   private predicted = {} as Hero
   private petCache = ''
   private spireCache = ''
+  private talentCache = ''
   private stopped = false
   private connected = false
   get online() {
@@ -147,6 +148,18 @@ export class Link {
     const hero = frame.heroes.find((h) => h.id === this.id)
     if (hero) {
       this.hero = hero
+      // Cache confirmed choices only. Solo play already restores the complete profile.
+      const talentKey = 'windreach.talents:' + (this.cloud ? this.id : hero.name)
+      const selectedTalents = hero.selectedTalents ?? []
+      const signature = talentKey + ':' + selectedTalents.join()
+      if (signature !== this.talentCache) {
+        this.talentCache = signature
+        try {
+          localStorage.setItem(talentKey, JSON.stringify({ selectedTalents }))
+        } catch {
+          // Private browsing can disable local storage.
+        }
+      }
       const { highestTowerFloor = 0, claimedMilestoneFloors = [] } = hero
       const towerKey = 'windreach.spire:' + (this.cloud ? this.id : hero.name)
       const record = towerKey + ':' + highestTowerFloor + ':' + claimedMilestoneFloors.length
@@ -190,6 +203,8 @@ export class Link {
     // action or buff. Clear them on the reused presentation copy as well.
     this.predicted.activity = this.hero.activity
     this.predicted.meal = this.hero.meal
+    this.predicted.talentRun = this.hero.talentRun
+    this.predicted.selectedTalents = this.hero.selectedTalents
     this.predicted.depleted = this.hero.depleted
     Object.assign(this.predicted, this.hero)
     const dt = this.socket?.remainder ?? Math.min(0.05, this.sinceFrame)
