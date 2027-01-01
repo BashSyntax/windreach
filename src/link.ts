@@ -186,6 +186,11 @@ export class Link {
   // The display copy never awards loot, changes resources, or feeds the server.
   presentation() {
     if (this.solo || !this.id) return this.hero
+    // Optional life-skill fields disappear from snapshots at the end of an
+    // action or buff. Clear them on the reused presentation copy as well.
+    this.predicted.activity = this.hero.activity
+    this.predicted.meal = this.hero.meal
+    this.predicted.depleted = this.hero.depleted
     Object.assign(this.predicted, this.hero)
     const dt = this.socket?.remainder ?? Math.min(0.05, this.sinceFrame)
     if (dt > 0 && !this.hero.downed) move(this.predicted, this.motion, dt)

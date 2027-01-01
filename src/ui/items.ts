@@ -4,6 +4,8 @@ import { closeButton } from './close.ts'
 import * as R from '../progression.ts'
 import { needed, type Hero } from '../game.ts'
 import { seals } from '../mounts.ts'
+import { firstStack, lifeItems } from '../lifeSkills.ts'
+import { lifeArt } from './lifeArt.ts'
 
 export const rarityInk = [
   'var(--ivory)',
@@ -14,7 +16,7 @@ export const rarityInk = [
 ]
 const frame = ['#a99e91', 'var(--jade)', 'var(--sapphire)', 'var(--amethyst)', 'var(--amber)']
 const categories = ['All items', 'Consumables', 'Equipment', 'Materials', 'Mounts & Keys']
-const typeNames = [...R.slots, 'Potion', 'Mineral', 'Mount key']
+const typeNames = [...R.slots, 'Potion', 'Mineral', 'Mount key', 'Fish', 'Meal', 'Pouch', 'Ore']
 const paths = [
   'M11 51L26 36L19 28L23 24L29 30L48 9L55 8L54 16L34 35L40 41L36 45L29 39L15 55Z',
   'M20 9L9 17L5 31L16 33L16 48L32 55L48 48L48 33L59 31L55 17L44 9L32 18Z M22 27L32 32L42 27L32 44Z',
@@ -166,6 +168,16 @@ export function inventory(h: Hero, allStacks = false) {
         qty,
       })
   })
+  lifeItems.forEach((item, index) => {
+    const qty = h.life?.stacks[index] ?? 0
+    if (qty || allStacks)
+      items.push({
+        ...item,
+        qty,
+        id: -firstStack - index,
+        category: item.type === 10 || item.type === 11 ? 1 : 3,
+      })
+  })
   return items
 }
 export const filters = () => ({ category: 0, type: 0, rarity: 0, job: 0, locked: false, sort: 0 })
@@ -218,6 +230,7 @@ const stackArt = new Map([
   ],
 ])
 export function itemIcon(h: Hero, i: Entry) {
+  if (i.type >= 9) return lifeArt(i.type, i.tier)
   const shape = stackArt.get(i.id)
   return shape
     ? `<svg viewBox="0 0 64 64" aria-hidden="true">${shape}</svg>`
@@ -292,19 +305,23 @@ function inspect(h: Hero, i: Entry) {
     lock = locked(h, i),
     current = g && R.worn(h, g.slot)
   const action =
-    i.type === 6
-      ? `<button data-drink="${-i.id}">Use potion</button>`
-      : i.id === -14
-        ? '<button data-tab="summoning">Summon</button>'
-        : i.id === -7
-          ? '<button data-stable="openBox">Open Mount Box</button>'
-          : i.id <= -8 && i.id >= -10
-            ? `<button data-stable="seal" data-index="${-i.id - 8}">Use seal</button>`
-            : i.id === -6
-              ? '<button data-act="brew">Brew potion · 5 gold</button><button data-act="forge">Temper · 2 crystals</button>'
-              : i.type === 8
-                ? '<button data-tab="stable">Stables</button>'
-                : '<button data-tab="forge">Open forge</button>'
+    i.id <= -firstStack
+      ? i.type >= 10
+        ? `<button class="primary" data-life-use="${-i.id - firstStack}" ${lock ? 'disabled' : ''}>${i.type === 10 ? 'Eat meal' : i.type === 11 ? 'Open pouch' : 'Refine ore'}</button>`
+        : ''
+      : i.type === 6
+        ? `<button data-drink="${-i.id}">Use potion</button>`
+        : i.id === -14
+          ? '<button data-tab="summoning">Summon</button>'
+          : i.id === -7
+            ? '<button data-stable="openBox">Open Mount Box</button>'
+            : i.id <= -8 && i.id >= -10
+              ? `<button data-stable="seal" data-index="${-i.id - 8}">Use seal</button>`
+              : i.id === -6
+                ? '<button data-act="brew">Brew potion · 5 gold</button><button data-act="forge">Temper · 2 crystals</button>'
+                : i.type === 8
+                  ? '<button data-tab="stable">Stables</button>'
+                  : '<button data-tab="forge">Open forge</button>'
   return `<div class="inspect itemInfo"><div class="frameArt" style="--tone:${frame[i.tier]}">${itemIcon(h, i)}<button data-lock="${i.id}" title="${lock ? 'Unlock' : 'Lock'} item">${lock ? '🔒' : '🔓'}</button></div>
  <h3 style="color:${rarityInk[i.tier]}">${i.name}</h3><em>${R.rarity[i.tier]}</em> ${g ? 'Item Lv. ' + g.level + ' · +' + g.plus : '×' + i.qty} · ${g ? gearDetails(h, g) : 'All Classes'}
  <p>${i.description}</p>

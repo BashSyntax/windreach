@@ -1,5 +1,6 @@
 import { gates, levels, type Gateway } from '../world/gates.ts'
 import { patrolNames } from '../entities.ts'
+import { piers, hearth } from '../lifeSkills.ts'
 import { stories } from '../journal.ts'
 import {
   type Point,
@@ -166,6 +167,8 @@ export function cartography() {
   g.strokeRect(-BOUND, -BOUND, BOUND * 2, BOUND * 2)
   // Cache projected marker positions per canvas. Route changes always redraw.
   const frames = new WeakMap<HTMLCanvasElement, number[]>()
+  const fish = new Path2D('M-6 0Q2-11 11 0Q2 11-6 0L-11 5V-5Z')
+  const flame = new Path2D('M-6-4Q-6 0-3 0Q1-5-1-10Q11 0 5 6Q1 10-5 6Q-9 3-6-4')
   const signs = [
     'M-11 9V-6H-6V0H-4V-10L0 -16 4 -10V0H6V-6H11V9H3V3H-3V9Z',
     'M-12 4V-6L-7 -12H7L12 -6V4L7 6V12H-7V6Z',
@@ -403,6 +406,60 @@ export function cartography() {
       c.restore()
     }
     diamonds.set(canvas, marks)
+    // Place only life-skill badges in the gaps between existing map symbols.
+    const occupied: Point[] = [...markers, ...marks, { x: X(p.x), z: Z(p.z) }]
+    if (goal) occupied.push({ x: X(goal.x), z: Z(goal.z) })
+    for (const site of [...piers, hearth]) {
+      const x = X(site.x),
+        z = Z(site.z)
+      if (!full && Math.hypot(x - size / 2, z - size / 2) > size * 0.46) continue
+      let dx = 0,
+        dz = 0
+      for (let j = 0; j < 85; j++) {
+        const r = j ? 20 + Math.floor((j - 1) / 12) * 10 : 0
+        dx = r * Math.cos((j * Math.PI) / 6)
+        dz = r * Math.sin((j * Math.PI) / 6)
+        const u = x + dx,
+          v = z + dz
+        if (!full && Math.hypot(u - size / 2, v - size / 2) > size * 0.44) continue
+        if (occupied.some((m) => Math.hypot(m.x - u, m.z - v) < 31)) continue
+        if (
+          markerLocations.some(([name, at]) => {
+            const [ox, oz] = captions[name] ?? [0, 28]
+            return (
+              Math.hypot(X(at.x) - u, Z(at.z) - v) < 29 ||
+              (full &&
+                Math.abs(u - X(at.x) - ox) < name.length * 4.8 + 13 &&
+                Math.abs(v - Z(at.z) - oz + 5) < 24)
+            )
+          })
+        )
+          continue
+        break
+      }
+      occupied.push({ x: x + dx, z: z + dz })
+      c.save()
+      c.translate(x, z)
+      c.beginPath()
+      c.moveTo(0, 0)
+      c.lineTo(dx, dz)
+      c.lineWidth = 2
+      c.strokeStyle = '#f4d192'
+      c.stroke()
+      c.translate(dx, dz)
+      c.beginPath()
+      c.arc(0, 0, 13, 0, Math.PI * 2)
+      c.fillStyle = '#102130'
+      c.fill()
+      c.stroke()
+      c.fillStyle = site === hearth ? '#ffac46' : '#77f5e8'
+      c.fill(site === hearth ? flame : fish)
+      if (site !== hearth) {
+        c.fillStyle = '#102130'
+        c.fillRect(5, -2, 2.5, 2.5)
+      }
+      c.restore()
+    }
     if (full && import.meta.env.VITE_PLAYTEST === 'true')
       canvas.dataset.stones = JSON.stringify(marks.map((m) => [m.stone.id, m.x, m.z]))
     c.translate(X(p.x), Z(p.z))
@@ -431,7 +488,12 @@ export function cartography() {
 const fieldNotes: Record<string, [string, string, number[], string]> = {
   'Cloudbreak Peaks': ['1+', 'Windswept foothills', [], 'No recorded drops'],
   'Azure Run': ['1+', 'River crossing', [], 'No recorded drops'],
-  'Windreach Vale': ['1+', 'Open woodland', [], 'No recorded drops'],
+  'Windreach Vale': [
+    '1+',
+    'Open woodland',
+    [],
+    'Fishing on the eastern shore of Azure Run, north of Haven',
+  ],
   'Sunspire Keep': ['1+', 'Fortified heights', [], 'No recorded drops'],
   Amberwood: ['1+', 'Amber forest', [], 'No recorded drops'],
   'East Gate': ['1+', 'Haven road', [], 'No recorded drops'],
@@ -441,19 +503,19 @@ const fieldNotes: Record<string, [string, string, number[], string]> = {
     '1+',
     'Sheltered plaza',
     [],
-    'Quartermaster · Astral Mount Orb, crystals, iron, potions',
+    'Fishing at Haven Lily Pool · Cook fish at the Sanctuary Hearth in the southwest plaza. Quartermaster · Astral Mount Orb, crystals, iron, potions',
   ],
   'Verdant Meadow': [
     '1–3',
     'Sunlit grasslands',
     [1, 2, 3],
-    'Gather crystals · Bridle straps, Novice Seals, Mossback Horn-Scarab',
+    'Fishing at Meadow Spring · Iron Ore Veins · Gather crystals · Bridle straps, Novice Seals, Mossback Horn-Scarab',
   ],
   'Ironwood Plains': [
     '4–9',
     'Windblown frontier',
     [4, 5, 6],
-    'Gather crystals · Refined Iron, Novice & Royal Seals, Dragon Shards, cores, Frostveil Direwolf, Stormwing Griffin',
+    'Iron Ore Veins · Gather crystals · Refined Iron, Novice & Royal Seals, Dragon Shards, cores, Frostveil Direwolf, Stormwing Griffin',
   ],
   'Titan’s Sanctum': [
     '7+',
@@ -469,7 +531,8 @@ export function zoneDetails(i: number, gateLabel = false) {
     r!.range,
     ['Frozen pass', 'Volcanic basin', 'Twilight heights'][i],
     r!.levels,
-    'Enhancement Stones, Refined Iron, Starlight Crystals, gear, Astral Mount Orb (elite)' +
+    (i ? 'Obsidian Starlight Veins · Gold Ore · ' : 'Fishing at Frostveil Tarn · Glacier Quartz Veins · ') +
+      'Enhancement Stones, Refined Iron, Starlight Crystals, gear, Astral Mount Orb (elite)' +
       (i ? ', Dragon Shards' : '') +
       (i === 2 ? ', Ancient Dragon Core' : ''),
   ]

@@ -246,6 +246,8 @@ export function progressionUI(
     const h = link.hero,
       g = h.growth
     const check = JSON.stringify([
+      h.life?.stacks,
+      h.meal?.index,
       h.bagCapacity,
       h.cores,
       h.shards,
@@ -366,6 +368,7 @@ export function progressionUI(
           id > 0 ? h.growth.gear.find((i) => i.id === id)?.locked : h.growth.stackLocks?.includes(-id)
       link.act(id > 0 ? 'lockGear' : 'lockStack', Math.abs(id) + ',' + Number(!locked))
     } else if (d.drink) link.act(5, 'potion' + d.drink)
+    else if (d.lifeUse) link.act('gather', 'life:use:' + d.lifeUse)
     else if (d.remove) link.act('removeGear', d.remove)
     else if (d.piece || d.stack) selected = Number(d.piece || d.stack)
     else if (d.wear) link.act('wear', d.wear)

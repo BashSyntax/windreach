@@ -1,3 +1,4 @@
+import { lifeScene } from './lifeSkills.ts'
 import { follower } from '../pets/follow.ts'
 import { GraphicsSettings, applyGraphics, quality, type Preferences } from '../graphics/graphicsSettings.ts'
 import { duelRing, gesture, emoteOrnaments } from './socialStage.ts'
@@ -312,6 +313,7 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
     pet = dragon()
   const breathLight = new T.PointLight(0xff4629, 0, 9)
   scene.add(local.root, pet.root, breathLight)
+  const gathering = lifeScene(scene, local.model)
   local.root.position.copy(pos(link.hero))
   const enemies = new Map<string, T.Object3D>(),
     gems = new Map<string, T.Mesh>()
@@ -811,6 +813,7 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
     flight = local.update(p, vfx.options.impact.delta(p.id, dt), input.pitch - 0.158)
     const emote = poses.get(p.id)
     local.emote(emote)
+    gathering.update(p, t, reduced)
     breathLight.intensity = 0
     if (!reduced && (p.castMount === 5 || p.castMount === 7)) {
       local.jaw.getWorldPosition(breathLight.position)
@@ -947,6 +950,7 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
   function dispose() {
     window.removeEventListener('resize', resize)
     companion.dispose()
+    gathering.dispose()
     for (const [id, v] of others) despawn(id, v)
     marker.material.dispose()
     magic.dispose()

@@ -1,3 +1,4 @@
+import { firstStack, lifeItems, mealStats, type LifeRuntime } from './lifeSkills.ts'
 import type { Drop } from './pets.ts'
 import type { Profile, Hero } from './game.ts'
 import { activeSet, armorNames, classRestriction, exclusive, gearSet } from './equipment.ts'
@@ -164,7 +165,12 @@ export function breakdown(i: Gear) {
     )
     .join(' · ')
 }
-export function derived(p: Profile, stats = p.growth.stats, gear = true, passive = true) {
+export function derived(
+  p: Profile & Pick<LifeRuntime, 'meal'>,
+  stats = p.growth.stats,
+  gear = true,
+  passive = true,
+) {
   const [str, agi, int, vit] = stats,
     r = p.role,
     mage = r === 'Mage',
@@ -231,6 +237,23 @@ export function derived(p: Profile, stats = p.growth.stats, gear = true, passive
       art * 6 +
       (passive ? p.growth.ranks.slice(0, 5).reduce((a, b) => a + b, 0) * 4 : 0),
   )
+  // Meals are temporary. Keep permanent combat power and gear comparisons stable.
+  if (p.meal) {
+    const meal = mealStats(p.meal.index)
+    return {
+      atk: hundredths(atk * meal.attack),
+      def: hundredths(def * meal.defense),
+      hp: hp + meal.health,
+      crit: Math.min(65, hundredths(crit + meal.crit)),
+      move: move * meal.move,
+      mana,
+      damage,
+      speed,
+      evade,
+      lifesteal,
+      cp,
+    }
+  }
   return { atk, def, hp, mana, crit, damage, speed, move, evade, lifesteal, cp }
 }
 export const abilityRank = (p: Profile, k: number) => p.growth.ranks[active.indexOf(k)] ?? 0
@@ -444,7 +467,7 @@ export function progress(p: Hero, action: ProgressAction, args: string) {
     return 'Bag expanded · ' + p.bagCapacity + ' slots'
   }
   if (action === 'lockStack') {
-    if (id < 1 || id > 14) return 'Invalid stack'
+    if (id < 1 || id >= firstStack + lifeItems.length) return 'Invalid stack'
     g.stackLocks = (g.stackLocks ?? []).filter((k) => k !== id)
     if (n === 1) g.stackLocks.push(id)
     return n === 1 ? 'Stack locked' : 'Stack unlocked'

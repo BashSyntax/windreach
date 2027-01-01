@@ -1,6 +1,7 @@
 import { showInstall } from '../pwa.ts'
 import { displaySettings, fpsMeter } from './graphics.ts'
 import { AudioEngine } from '../audio/audioEngine.ts'
+import { lifeHUD } from './lifeSkills.ts'
 import { crossing, levels } from '../world/gates.ts'
 import './gates.css'
 import { closeButton, closeIcon } from './close.ts'
@@ -226,6 +227,12 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     previousStatus = ''
   const audio = new AudioEngine(signal),
     prefs = audio.prefs
+  const life = lifeHUD(link, audio, () => {
+    if (navigator.active) navigator.cancel(link.hero)
+    if (assist.auto.enabled) assist.key('KeyZ')
+    view.world.nav.cancel()
+    view.world.clear()
+  })
   view.options.impact.enabled = prefs.feel
   view.options.hum = (duration) => audio.hum(duration)
   document.addEventListener(
@@ -869,6 +876,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
   const social = socialUI(link, view, (name) => (name ? chat.whisper(name) : talk()), signal, travel, audio)
   const modal = () =>
     link.needsReload ||
+    life.kitchen.open ||
     payouts.visible() ||
     expeditions.visible() ||
     link.hero.downed ||
@@ -899,6 +907,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
       return true
     }
     if (!tab && !social.inspecting()) {
+      if (!modal() && !social.play.duel.match && life.key(code)) return true
       if (assist.key(code)) return true
       if (code === 'KeyO') {
         social.network.toggle()
@@ -957,6 +966,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
 
     movie.check()
     if (link.needsReload) return
+    life.update(movie.active() || !!social.play.duel.match || modal())
     const yaw = view.input.yaw
     const mounted = h.riding >= 0
     if (app.classList.contains('mounted') !== mounted || app.classList.contains('airborne') !== h.flying) {

@@ -262,7 +262,7 @@ window.addEventListener(
       if (e.code === 'Escape' || (e.code === 'KeyZ' && hunting)) return
     }
     if (ui.key(e.code)) {
-      if (['Enter', 'Escape'].includes(e.code)) e.preventDefault()
+      if (['Enter', 'Escape'].includes(e.code) || (e.code === 'Space' && !ui.modal())) e.preventDefault()
       return
     }
     if (!ui.movie.active() && e.code === 'KeyE' && ui.assist.nearby() >= 0) interactAt = performance.now()

@@ -1,0 +1,341 @@
+#hud #lifePrompt {
+  border-color: var(--gold);
+  color: var(--ivory);
+  background: var(--button);
+  box-shadow: var(--depth);
+}
+#hud #mealBuff {
+  flex: none;
+  display: grid;
+  place-items: center;
+  position: relative;
+  width: 31px;
+  height: 31px;
+  margin-left: 7px;
+  padding: 5px;
+  color: var(--gold);
+  border-radius: 50%;
+  background: var(--button);
+  border: var(--frame);
+  box-shadow: var(--depth);
+}
+#mealBuff svg {
+  width: 100%;
+}
+#mealTip {
+  display: none;
+  text-align: center;
+  background: var(--surface);
+  color: var(--ivory);
+  border: var(--frame);
+  padding: 7px;
+  font: 600 12px/1.5 var(--sans);
+  white-space: pre-line;
+  border-radius: 6px;
+  box-shadow: var(--depth);
+}
+#vitals:has(#mealBuff:not([hidden]):is(:focus, :hover)) + #mealTip {
+  display: block;
+}
+#lifeBar {
+  width: 390px;
+  padding: 11px 15px;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  background: var(--surface);
+  box-shadow: var(--depth);
+  border: var(--frame);
+  border-radius: 4px 14px;
+}
+#lifeBar[data-phase='bite'] {
+  width: 490px;
+  border-color: var(--gold);
+}
+#lifeBar > div {
+  flex: 1;
+  min-width: 0;
+}
+#lifeBar header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+#lifeBar strong {
+  color: var(--gold);
+  font: 700 15px var(--serif);
+}
+#lifeBar[data-phase='bite'] strong {
+  font-size: 18px;
+  color: #ffe59d;
+  letter-spacing: 0.12em;
+  text-shadow: 0 0 8px #ff9608;
+}
+#lifeBar small {
+  font: 600 12px var(--sans);
+  color: var(--sand);
+  white-space: nowrap;
+}
+#hud #lifeBar button,
+#hearth button.primary {
+  color: var(--ink);
+  text-shadow: none;
+  font-weight: 800;
+  background: var(--gilded);
+  min-height: 44px;
+  padding: 0 13px;
+  border: 1px solid #ffeba7;
+  border-radius: 5px;
+}
+#lifeBar kbd {
+  font: 600 11px var(--sans);
+  padding: 3px 5px;
+  margin-left: 4px;
+}
+.lifeTrack {
+  height: 8px;
+  position: relative;
+  border: 1px solid var(--bronze);
+  background: var(--ink);
+  border-radius: 4px;
+}
+.lifeTrack i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--gilded);
+  border-radius: 3px;
+}
+[data-phase='bite'] .lifeTrack {
+  height: 15px;
+  background: repeating-linear-gradient(90deg, #ceab632e 0 1px, transparent 1px 5%), #120d08;
+}
+[data-phase='bite'] .lifeTrack i {
+  background: linear-gradient(#88ffd8, #23a379 55%, #12745b);
+  border: 1px solid #acfbd5;
+  box-shadow: 0 0 10px #39fca886;
+}
+.lifeTrack b {
+  position: absolute;
+  top: -5px;
+  bottom: -5px;
+  width: 4px;
+  transform: translateX(-50%);
+  background: #ffe066;
+  box-shadow:
+    0 0 0 1px #3a1e0e,
+    0 0 8px #f98212;
+}
+.lifeTrack b::before {
+  content: '';
+  position: absolute;
+  top: -2px;
+  left: -2px;
+  width: 8px;
+  height: 8px;
+  transform: rotate(45deg);
+  background: #fff0ad;
+}
+#hearth {
+  color: var(--ivory);
+  pointer-events: auto;
+  padding: 0;
+  margin: auto;
+  width: min(655px, 94vw);
+  max-height: 90dvh;
+  background: radial-gradient(ellipse at 5% 0, #52301766, transparent 60%), var(--surface), var(--ink);
+  box-shadow:
+    var(--depth),
+    0 16px 70px #000b;
+  border: var(--frame);
+  border-radius: 5px 17px;
+}
+#hearth::backdrop {
+  background: #0d090665;
+}
+#hearth header {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  padding: 16px 22px;
+  border-bottom: 1px solid var(--bronze);
+  color: var(--gold);
+}
+#hearth header svg:not(button svg) {
+  width: 38px;
+}
+#hearth h2 {
+  margin: 0;
+  font-size: 23px;
+  color: var(--ivory);
+}
+#hearth header small {
+  text-transform: uppercase;
+  font: 700 11px var(--sans);
+  letter-spacing: 0.24em;
+}
+#hearth header button {
+  margin-left: auto;
+}
+#hearth section {
+  padding: 3px 22px;
+}
+#hearth article {
+  display: grid;
+  grid-template-columns: 54px 1fr 158px 84px;
+  align-items: center;
+  gap: 13px;
+  padding: 15px 0;
+}
+#hearth article + article {
+  border-top: 1px solid #71503277;
+}
+#hearth article > span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--sand);
+}
+#hearth article > span svg {
+  width: 36px;
+}
+#hearth article small {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--jade-light);
+}
+#hearth article:has(:disabled) small {
+  color: var(--sand);
+}
+#hearth article strong {
+  font: 700 16px var(--serif);
+  color: var(--gold);
+}
+#hearth p {
+  margin: 3px 0 0;
+  font: 500 13px/1.48 var(--sans);
+}
+#hearth .dish {
+  background: radial-gradient(#624125, #150d06);
+  padding: 3px;
+  border: 1px solid var(--bronze);
+  border-radius: 4px 10px;
+}
+#hearth .dish svg {
+  display: block;
+  width: 100%;
+}
+#hearth article button {
+  min-height: 44px;
+  padding: 0;
+  border: 1px solid var(--bronze);
+  border-radius: 5px;
+  background: var(--button);
+}
+#hearth article button:disabled {
+  color: var(--sand);
+  opacity: 0.57;
+}
+#hearth footer {
+  text-align: center;
+  color: var(--sand);
+  border-top: 1px solid var(--bronze);
+  font-size: 13px;
+  padding: 15px;
+}
+@media (max-height: 550px), (max-width: 960px) {
+  #hud #mealBuff {
+    width: 25px;
+    height: 25px;
+    padding: 3px;
+    margin-left: 4px;
+  }
+  #lifeBar {
+    padding: 6px 10px;
+    gap: 10px;
+  }
+  #lifeBar header {
+    margin-bottom: 5px;
+  }
+  #lifeBar strong,
+  #hearth article strong {
+    font-size: 14px;
+  }
+  #lifeBar kbd {
+    display: none;
+  }
+  #hearth {
+    max-height: 96dvh;
+    width: min(615px, 94vw);
+  }
+  #hearth header {
+    padding: 6px 16px;
+  }
+  #hearth h2 {
+    font-size: 18px;
+  }
+  #hearth article {
+    grid-template-columns: 44px 1fr 148px 74px;
+    padding: 6px 0;
+    gap: 8px;
+  }
+  #hearth p {
+    font-size: 12px;
+    line-height: 1.3;
+  }
+  #hearth footer {
+    padding: 8px;
+    font-size: 12px;
+  }
+}
+@media (max-width: 630px) {
+  #hearth article {
+    grid-template-columns: 40px 1fr 65px;
+  }
+  #hearth article > span {
+    grid-column: 2;
+  }
+  #hearth article > span svg {
+    width: 25px;
+  }
+  #hearth article small {
+    display: inline;
+    margin-left: 6px;
+  }
+  #hearth article button {
+    grid-row: 1/3;
+    grid-column: 3;
+  }
+}
+@media (max-width: 700px) {
+  #mealTip {
+    grid-column: 1/-1;
+    grid-row: 4;
+  }
+}
+
+/* Keep the portrait and active meal visible above the cooking dialog. */
+#hud:has(#hearth[open]) :is(#hudBase, #hudTop, #chat) {
+  visibility: hidden;
+}
+#hud:has(#hearth[open]) #vitals {
+  visibility: visible;
+}
+@media (max-height: 550px) and (min-width: 631px) {
+  #hearth {
+    margin: max(68px, calc(env(safe-area-inset-top) + 64px)) auto auto;
+    max-height: calc(100dvh - 76px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  }
+  #hearth header {
+    padding: 4px 16px;
+  }
+  #hearth article {
+    padding: 4px 0;
+  }
+  #hearth footer {
+    padding: 6px;
+  }
+}

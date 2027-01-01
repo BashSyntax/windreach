@@ -1096,6 +1096,7 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
   private checkpointProgress = ''
   private progress(h: Hero) {
     return [
+      h.life?.serial,
       h.quest,
       h.progress,
       h.trail,

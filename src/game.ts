@@ -12,6 +12,15 @@ import {
   type Drop,
 } from './pets.ts'
 import { activeSet } from './equipment.ts'
+import {
+  lifeAction,
+  lifeSave,
+  mealXP,
+  tickLife,
+  tickLifeTimers,
+  type Life,
+  type LifeRuntime,
+} from './lifeSkills.ts'
 import { buyBatch } from './shop.ts'
 import { beginReward, type QuestReward } from './questRewards.ts'
 import { element, frontierPacks, species } from './world/frontier.ts'
@@ -327,6 +336,7 @@ export const needed = (lv: number) => 100 * lv
 export type Profile = ReturnType<typeof initialStable> &
   TowerRecord &
   Partial<PetState> & {
+    life?: Life
     journal?: Journal
     claimedQuestIds?: string[]
     patrols?: number
@@ -382,6 +392,7 @@ export const starter = (name = 'Kael'): Profile => ({
 })
 export type Body = Point & { y: number; yaw: number; hp: number; id: string }
 export type Hero = Body &
+  LifeRuntime &
   Profile &
   PetState & {
     entityKind: 'player'
@@ -628,6 +639,7 @@ export function migrate(data: Partial<Profile>): Profile {
     if (p.quest >= 4) p.blade = Math.max(4, p.blade)
   }
   RPG.restoreGrowth(p, data.growth)
+  if (data.life) p.life = lifeSave(data.life)
   p.bagCapacity = Math.min(
     100,
     5 *
@@ -638,6 +650,7 @@ export function migrate(data: Partial<Profile>): Profile {
   return p
 }
 const optionalKeys = [
+  'life',
   'highestTowerFloor',
   'claimedMilestoneFloors',
   'ownedPets',
@@ -758,6 +771,7 @@ export function move(p: Hero, input: Motion, dt: number) {
   const alignment = independent ? 1 : Math.max(0, Math.cos(desired - p.yaw))
   const target =
     speed *
+    (p.meal?.index === 2 ? 1.05 : 1) *
     (p.activePetId ? 1 + pets[p.activePetId].speed / 100 : 1) *
     (surge ? 1.65 : 1) *
     (p.radiance > 0 ? 1.25 : 1) *
@@ -914,6 +928,7 @@ export class Realm {
     return best
   }
   resetHero(p: Hero, spot = this.freeSpot(p)) {
+    delete p.activity
     this.attacks = this.attacks.filter((a) => a.p !== p)
     this.inputs.set(p.id, still())
     const resetSeq = p.resetSeq + 1
@@ -965,7 +980,7 @@ export class Realm {
   }
   award(p: Hero, xp: number, gold: number) {
     gold = petGain(p, 'gold', gold)
-    xp = petGain(p, 'xp', xp)
+    xp = mealXP(p, petGain(p, 'xp', xp))
     p.gold += gold
     p.xp += xp
     this.message(p, '+' + xp + ' XP' + (gold ? '   ·   +' + gold + ' gold' : ''))
@@ -1370,6 +1385,24 @@ export class Realm {
   act(id: string, k: Action, lock = '') {
     const p = this.heroes.get(id)
     if (!p) return
+    // Use the existing timed gather input journal, including on cloud replay.
+    if (k === 'gather' && lock?.startsWith('life:')) {
+      const hadStew = p.meal?.index === 1
+      const message = lifeAction(p, lock.slice(5), this.inputs.get(id))
+      if (hadStew && p.meal?.index !== 1) p.hp = Math.min(p.hp, RPG.derived(p).hp)
+      if (message) this.message(p, message)
+      return
+    }
+    if (
+      p.activity &&
+      (typeof k === 'number' ||
+        k === 'summon' ||
+        k === 'encounter' ||
+        k === 'unstuck' ||
+        k === 'return' ||
+        k === 'waystone')
+    )
+      delete p.activity
     if (k === 'buyBatch') {
       const result = buyBatch(p, lock)
       if (!result.error && result.potions) {
@@ -1985,6 +2018,11 @@ export class Realm {
     this.time += dt
     for (const p of this.heroes.values()) {
       if (actor && p.id !== actor) continue
+      if (p.meal || p.depleted) {
+        const hadMeal = !!p.meal
+        tickLifeTimers(p, dt)
+        if (hadMeal && !p.meal) p.hp = Math.min(p.hp, RPG.derived(p).hp)
+      }
       if (p.downed || this.encounters.paused(p)) {
         p.petRun = undefined
         continue
@@ -2277,6 +2315,12 @@ export class Realm {
           }
         }
       }
+    }
+    // Resolve the final gathering frame after monster hits so damage wins ties.
+    for (const p of this.heroes.values()) {
+      if (!p.activity || (actor && actor !== p.id)) continue
+      const result = tickLife(p, dt, this.inputs.get(p.id))
+      if (result) this.message(p, result)
     }
   }
   hurt(target: Hero, m: Foe, base: number) {
