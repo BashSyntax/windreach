@@ -1,3 +1,4 @@
+import { duelTitle } from '../src/cosmetics.ts'
 import { knight } from '../src/world/models.ts'
 import { disposeTree } from '../src/world/mesh.ts'
 import { addGear } from '../src/progression.ts'
@@ -390,5 +391,73 @@ test('Remote Archer swaps both silhouettes and enhancement without losing a full
   } finally {
     c.t.close()
     disposeTree(model.root, true)
+  }
+})
+
+test('A local Duel Champion receipt survives checkpoints, stays character-specific and respects Clear Title', () => {
+  const c = fixture()
+  try {
+    const h = c.t['hero']!
+    duelTitle(h, 'earned')
+    c.t.send({ type: 'act', action: 'wardrobe', lock: 'title:duel' })
+    assert.equal(h.activeTitleId, 'duel')
+    assert.equal(c.t['commands'].length, 0)
+    const restored = spawn(h.id, starter())
+    duelTitle(restored)
+    assert.equal(presence(restored).visualLoadout.activeTitleId, 'duel')
+    const other = spawn(bob, starter())
+    duelTitle(other)
+    assert.ok(!other.unlockedTitles?.includes('duel'))
+    c.t.send({ type: 'act', action: 'wardrobe', lock: 'title:clear' })
+    const cleared = spawn(h.id, starter())
+    duelTitle(cleared)
+    assert.equal(presence(cleared).visualLoadout.activeTitleId, null)
+    assert.ok(cleared.unlockedTitles?.includes('duel'))
+  } finally {
+    c.t.close()
+  }
+})
+
+test('Presence and peer updates propagate appearance-only choices, validate IDs and clear them on reset', async () => {
+  const c = fixture()
+  try {
+    await c.t['wake']()
+    await c.subscribe()
+    const h = spawn(bob, {
+      ...starter('Boris'),
+      role: 'Mage',
+      activeTitleId: 'dragon',
+      hideHelmet: true,
+      transmog: { weapon: 4, armor: 0 },
+    })
+    addGear(h, 1, 10, 3, true)
+    const meta = presence(h, alice, 20)
+    c.state({ k: [meta] })
+    c.handlers.get('sync')!({})
+    const remote = c.t.directory.get(bob)!
+    assert.deepEqual(remote.transmog, h.transmog)
+    assert.equal(remote.hideHelmet, true)
+    assert.equal(remote.activeTitleId, 'dragon')
+    assert.deepEqual(
+      remote.growth.gear.map((g) => g.tier),
+      [0, 3],
+    )
+    assert.ok(!('unlockedAppearances' in meta.visualLoadout))
+    h.activeTitleId = 'sky'
+    h.transmog = { weapon: 0, armor: 4 }
+    h.hideHelmet = false
+    const state = (at: number) =>
+      c.handlers.get('state')!({ payload: { id: bob, meta: peerSnapshot(h, at) } })
+    state(21)
+    assert.equal(remote.activeTitleId, 'sky')
+    assert.deepEqual(remote.transmog, h.transmog)
+    assert.equal(remote.hideHelmet, false)
+    h.activeTitleId = null
+    h.transmog = { weapon: null, armor: null }
+    state(22)
+    assert.equal(remote.activeTitleId, null)
+    assert.deepEqual(remote.transmog, h.transmog)
+  } finally {
+    c.t.close()
   }
 })

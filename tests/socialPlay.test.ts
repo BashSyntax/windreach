@@ -190,6 +190,8 @@ test('A finishing blow settles both clients at one duel HP without touching real
   target.data.stats.evade = 0
   first.attack(0)
   assert.equal(target.hp, 1)
+  assert.ok(a.unlockedTitles?.includes('duel'))
+  assert.ok(!b.unlockedTitles?.includes('duel'))
   assert.ok(!first.match && !second.match)
   assert.equal(first.result?.winner, a.name)
   assert.equal(second.result?.winner, a.name)

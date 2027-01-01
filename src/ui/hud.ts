@@ -246,7 +246,9 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     },
     { capture: true, signal },
   )
-  let water: GainNode | undefined
+  let water: GainNode | undefined,
+    rain: GainNode | undefined,
+    lastRain = 0
   function stream() {
     const { context } = audio
     if (!context || context.state !== 'running') return
@@ -269,6 +271,24 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
       water.gain.value = 0
       source.connect(filter).connect(water).connect(audio.sfx)
       source.start()
+    }
+    if (!rain && !prefs.mute && view.ambience.rain > 0 && audio.noise) {
+      const source = context.createBufferSource(),
+        filter = context.createBiquadFilter()
+      source.buffer = audio.noise
+      source.loop = true
+      filter.type = 'bandpass'
+      filter.frequency.value = 3700
+      filter.Q.value = 0.45
+      rain = context.createGain()
+      rain.gain.value = 0
+      source.connect(filter).connect(rain).connect(audio.sfx)
+      source.start()
+    }
+    const rainLevel = prefs.mute ? 0 : view.ambience.rain
+    if (rain && lastRain !== rainLevel) {
+      lastRain = rainLevel
+      rain.gain.setTargetAtTime(lastRain * 0.046, context.currentTime, 0.19)
     }
     water.gain.setTargetAtTime(prefs.mute ? 0 : view.ambience.water * 0.062, context.currentTime, 0.22)
   }
@@ -1204,6 +1224,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
             : goalFor(h))
     const route = navigator.destination ? [...navigator.nodes, navigator.destination] : undefined
     const at = zone(h.x, h.z)
+    view.ambience.zone = at
     audio.update(h.room ? 'Dungeon' : at)
     if (previous && previous.resetSeq === h.resetSeq && distance(previous, h) < 12) {
       const entry = crossing(previous, h)

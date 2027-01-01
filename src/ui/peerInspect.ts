@@ -1,3 +1,4 @@
+import { readStyle, titleFor } from '../cosmetics.ts'
 import type { Hero } from '../game.ts'
 import type { Link } from '../link.ts'
 import { card, inspectCard, validCard, type Card, type Packet } from '../socialPlay.ts'
@@ -28,10 +29,16 @@ export function peerInspect(link: Link, signal: AbortSignal) {
     dialog.remove()
   })
   function render(peer: Hero, c: Card, cached = false) {
-    const h = { ...peer, level: c.level, growth: { ...peer.growth, gear: c.gear } }
+    const h = {
+      ...peer,
+      ...(c.style && readStyle(c.style)),
+      level: c.level,
+      growth: { ...peer.growth, gear: c.gear },
+    }
+    const title = titleFor(h.activeTitleId)
     const s = c.stats,
       set = activeSet(h.role, c.gear)
-    dialog.innerHTML = `<header><section><small>INSPECT PLAYER</small><h2></h2></section><b>Lv ${h.level} · ${h.role}</b>${closeButton('Close player inspection')}</header>
+    dialog.innerHTML = `<header><section><small>INSPECT PLAYER</small><h2></h2>${title ? '<span class="peerTitle">&lt;' + title.name + '&gt;</span>' : ''}</section><b>Lv ${h.level} · ${h.role}</b>${closeButton('Close player inspection')}</header>
  <article><div class="peerDoll"></div><section>
  <div class="peerGear">${slots
    .map((slot, i) => {

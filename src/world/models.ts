@@ -2,6 +2,7 @@ import { armorRig, mageKit, rangerKit } from './armor.ts'
 import { bowRig } from './archery.ts'
 import { buildMount, builders } from '../mounts/builders/index.ts'
 import { forgeShape, weaponAura, lengths } from './weapon.ts'
+import type { Looks } from '../cosmetics.ts'
 import type { Gear } from '../progression.ts'
 import { socket, saddles } from './saddle.ts'
 import type { Role } from '../classes.ts'
@@ -166,8 +167,9 @@ export function knight(role: Role = 'Warrior') {
     21.42,
     0,
   )
+  let hat: T.Mesh | undefined
   if (ranged || rogue) {
-    const hat = bone(head, (b) => {
+    hat = bone(head, (b) => {
       if (mage) {
         b.box(0, 11.6, 0, 20.2, 1.63, 17.4, crimson)
         b.box(0, 11.25, 0, 20.44, 0.46, 17.66, gold)
@@ -364,19 +366,23 @@ export function knight(role: Role = 'Warrior') {
   })
   for (const m of trim) m.visible = false
   let armed = true
-  function dress(gear: Gear[]) {
+  function dress(gear: Gear[], looks?: Looks, hideHelmet = false) {
     tiers.fill(-1)
     for (const i of gear) if (i.worn) tiers[i.slot] = i.tier
+    if (tiers[0] >= 0) tiers[0] = looks?.weapon ?? tiers[0]
+    if (tiers[1] >= 0) tiers[1] = looks?.armor ?? tiers[1]
+    if (hat) hat.visible = !hideHelmet
+    if (hideHelmet) tiers[2] = -1
     const weapon = gear.find((i) => i.worn && !i.slot)
     armed = !!weapon
     const plate = gear.find((i) => i.worn && i.slot === 1)
-    armor(tiers[1], plate?.plus ?? 0)
+    armor(tiers[1], plate?.plus ?? 0, hideHelmet)
     cloak.scale.y = archer ? (tiers[1] >= 3 ? 0.84 : 0.63) : 1
     cloth[3].visible = tiers[1] >= 2 || tiers[3] >= 0 || mage || rogue
     scarf.scale.setScalar(rogue && tiers[1] >= 3 ? 1.4 : archer ? 0.78 : 1)
-    if (weapon && (equippedId !== weapon.id || weaponTier !== weapon.tier)) {
+    if (weapon && (equippedId !== weapon.id || weaponTier !== tiers[0])) {
       equippedId = weapon.id
-      weaponTier = weapon.tier
+      weaponTier = tiers[0]
       const shape = new Batch()
       forgeShape(shape, role, weaponTier)
       if (weaponTier)

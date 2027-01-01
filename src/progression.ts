@@ -1,3 +1,4 @@
+import { collectAppearance } from './cosmetics.ts'
 import { firstStack, lifeItems, mealStats, type LifeRuntime } from './lifeSkills.ts'
 import type { Drop } from './pets.ts'
 import type { Profile, Hero } from './game.ts'
@@ -102,6 +103,7 @@ export function addGear(p: Profile, slot: number, level: number, tier: number, w
   }
   if (g.gear.length < p.bagCapacity) g.gear.push(item)
   else g.pending.push(item)
+  collectAppearance(p, item)
   return item
 }
 export function restoreGrowth(p: Profile, old?: Growth) {

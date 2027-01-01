@@ -10,6 +10,7 @@ export type Preferences = {
   distance: (typeof distances)[number]
   dpr: (typeof caps)[number]
   fps: boolean
+  weatherEnabled: boolean
 }
 export const storageKey = 'windreach.graphics.v1'
 
@@ -20,7 +21,7 @@ export function defaultPreset(mobile: boolean, cores?: number, memory?: number):
 
 export function presetOptions(preset: Preset, fps = false): Preferences {
   const i = presets.indexOf(preset)
-  return { preset, fps, distance: distances[i], dpr: caps[i], shadows: i > 0 }
+  return { preset, fps, weatherEnabled: true, distance: distances[i], dpr: caps[i], shadows: i > 0 }
 }
 
 export function restore(raw: string | null, fallback: Preset): Preferences {
@@ -34,7 +35,7 @@ export function restore(raw: string | null, fallback: Preset): Preferences {
       typeof p.fps === 'boolean' &&
       typeof p.shadows === 'boolean'
     )
-      return p
+      return { ...p, weatherEnabled: p.weatherEnabled !== false }
   } catch {
     /* Corrupt settings should never block the loading screen. */
   }
@@ -46,6 +47,7 @@ export function quality(p: Preferences) {
   const base = presetOptions(p.preset)
   return {
     custom: p.shadows !== base.shadows || p.dpr !== base.dpr || p.distance !== base.distance,
+    weather: p.weatherEnabled ? [0.2, 0.6, 1][presets.indexOf(p.preset)] : 0,
     particles: [0.35, 0.7, 1][presets.indexOf(p.preset)],
     range,
     far: 620 * range,

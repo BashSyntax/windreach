@@ -1,3 +1,4 @@
+import type { Lanterns } from './weather.ts'
 import * as T from 'three'
 import { Batch, shade, stone } from './mesh.ts'
 import { barriers, gates, localPoint, passage, headroom, type Gateway } from './gates.ts'
@@ -36,7 +37,7 @@ export function gateMaterial<TMaterial extends T.Material>(material: TMaterial) 
 }
 const masonryMaterial = gateMaterial(stone.clone())
 
-function build(g: Gateway, scene: T.Scene, glow: T.MeshBasicMaterial) {
+function build(g: Gateway, scene: T.Scene, glow: T.MeshBasicMaterial, lamps?: Lanterns) {
   const { id, axis, base } = g
   const [rock, cap, brass, cloth, fire] = palette[id]
   const winter = id === 'frost',
@@ -142,6 +143,8 @@ function build(g: Gateway, scene: T.Scene, glow: T.MeshBasicMaterial) {
         [5.24, 0.7],
       ])
         box(1.91 * f, y, center, 0.97, 0.24, w, y === 5 || y === 3.1 ? metal : brass)
+      const lamp = localPoint(g, f * 2.33, center)
+      lamps?.anchors.push(lamp.x, base + 4.18, lamp.z)
       box(f * 1.92, 4.18, center, 0.78, 1.42, 0.83, fire, lights)
       box(f * 2.33, 4.2, center, 0.029, 1.04, 0.37, 0xffdf94, lights)
       for (const s of [-1, 1]) box(2.32 * f, 4.18, center + s * 0.43, 0.15, 1.45, 0.11, metal)
@@ -331,11 +334,11 @@ function build(g: Gateway, scene: T.Scene, glow: T.MeshBasicMaterial) {
     coordinates.needsUpdate = true
   }
 }
-export function gateways(scene: T.Scene) {
+export function gateways(scene: T.Scene, lamps?: Lanterns) {
   const glow = gateMaterial(new T.MeshBasicMaterial({ vertexColors: true }))
-  const updates = gates.map((g) => build(g, scene, glow))
+  const updates = gates.map((g) => build(g, scene, glow, lamps))
   return (x: number, z: number, time: number) => {
-    glow.color.setScalar(1.7 + Math.sin(time * 3.2) * 0.33)
+    glow.color.setScalar(1.25 + (lamps?.night ?? 0) * 1.75 + Math.sin(time * 3.2) * 0.22)
     for (const update of updates) update(x, z, time)
   }
 }

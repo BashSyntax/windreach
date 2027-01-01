@@ -42,7 +42,9 @@ export function displaySettings(host: HTMLElement, view: ReturnType<typeof creat
       button.onclick = () => {
         const p = view.graphics.current
         view.configure(
-          key === 'preset' ? presetOptions(value as Preferences['preset'], p.fps) : { ...p, [key]: value },
+          key === 'preset'
+            ? { ...presetOptions(value as Preferences['preset'], p.fps), weatherEnabled: p.weatherEnabled }
+            : { ...p, [key]: value },
         )
         sync()
       }
@@ -57,6 +59,7 @@ export function displaySettings(host: HTMLElement, view: ReturnType<typeof creat
   field('shadows', 'Dynamic Shadows', [false, true])
   field('distance', 'Render Distance', distances)
   field('dpr', 'Resolution Cap (DPR)', caps)
+  field('weatherEnabled', 'Dynamic Weather', [false, true])
   field('fps', 'Show FPS Counter', [false, true])
   sync()
   showInstall()

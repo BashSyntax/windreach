@@ -1,4 +1,5 @@
 import { barriers, gates, along, across } from './gates.ts'
+import type { Lanterns } from './weather.ts'
 import { gateways, gateCutaway } from './gatewayModels.ts'
 import { regions, regionAt, ridgeRoad } from './frontier.ts'
 import * as T from 'three'
@@ -406,11 +407,11 @@ function paving(x: number, z: number) {
   if (Math.min(Math.abs(x), Math.abs(z), Math.abs(Math.abs(x) - Math.abs(z))) < 1.3) return 0xd8c5a9
   return d < 16 ? 0xaba5a2 : 0x968a86
 }
-export function landscape(scene: T.Scene, range = 1) {
+export function landscape(scene: T.Scene, range = 1, lamps?: Lanterns) {
   scene.add(landmarks())
   const havenObstacles: T.Box3[] = [],
     obstacles: T.Box3[] = []
-  const animateGates = gateways(scene)
+  const animateGates = gateways(scene, lamps)
   const gateObstacles = new Set<T.Box3>()
   for (const b of barriers) {
     const bounds = new T.Box3(
@@ -524,12 +525,10 @@ export function landscape(scene: T.Scene, range = 1) {
   scene.add(spray)
   const chunks = new Map<string, { obj: T.Group; lod: number }>()
   let jobs: { i: number; j: number; lod: number; d: number }[] = []
-  let old = '',
-    budget = 1
+  let old = ''
   function detail(scale: number, particles: number) {
     range = scale
-    budget = particles
-    spray.geometry.setDrawRange(0, Math.round(44 * budget) * 36)
+    spray.geometry.setDrawRange(0, Math.round(44 * particles) * 36)
   }
   function schedule(x: number, z: number) {
     const u = Math.floor(x / 30),
@@ -575,7 +574,7 @@ export function landscape(scene: T.Scene, range = 1) {
   }
   return Object.assign(
     (x: number, y: number, z: number, t: number) => {
-      updateRidge(x, z, t, range, budget)
+      updateRidge(x, z, t, range)
       animateGates(x, z, t)
       riderPosition.set(x, y + 1.2, z)
       mist.position.y = Math.sin(t * 4.2) * 0.12
@@ -588,7 +587,7 @@ export function landscape(scene: T.Scene, range = 1) {
   )
 }
 
-// Three static batches and one shared particle cloud per region, culled as a unit.
+// Region scenery is culled as a unit. Weather is pooled across regions.
 // Keep the road and the inner 60 by 48 combat floor clear of vertical props.
 function ridgeScenery(scene: T.Scene, obstacles: T.Box3[]) {
   const block = (x: number, z: number, w: number, h: number) =>
@@ -598,8 +597,7 @@ function ridgeScenery(scene: T.Scene, obstacles: T.Box3[]) {
     const r = random(874 + index),
       ground = new Batch(),
       light = new Batch(),
-      floating = new Batch(),
-      dust = new Batch()
+      floating = new Batch()
     const { x, z, rock, glow: color } = area
     const y = 23.75
     for (let i = 0; i < 96; i++) {
@@ -670,34 +668,18 @@ function ridgeScenery(scene: T.Scene, obstacles: T.Box3[]) {
         light.box(u, y + 3, z + dz, 1.1, 0.75, 1.1, color)
       }
     }
-    for (let i = 0; i < 400; i++) {
-      const s = 0.045 + r() * 0.09
-      dust.box(
-        x + 72 * r() - 36,
-        y + 12 * r() - 2,
-        z + 72 * r() - 36,
-        s,
-        index === 1 ? s * 2 : s,
-        s,
-        index ? color : 0xffffff,
-      )
-    }
     const group = new T.Group(),
-      particles = dust.mesh(glow, false),
       runes = floating.pos.length ? floating.mesh(stone) : undefined
-    group.add(ground.mesh(stone), light.mesh(glow, false), particles)
+    group.add(ground.mesh(stone), light.mesh(glow, false))
     if (runes) group.add(runes)
     scene.add(group)
-    return { area, group, runes, particles }
+    return { area, group, runes }
   })
-  return (x: number, z: number, t: number, scale: number, budget: number) => {
-    for (const { area, group, runes, particles } of groups) {
+  return (x: number, z: number, t: number, scale: number) => {
+    for (const { area, group, runes } of groups) {
       group.visible = Math.abs(x - area.x) < 130 * scale && Math.abs(z - area.z) < 130 * scale
-      particles.geometry.setDrawRange(0, Math.round(400 * budget) * 36)
       if (!group.visible) continue
       if (runes) runes.position.y = Math.sin(t * 1.3) * 0.65
-      particles.position.y = area === regions[0] ? 3 - (t % 4) : t % 4
-      particles.position.x = Math.sin(t) * 0.8
     }
   }
 }

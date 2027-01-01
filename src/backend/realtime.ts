@@ -1,4 +1,5 @@
 import type { Packet } from '../socialPlay.ts'
+import { customize, readStyle, duelTitle } from '../cosmetics.ts'
 import { isPet } from '../pets.ts'
 import { mergeHunts } from './questMerge.ts'
 import { floorAt } from '../world/land.ts'
@@ -442,6 +443,7 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
       const signature = JSON.stringify(load)
       if (this.outfits.get(key) !== signature) {
         this.outfits.set(key, signature)
+        Object.assign(h, readStyle(load))
         h.growth.gear = load.slots.map(([slot, id, tier, plus]) => ({
           slot,
           id,
@@ -902,6 +904,15 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
       return
     }
     if (m.type === 'join' || !this.hero) return
+    if (m.type === 'act' && m.action === 'wardrobe') {
+      const cmd = m.lock ?? ''
+      if (!customize(this.hero, cmd)) return
+      if (cmd.startsWith('title:') && this.hero.unlockedTitles?.includes('duel')) {
+        const equipped = this.hero.activeTitleId === 'duel'
+        duelTitle(this.hero, equipped ? 'equipped' : 'earned')
+        if (equipped) return
+      }
+    }
     if (m.type === 'chat') {
       this.say(m.text, m.key)
       return
@@ -1270,6 +1281,11 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
           this.hero!.validatingQuest = false
         } else this.urgent = true
       }
+      // Reapply choices made while an older checkpoint was in flight.
+      for (const c of this.commands)
+        if (c.type === 'act' && c.action === 'wardrobe') customize(this.hero!, c.lock ?? '')
+      // A peer-only title may have been selected after the last queued command.
+      duelTitle(this.hero!)
       this.leader = reply.host ?? ''
       this.ready = reply.frame.encounters?.check
       if (reply.instance) {

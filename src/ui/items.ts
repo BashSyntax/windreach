@@ -57,7 +57,7 @@ export function weaponIcon(job: Hero['role'], t: number) {
           : blade
   return `<svg viewBox="0 0 64 64" aria-hidden="true"><g stroke="${rim}" stroke-width="1.3" fill="${c}">${shape}</g></svg>`
 }
-function armorIcon(role: Hero['role'], t: number) {
+export function armorIcon(role: Hero['role'], t: number) {
   const shoulders = [
     'M8 18L20 12 24 23 12 28Z',
     'M6 15L20 10 24 23 6 31Z',

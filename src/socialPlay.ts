@@ -1,3 +1,4 @@
+import { visualStyle } from './cosmetics.ts'
 import { kits, type Hero, type Effect } from './game.ts'
 import { derived, itemName, value, rarity, type Gear } from './progression.ts'
 import { distance, type Point } from './world/land.ts'
@@ -7,6 +8,7 @@ export function inspectCard(h: Hero) {
   const data = card(h)
   return {
     ...data,
+    style: visualStyle(h),
     gear: data.gear.map((g) => ({
       ...g,
       name: itemName(g, h.role),
@@ -33,7 +35,7 @@ export function card(h: Hero) {
     stats: { atk, def, crit, evade, lifesteal, hp, mana, damage },
   }
 }
-export type Card = ReturnType<typeof card>
+export type Card = ReturnType<typeof card> & { style?: ReturnType<typeof visualStyle> }
 export function validCard(c: Card, h: Hero) {
   const bounded = (x: number, max: number) => Number.isSafeInteger(x) && x >= 0 && x <= max
   return (

@@ -1,3 +1,4 @@
+import { titleFor } from '../cosmetics.ts'
 import { lifeScene } from './lifeSkills.ts'
 import { follower } from '../pets/follow.ts'
 import { GraphicsSettings, applyGraphics, quality, type Preferences } from '../graphics/graphicsSettings.ts'
@@ -22,6 +23,7 @@ import { effects, pose } from './effects.ts'
 import * as T from 'three'
 import { crystals } from './waystone.ts'
 import { landscape } from './scenery.ts'
+import { Lanterns, nightLight, weather } from './weather.ts'
 import { sky } from './sky.ts'
 import { creature, deathTime } from './creature.ts'
 import { knight, dragon, crystal } from './models.ts'
@@ -131,7 +133,7 @@ function rider(role: Hero['role']) {
     root.rotation.z = bank * blend
     root.rotation.x = mix(root.rotation.x, blend * poseState.pitch, ease(dt, 20))
     if (role === 'Archer' && !riding && elapsed < 0.32 && skill !== 4) root.rotation.y = -yaw
-    model.dress(p.growth.gear)
+    model.dress(p.growth.gear, p.transmog, p.hideHelmet)
     state.step = model.animate(
       t,
       dt,
@@ -255,24 +257,57 @@ function rider(role: Hero['role']) {
   }
 }
 
-function label(text: string, color: string) {
+function label(text: string, color: string, gilded = false) {
   const canvas = document.createElement('canvas')
-  canvas.width = 384
+  canvas.width = gilded ? 640 : 384
   canvas.height = 64
   const ctx = canvas.getContext('2d')!
-  ctx.font = 'bold 34px sans-serif'
+  ctx.font = gilded ? 'bold 39px Cinzel, Georgia, serif' : 'bold 34px sans-serif'
   ctx.textAlign = 'center'
   ctx.lineWidth = 7
   ctx.strokeStyle = '#1e1724'
-  ctx.strokeText(text, 192, 43, 370)
+  const center = canvas.width / 2
+  ctx.lineJoin = 'round'
+  ctx.strokeText(text, center, 43, canvas.width - 14)
   ctx.fillStyle = color
-  ctx.fillText(text, 192, 43, 370)
+  ctx.fillText(text, center, 43, canvas.width - 14)
   const map = new T.CanvasTexture(canvas)
   map.colorSpace = T.SRGBColorSpace
   const sprite = new T.Sprite(new T.SpriteMaterial({ map, depthWrite: false }))
   sprite.layers.set(1)
-  sprite.scale.set(4, 0.667, 1)
+  sprite.scale.set(gilded ? 5.2 : 4, gilded ? 0.52 : 0.667, 1)
   return sprite
+}
+
+function titlePlate(root: T.Group, h: Hero, nameHeight: number, self = false) {
+  const data = root.userData
+  if (data.titleId !== h.activeTitleId || (self && data.owner !== h.name)) {
+    data.titleId = h.activeTitleId
+    data.owner = h.name
+    for (const sprite of [data.title, data.selfName]) {
+      if (!sprite) continue
+      sprite.removeFromParent()
+      disposeTree(sprite)
+    }
+    const title = titleFor(h.activeTitleId)
+    data.title = data.selfName = undefined
+    if (title) {
+      data.title = label('<' + title.name + '>', '#ffdb85', true)
+      root.add(data.title)
+      if (self) {
+        data.selfName = label(h.name, '#fff4de')
+        root.add(data.selfName)
+      }
+    }
+  }
+  if (!data.title) return
+  const size = self ? (innerHeight < 500 ? 0.83 : 0.65) : 1
+  data.title.position.y = nameHeight + 0.39 * size
+  if (self) {
+    data.title.scale.set(5.2 * size, 0.52 * size, 1)
+    data.selfName.position.y = nameHeight
+    data.selfName.scale.set(4 * size, 0.667 * size, 1)
+  }
 }
 
 export async function prepareView(canvas: HTMLCanvasElement, terrain: () => Promise<void>) {
@@ -288,11 +323,12 @@ export async function prepareView(canvas: HTMLCanvasElement, terrain: () => Prom
   applyGraphics(graphics.current, renderer, camera, scene, light.sun, window.devicePixelRatio)
   await renderer.compileAsync(scene, camera)
   await terrain()
-  const terrainUpdate = landscape(scene, quality(graphics.current).range)
-  return { renderer, scene, camera, magic, light, terrainUpdate, graphics }
+  const lamps = new Lanterns()
+  const terrainUpdate = landscape(scene, quality(graphics.current).range, lamps)
+  return { renderer, scene, camera, magic, light, terrainUpdate, graphics, lamps }
 }
 export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepareView>>) {
-  const { renderer, scene, camera, magic, light, terrainUpdate, graphics } = prepared
+  const { renderer, scene, camera, magic, light, terrainUpdate, graphics, lamps } = prepared
   terrainUpdate.prepare(link.hero.x, link.hero.z)
   const grace = new T.Mesh(
     new T.CylinderGeometry(1.12, 0.84, 2.85, 16, 1, true),
@@ -308,9 +344,11 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
   const alerts: T.Sprite[] = []
   const waystones = crystals(scene, camera)
   const arena = arenas(scene)
-  const plaza = haven(scene, terrainUpdate.havenObstacles)
+  const plaza = haven(scene, terrainUpdate.havenObstacles, lamps)
+  const atmosphere = weather(scene, lamps)
+  const clock = new Date()
   const nearby: Hero[] = []
-  const ambience = { water: 0, flutter: false }
+  const ambience = { water: 0, flutter: false, zone: '', rain: 0 }
   const local = rider(link.hero.role),
     pet = dragon()
   const breathLight = new T.PointLight(0xff4629, 0, 9)
@@ -397,7 +435,8 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
     camera.aspect = w / h
     const q = applyGraphics(graphics.current, renderer, camera, scene, light.sun, window.devicePixelRatio)
     vfx.options.particles = q.particles
-    light.detail(q.range, q.particles)
+    light.detail(q.range)
+    atmosphere.detail(q.weather, h * renderer.getPixelRatio())
     terrainUpdate.detail(q.range, q.particles)
     // The composer resizes the renderer and its HDR buffers at the new pixel ratio.
     vfx.composer.setSize(w, h, false)
@@ -405,6 +444,8 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
   function configure(options: Preferences) {
     const before = graphics.current
     graphics.save(options)
+    if (before.weatherEnabled !== options.weatherEnabled)
+      atmosphere.detail(quality(options).weather, innerHeight * renderer.getPixelRatio())
     if (
       before.preset !== options.preset ||
       before.shadows !== options.shadows ||
@@ -432,6 +473,10 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
         radius: light.sun.shadow.camera.right,
         particles: vfx.options.particles,
         current: graphics.current,
+        weather: atmosphere.state,
+        points: atmosphere.points.geometry.drawRange.count,
+        night: lamps.night,
+        hud: camera.layers.isEnabled(1),
       }),
     })
   const body = (id: string) =>
@@ -538,8 +583,9 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
         data.subtitle.scale.multiplyScalar(0.78)
         other.root.add(data.subtitle)
       }
-      data.tag.position.y = p.riding < 0 ? (p.role === 'Mage' ? 3.63 : 3.24) : 4.5
+      data.tag.position.y = p.riding < 0 ? (p.role === 'Mage' && !p.hideHelmet ? 3.63 : 3.24) : 4.5
       data.subtitle.position.y = data.tag.position.y - 0.41
+      titlePlate(other.root, p, data.tag.position.y)
       const anchor = other.root.parent!
       const overlap = Math.max(
         0,
@@ -730,6 +776,11 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
     phantomOrigin = undefined
 
     t += dt
+    const now = Date.now()
+    clock.setTime(now)
+    lamps.night = p.room
+      ? 0
+      : nightLight(clock.getHours() + clock.getMinutes() / 60 + clock.getSeconds() / 3600)
     nearby.length = 0
     nearby.push(p)
     for (const h of link.state.heroes) if (h.id !== p.id && h.y < 27) nearby.push(h)
@@ -753,6 +804,12 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
     point.lerp(aim, ease(dt, 22))
     const yaw = input.yaw
     flight = local.update(p, vfx.options.impact.delta(p.id, dt), input.pitch - 0.158)
+    titlePlate(
+      local.root,
+      p,
+      p.riding < 0 ? (p.role === 'Mage' && !p.hideHelmet ? 3.14 : 2.78) : 4.25,
+      true,
+    )
     const emote = poses.get(p.id)
     local.emote(emote)
     gathering.update(p, t, reduced)
@@ -828,7 +885,8 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
       54 + flight * 7 + (reduced ? 0 : Math.min(p.speed * 0.2, 8) + rush * 6 + impulse * 3 + pose.dive * 3)
     camera.fov = mix(camera.fov, fov, ease(dt, 4))
     camera.updateProjectionMatrix()
-    light.update(camera, point, t)
+    light.update(camera, point, t, lamps.night)
+    ambience.rain = atmosphere.update(camera, p.room ? '' : ambience.zone, t, now)
     if (import.meta.env.VITE_PLAYTEST === 'true') {
       renderer.info.autoReset = false
       renderer.info.reset()

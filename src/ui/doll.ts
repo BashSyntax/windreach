@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { knight } from '../world/models.ts'
 import { disposeTree } from '../world/mesh.ts'
+import type { Looks } from '../cosmetics.ts'
 import type { Link } from '../link.ts'
 import { worn } from '../progression.ts'
 
@@ -23,6 +24,7 @@ export function paperdoll(link: Pick<Link, 'hero'>, signal: AbortSignal) {
   }
   camera.position.set(0, 2.4, 7)
   camera.lookAt(0, 1.15, 0)
+  let preview: Looks | undefined
   let yaw = Math.PI - 0.85,
     prev = 0,
     frame = 0
@@ -48,18 +50,27 @@ export function paperdoll(link: Pick<Link, 'hero'>, signal: AbortSignal) {
     if (!w || !h) return
     if (canvas.width !== w * 2 || canvas.height !== h * 2) {
       renderer.setSize(w * 2, h * 2, false)
-      camera.top = Math.max(1.55, (1.35 * h) / w)
+      const wide = !!preview || link.hero.transmog?.weapon != null
+      camera.top = wide ? Math.max(1.78, (1.71 * h) / w) : Math.max(1.55, (1.35 * h) / w)
       camera.bottom = -camera.top
       camera.right = (camera.top * w) / h
       camera.left = -camera.right
       camera.updateProjectionMatrix()
     }
     hero.animate(t / 1000, 1 / 60, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 1, -1, worn(link.hero, 0)?.plus)
-    hero.dress(link.hero.growth.gear)
+    const player = link.hero,
+      looks = preview ?? player.transmog
+    hero.dress(player.growth.gear, looks, player.hideHelmet)
     hero.root.rotation.y = yaw + 0.035 * Math.sin(t * 0.001)
-    // Leave room on the sword side without shrinking the paperdoll.
-    const offset =
-      link.hero.role === 'Warrior' && worn(link.hero, 0)?.tier === 4 ? -0.55 * Math.sin(yaw) : 0
+    // Center the widest silhouettes as the preview turns.
+    const legendary = (looks?.weapon ?? worn(player, 0)?.tier) === 4
+    const offset = !legendary
+      ? 0
+      : player.role === 'Warrior'
+        ? -0.55 * Math.sin(yaw)
+        : player.role === 'Mage'
+          ? 0.19 * Math.cos(yaw)
+          : 0
     camera.position.x = offset
     camera.lookAt(offset, 1.15, 0)
     renderer.render(scene, camera)
@@ -76,7 +87,8 @@ export function paperdoll(link: Pick<Link, 'hero'>, signal: AbortSignal) {
     },
     { once: true },
   )
-  return (el: Element) => {
+  return (el: Element, looks?: Looks) => {
+    preview = looks
     el.append(canvas)
     if (!frame) frame = requestAnimationFrame(draw)
   }

@@ -1,4 +1,5 @@
 import type { Foe, Hero, Realm } from './game.ts'
+import { grantTitle, monsterDefeated } from './cosmetics.ts'
 import { addGear, derived, rarity } from './progression.ts'
 import { distance, type Point } from './world/land.ts'
 import {
@@ -377,7 +378,11 @@ export class Encounters {
     const score = r.scores.find((s) => s.id === actor)
     if (score) score.damage += Math.min(amount, m.hp)
     m.hp = Math.max(0, m.hp - amount)
-    if (!m.hp) m.wait = 18
+    if (!m.hp) {
+      m.wait = 18
+      const hero = this.realm.heroes.get(actor)
+      if (hero && m.special !== 'stone') monsterDefeated(hero)
+    }
   }
   private finish(r: Room) {
     r.won = true
@@ -421,6 +426,7 @@ export class Encounters {
           scores[0] === score ? 3 : score.damage / total >= 0.1 ? 2 : score.damage / total >= 0.04 ? 1 : 0
         const gear = Math.random() < 0.18 + 0.12 * tier ? 4 : 3,
           core = tier >= 2 || Math.random() < 0.25
+        grantTitle(h, 'dragon')
         h.gold += 300 + 100 * tier
         h.growth.stars += 4 + tier
         h.dragonShards += 3 + tier

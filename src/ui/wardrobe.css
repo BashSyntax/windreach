@@ -1,0 +1,346 @@
+#panel .wardrobe {
+  display: grid;
+  grid-template-columns: minmax(0, 37fr) minmax(0, 63fr);
+  gap: 14px;
+  flex: 1;
+  min-height: 0;
+  font: 500 13px/1.35 var(--sans);
+  color: var(--sand);
+}
+.wardrobe .mirror,
+.wardrobe .lookRack {
+  border: 1px solid var(--bronze);
+  border-radius: 7px;
+  box-shadow: var(--bevel);
+  background: var(--surface);
+  min-height: 0;
+}
+.wardrobe .mirror {
+  display: flex;
+  flex-direction: column;
+  text-align: center;
+  align-items: center;
+  padding: 18px 10px;
+  gap: 10px;
+  background:
+    radial-gradient(ellipse at 50% 78%, #bb893022, transparent 48%),
+    radial-gradient(ellipse at 50% 42%, #635143, #251e19 52%, #0b0909 90%);
+}
+.wardrobe #paper {
+  flex: 1;
+  width: 100%;
+}
+.wardrobe .inscription strong,
+.wardrobe .inscription b {
+  display: block;
+}
+.wardrobe .inscription strong {
+  font: 700 23px/1.2 var(--serif);
+  color: var(--ivory);
+}
+.wardrobe .inscription b,
+.peerTitle {
+  font: 700 15px/1.4 var(--serif);
+  color: #ffda8b;
+}
+#panel .wardrobe small {
+  font: 500 12px/1.4 var(--sans);
+  color: var(--sand);
+}
+#panel .wardrobe button {
+  margin: 0;
+  min-height: 36px;
+  font: 600 13px/1.25 var(--sans);
+  padding: 5px 12px;
+}
+.wardrobe [data-helmet] {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+}
+.wardrobe [data-helmet] i {
+  width: 16px;
+  height: 16px;
+  line-height: 14px;
+  background: var(--ink);
+  border: var(--frame);
+  border-radius: 3px;
+  font-style: normal;
+}
+.wardrobe .collection {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  gap: 12px;
+  padding: 8px 0;
+}
+.wardrobe .collectionHead,
+.wardrobe .lookLabel,
+.wardrobe .lookActions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  justify-content: space-between;
+}
+.wardrobe .collectionHead {
+  border-bottom: 1px solid var(--bronze);
+  padding-bottom: 8px;
+}
+#panel .collectionHead h3 {
+  margin: 0;
+  font: 700 20px/1.25 var(--serif);
+  color: var(--gold);
+}
+.wardrobe .collectionHead span {
+  font: 600 12px var(--sans);
+  color: var(--sand);
+}
+.wardrobe .lookRack {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-evenly;
+  gap: 8px;
+  flex: 1;
+  padding: 10px 15px;
+}
+.wardrobe .lookLabel strong {
+  font: 700 16px var(--serif);
+  color: var(--gold);
+}
+.wardrobe .swatches {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 7px;
+  min-height: 0;
+}
+#panel .wardrobe [data-look] {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  align-items: center;
+  justify-items: center;
+  color: var(--rarity);
+  background: radial-gradient(ellipse at top, color-mix(in srgb, var(--rarity) 19%, #100e0c), #0c0a09);
+  position: relative;
+  padding: 4px 0;
+  font-size: 11px;
+  gap: 3px;
+  min-height: 0;
+}
+.wardrobe [data-look] > svg {
+  height: 100%;
+  max-height: 68px;
+  width: 90%;
+  min-height: 0;
+  filter: drop-shadow(0 2px 4px #000);
+}
+.wardrobe [data-look] i {
+  position: absolute;
+  top: 4px;
+  right: 5px;
+  color: var(--ivory);
+}
+.wardrobe [data-look] i svg {
+  width: 14px;
+}
+#panel .wardrobe button:is([data-look], [data-honor]):is([aria-pressed='true'], :hover:enabled) {
+  border-color: var(--gold);
+  box-shadow:
+    inset 0 0 12px #e49d323d,
+    0 0 0 1px var(--gold);
+}
+#panel .wardrobe button[data-look]:disabled {
+  opacity: 0.58;
+  filter: grayscale(1);
+}
+.wardrobe .lookActions {
+  justify-content: flex-end;
+}
+.wardrobe .lookActions button {
+  min-width: 26%;
+}
+.wardrobe .honorList {
+  flex: 1;
+  overflow: auto;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: minmax(63px, 1fr);
+  gap: 8px;
+  padding: 2px;
+  touch-action: pan-y;
+}
+#panel .wardrobe [data-honor] {
+  display: flex;
+  gap: 9px;
+  text-align: left;
+  align-items: center;
+  padding: 6px 9px;
+  color: var(--gold);
+}
+#panel .wardrobe [data-honor]:disabled {
+  opacity: 1;
+  color: #c5b8a4;
+  filter: none;
+  border-color: #63533e;
+  background: #110e0bcc;
+}
+.wardrobe [data-honor] svg {
+  width: 24px;
+  flex: none;
+}
+.wardrobe [data-honor]:disabled svg {
+  width: 17px;
+  margin-inline: 3.5px;
+}
+.wardrobe [data-honor] strong {
+  font: 700 14px/1.15 var(--serif);
+}
+#panel .wardrobe [data-honor] small {
+  display: block;
+  font-size: 11px;
+  margin-top: 2px;
+}
+#panel .wardrobe [data-honor]:enabled small {
+  color: var(--jade-light);
+}
+@media (max-width: 860px), (max-height: 570px) {
+  #panel .wardrobe {
+    gap: 7px;
+    font-size: 11px;
+    grid-template-columns: minmax(0, 32fr) minmax(0, 68fr);
+  }
+  .wardrobe .mirror {
+    padding: 7px 4px;
+    gap: 3px;
+  }
+  .wardrobe .inscription strong {
+    font-size: 16px;
+  }
+  .wardrobe .inscription b {
+    font-size: 12px;
+  }
+  .wardrobe .collection {
+    gap: 5px;
+    padding: 0;
+  }
+  #panel .collectionHead h3,
+  .wardrobe .lookLabel strong {
+    font-size: 13px;
+  }
+  .wardrobe .collectionHead {
+    padding-bottom: 3px;
+  }
+  .wardrobe .lookRack {
+    gap: 4px;
+    padding: 4px 8px;
+  }
+  #panel .wardrobe small,
+  .wardrobe .collectionHead span {
+    font-size: 10px;
+  }
+  #panel .wardrobe button {
+    min-height: 29px;
+    font-size: 11px;
+    padding: 3px 7px;
+  }
+  #panel .wardrobe [data-look] {
+    font-size: 10px;
+    gap: 1px;
+    padding: 2px 0;
+  }
+  .wardrobe [data-look] > svg {
+    max-height: 46px;
+  }
+  .wardrobe .honorList {
+    grid-auto-rows: minmax(54px, 1fr);
+    gap: 5px;
+  }
+  #panel .wardrobe [data-honor] {
+    gap: 6px;
+    padding: 4px 6px;
+  }
+  #panel .wardrobe [data-honor] strong {
+    font-size: 12px;
+  }
+  #panel .wardrobe [data-honor] small {
+    font-size: 10px;
+  }
+}
+@media (min-width: 800px) and (min-height: 380px) and (max-height: 570px) {
+  .wardrobe .honorList {
+    grid-auto-rows: minmax(38px, 1fr);
+    gap: 4px;
+  }
+  #panel .wardrobe [data-honor] {
+    padding-block: 1px;
+  }
+  #panel .wardrobe [data-honor] small {
+    line-height: 1.18;
+    margin: 0;
+  }
+}
+@media (max-width: 730px) {
+  #hud #content.status .menuTabs small {
+    display: none;
+  }
+  #hud #content.status .menuTabs button {
+    font-size: 11px;
+    padding-inline: 3px;
+  }
+}
+@media (max-width: 590px) {
+  #panel .wardrobe {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(160px, 38%) minmax(320px, 1fr);
+  }
+  #hud #content.status .menuTabs {
+    flex-wrap: wrap;
+    gap: 1px;
+  }
+  #hud #content.status .menuTabs button {
+    font-size: 10px;
+    min-height: 29px;
+  }
+  .wardrobe .inscription {
+    position: absolute;
+    left: 7px;
+    top: 7px;
+    text-align: left;
+    max-width: 28%;
+  }
+  .wardrobe .mirror {
+    position: relative;
+  }
+  .wardrobe .mirror [data-helmet] {
+    position: absolute;
+    bottom: 4px;
+    right: 6px;
+  }
+  .wardrobe .mirror small {
+    align-self: flex-start;
+  }
+  #panel .wardrobe [data-look] {
+    font-size: 9px;
+  }
+  .wardrobe .honorList {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-height: 360px) {
+  .wardrobe .collection > small {
+    display: none;
+  }
+  .wardrobe .lookRack {
+    min-height: 111px;
+  }
+  .wardrobe .collection {
+    overflow: auto;
+  }
+}
+#hud #panel #content.status .menuTabs button {
+  width: auto;
+  flex: 1 1 auto;
+  white-space: nowrap;
+}
+#hud #panel .wardrobe [data-helmet] {
+  justify-content: center;
+}

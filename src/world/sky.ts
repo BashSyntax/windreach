@@ -13,14 +13,16 @@ export function sky(scene: T.Scene) {
   sun.shadow.bias = -0.00025
   sun.castShadow = true
   scene.fog = new T.FogExp2(0x9bcefa, 0.0057)
+  const night = new T.Uniform(0)
   const skybox = new T.Mesh(
     new T.SphereGeometry(510, 32, 16),
     new T.ShaderMaterial({
       depthWrite: false,
       side: T.BackSide,
+      uniforms: { night },
       vertexShader: `varying vec3 v;
     void main(){v=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-      fragmentShader: `varying vec3 v;
+      fragmentShader: `varying vec3 v;uniform float night;
     void main(){
       vec3 d=normalize(v);
       vec3 col=mix(vec3(.73,.89,1.),vec3(.026,.34,.93),smoothstep(-.018,.207,d.y));
@@ -32,7 +34,9 @@ export function sky(scene: T.Scene) {
       col+=vec3(1.,.7,.23)*pow(rays,4.)*max(.0,.52-l);
       col+=vec3(1.,.69,.28)*(.065/(l+.041)+.49*exp(-l*9.));
       col+=vec3(1.,.97,.78)*smoothstep(.042,.039,l);
-      gl_FragColor=vec4(col,1.);
+      vec3 dusk=mix(vec3(.105,.142,.287),vec3(.009,.018,.073),smoothstep(-.08,.39,d.y));
+      dusk+=vec3(.68,.82,1.)*(.009/(l+.03)+1.-smoothstep(.037,.040,l));
+      gl_FragColor=vec4(mix(col,dusk,night),1.);
       #include <colorspace_fragment>
     }`,
     }),
@@ -55,15 +59,16 @@ export function sky(scene: T.Scene) {
       clouds.box(x + dx, y + h * 0.47, z + dz, w * (0.32 + r() * 0.52), h, w * 0.38, 0xf1f9ff, 0.76)
     }
   }
-  const cloudMesh = clouds.mesh(new T.MeshBasicMaterial({ vertexColors: true, fog: false }), false)
+  const cloudMaterial = new T.MeshBasicMaterial({ vertexColors: true, fog: false })
+  const cloudMesh = clouds.mesh(cloudMaterial, false)
   scene.add(cloudMesh)
   const water = new T.Mesh(
     new T.PlaneGeometry(1400, 1400),
     new T.ShaderMaterial({
-      uniforms: { time: { value: 0 } },
+      uniforms: { time: { value: 0 }, night },
       vertexShader: `varying vec3 v;
     void main(){v=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(v,1.);}`,
-      fragmentShader: `uniform float time;varying vec3 v;
+      fragmentShader: `uniform float time,night;varying vec3 v;
     float hash(vec2 v){return fract(sin(dot(v,vec2(86.1,73.05)))*548.04);}
     void main(){
       vec3 look=normalize(cameraPosition-v);
@@ -74,7 +79,7 @@ export function sky(scene: T.Scene) {
       vec3 rgb=mix(vec3(.009,.38,.52),vec3(.08,.78,.79),clamp(look.y+ripple*.12+gleam*.12,0.,1.));
       rgb+=vec3(.55,.8,.92)*smoothstep(.965,1.,gleam)*smoothstep(-.45,1.2,ripple);
       rgb=mix(rgb,vec3(.51,.77,.97),smoothstep(65.,285.,far));
-      gl_FragColor=vec4(rgb,1.);
+      gl_FragColor=vec4(rgb*mix(vec3(1.),vec3(.13,.21,.42),night),1.);
       #include <colorspace_fragment>
     }`,
     }),
@@ -94,21 +99,18 @@ export function sky(scene: T.Scene) {
     birds.add(m)
   }
   scene.add(birds)
-  const dots = new Float32Array(360 * 3)
-  for (let i = 0; i < dots.length; i++) dots[i] = (r() - 0.5) * 26
-  const motes = new T.Points(
-    new T.BufferGeometry().setAttribute('position', new T.BufferAttribute(dots, 3)),
-    new T.PointsMaterial({
-      color: 0xffec8c,
-      size: 0.044,
-      transparent: true,
-      opacity: 0.87,
-      blending: T.AdditiveBlending,
-      depthWrite: false,
-    }),
-  )
-  scene.add(motes)
-  function update(camera: T.Camera, pos: T.Vector3, t: number) {
+  const daylight = new T.Color(0xffebbe),
+    moonlight = new T.Color(0xb4cfff)
+  const clearFog = new T.Color(0x9bcefa),
+    duskFog = new T.Color(0x4a5587)
+  const fog = scene.fog
+  function update(camera: T.Camera, pos: T.Vector3, t: number, dusk = 0) {
+    night.value = dusk
+    sun.intensity = 2.95 - 1.92 * dusk
+    sun.color.lerpColors(daylight, moonlight, dusk)
+    light.intensity = 1.84 - 0.78 * dusk
+    fog.color.lerpColors(clearFog, duskFog, dusk)
+    cloudMaterial.color.setRGB(1 - 0.9 * dusk, 1 - 0.86 * dusk, 1 - 0.73 * dusk)
     const x = Math.floor(pos.x),
       z = Math.floor(pos.z),
       y = Math.floor(pos.y)
@@ -130,14 +132,10 @@ export function sky(scene: T.Scene) {
       m.rotation.z = 0.28 * Math.sin(i + t * 2)
       m.scale.y = Math.cos(t * 5 + i) * 0.7 + 0.43
     })
-    motes.position.set(pos.x + Math.sin(t * 0.5) * 2, pos.y + Math.sin(t * 0.32), pos.z)
-    motes.rotation.y = t * 0.038
   }
-  function detail(range: number, particles: number) {
-    // Keep the dome entirely inside the camera frustum even on Short.
+  function detail(range: number) {
     skybox.scale.setScalar(range)
     cloudMesh.scale.setScalar(range)
-    motes.geometry.setDrawRange(0, Math.round(360 * particles))
   }
   return { update, sun, detail }
 }

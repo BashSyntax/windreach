@@ -1,3 +1,4 @@
+import { visualStyle } from '../cosmetics.ts'
 import { zone } from '../world/land.ts'
 import { derived } from '../progression.ts'
 import type { Hero, Motion, ServerMessage, Command, Profile, Snapshot } from '../game.ts'
@@ -85,6 +86,7 @@ export function backend(env: {
 // Equipped rows already persist in character_items and LAN snapshots.
 export function visualLoadout(h: Hero) {
   return {
+    ...visualStyle(h),
     job: h.role,
     mount: h.riding,
     activePetId: h.activePetId ?? null,

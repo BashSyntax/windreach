@@ -26,10 +26,13 @@ export function armorRig(role: Role, chest: T.Mesh, arms: T.Mesh[], forearms: T.
     return b
   })
   let last = -1,
-    light = 0
-  function dress(t: number, plus: number) {
+    light = 0,
+    bare = false
+  function dress(t: number, plus: number, hideHelmet = false) {
     const band = plus === 10 ? 3 : plus >= 6 ? 2 : plus > 0 ? 1 : 0
-    if (last === t && light === band) return
+    const sameArmor = last === t && light === band
+    if (sameArmor && bare === hideHelmet) return
+    bare = hideHelmet
     last = t
     light = band
     const hue = dyes[t],
@@ -38,6 +41,7 @@ export function armorRig(role: Role, chest: T.Mesh, arms: T.Mesh[], forearms: T.
     const base = warrior ? 0x344664 : mage ? 0x432978 : ranger ? 0x155749 : 0x282039
     const metal = warrior ? 0x9baec8 : mage ? 0x7b4bd1 : ranger ? 0x995932 : 0x4e3b6b
     parts.forEach((m, index) => {
+      if (sameArmor && m !== head) return
       const src = bases[index]
       const b = new Batch()
       b.pos = src.pos.slice()
@@ -112,7 +116,7 @@ export function armorRig(role: Role, chest: T.Mesh, arms: T.Mesh[], forearms: T.
         box(0, -1.6, 0, 4.6, 3.37, 4.76, metal)
         for (let j = 0; j < t; j++) box(0, -0.25 - j * 0.91, 0, 4.83, 0.41, 4.95, j % 2 ? trim : hue)
         if (t >= 2) box(s * 2.4, -1.5, 0, 0.72, 2.67, 1.6, gem, 1.6)
-      } else if (t >= 3 && index === 5) {
+      } else if (t >= 3 && index === 5 && !bare) {
         for (const s of sides)
           for (let j = 0; j < t; j++)
             box(

@@ -25,6 +25,13 @@ import { buyBatch } from './shop.ts'
 import { beginReward, type QuestReward } from './questRewards.ts'
 import { element, frontierPacks, species } from './world/frontier.ts'
 import type { TradeCommand, TradeNotice } from './trade.ts'
+import {
+  customize,
+  monsterDefeated,
+  refreshCosmetics,
+  restoreCosmetics,
+  type Cosmetics,
+} from './cosmetics.ts'
 import { boundSpire, spirePrefix, towerRecord, type TowerRecord } from './spire.ts'
 import { hitsZone, type Hazard, Encounters, center as arenaX, type Overview } from './encounters.ts'
 import * as RPG from './progression.ts'
@@ -347,6 +354,7 @@ export const maxHP = (lv: number) => 120 + 20 * (lv - 1)
 export const needed = (lv: number) => 100 * lv
 export type Profile = ReturnType<typeof initialStable> &
   TowerRecord &
+  Cosmetics &
   Partial<PetState> & {
     life?: Life
     journal?: Journal
@@ -516,6 +524,7 @@ import {
 } from './journal.ts'
 import { discover, denied, stones } from './waystones.ts'
 export const extras = [
+  'wardrobe',
   'waystone',
   'journal',
   ...RPG.actions,
@@ -659,6 +668,7 @@ export function migrate(data: Partial<Profile>): Profile {
   RPG.restoreGrowth(p, data.growth)
   if (data.selectedTalents !== undefined) p.selectedTalents = readTalents(p)
   if (data.life) p.life = lifeSave(data.life)
+  restoreCosmetics(p)
   p.bagCapacity = Math.min(
     100,
     5 *
@@ -669,6 +679,12 @@ export function migrate(data: Partial<Profile>): Profile {
   return p
 }
 const optionalKeys = [
+  'unlockedAppearances',
+  'transmog',
+  'hideHelmet',
+  'monsterKills',
+  'unlockedTitles',
+  'activeTitleId',
   'selectedTalents',
   'life',
   'highestTowerFloor',
@@ -699,6 +715,7 @@ export function replaceProfile(h: Hero, save: Profile) {
   }
   for (const key of optionalKeys) if (save[key] === undefined) delete h[key]
   Object.assign(h, save, petState(save), record)
+  restoreCosmetics(h)
   if (save.selectedTalents !== undefined) h.selectedTalents = selected
   if (before) {
     if (previous.some((id) => !selected.includes(id))) clearTalentEffects(h)
@@ -710,6 +727,7 @@ export function replaceProfile(h: Hero, save: Profile) {
 const savedKeys = Object.keys(starter()) as (keyof Profile)[]
 export const profile = (p: Hero): Profile => {
   RPG.sanitizeEquipment(p)
+  refreshCosmetics(p)
   return {
     ...Object.fromEntries(savedKeys.map((k) => [k, p[k]])),
     ...Object.fromEntries(
@@ -1204,6 +1222,7 @@ export class Realm {
     this.time = s.time
     for (const h of this.heroes.values()) {
       RPG.sanitizeEquipment(h)
+      restoreCosmetics(h)
       if (h.selectedTalents !== undefined) h.selectedTalents = readTalents(h)
       if (!h.ownedPets) Object.assign(h, petState())
       h.orbs ??= 0
@@ -1506,6 +1525,7 @@ export class Realm {
         if (!ally || distance(ally, m) > 48) continue
         const wild = species[m.level]
         record(ally, 'kills')
+        monsterDefeated(ally)
         if ((wild?.elite || m.boss) && Math.random() < 0.2) {
           ally.orbs++
           this.message(ally, '+1 Astral Mount Orb')
@@ -1562,6 +1582,10 @@ export class Realm {
   act(id: string, k: Action, lock = '') {
     const p = this.heroes.get(id)
     if (!p) return
+    if (k === 'wardrobe') {
+      customize(p, lock)
+      return
+    }
     // Use the existing timed gather input journal, including on cloud replay.
     if (k === 'gather' && lock?.startsWith('life:')) {
       const hadStew = p.meal?.index === 1
@@ -1606,6 +1630,7 @@ export class Realm {
       const before = RPG.derived(p),
         result = RPG.progress(p, k as RPG.ProgressAction, lock),
         after = RPG.derived(p)
+      refreshCosmetics(p)
       if (before.hp !== after.hp) p.hp = Math.min(after.hp, (p.hp * after.hp) / before.hp)
       if (before.mana !== after.mana) p.mp = Math.min(after.mana, (p.mp * after.mana) / before.mana)
       const active = activeSet(p.role, p.growth.gear)
@@ -1997,6 +2022,7 @@ export class Realm {
       p.castMount = -1
       p.castTime = p.radiance = 0
       p.flying = p.riding >= 6
+      if (p.flying) refreshCosmetics(p)
       p.jumpGrace = p.leap = p.charge = p.dash = 0
       p.queued = false
       p.vy = p.flying ? 14 : Math.max(-6, p.vy * 0.4)

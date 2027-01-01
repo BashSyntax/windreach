@@ -6,6 +6,7 @@ import { kits, type Hero } from '../game.ts'
 import type { Link } from '../link.ts'
 import { roleIcon } from './icons.ts'
 import { bag, filters, sheet, itemIcon, entry, gearDetails, rarityInk } from './items.ts'
+import { wardrobe } from './wardrobe.ts'
 import { paperdoll } from './doll.ts'
 
 const num = (n: number) => Math.round(n * 100) / 100
@@ -175,6 +176,7 @@ export function progressionUI(
     busy = false,
     started = 0,
     screen = ''
+  const closet = wardrobe(link)
   let preview: ReturnType<typeof paperdoll> | undefined
   content.addEventListener(
     'change',
@@ -246,6 +248,7 @@ export function progressionUI(
     return true
   }
   function open(tab: string) {
+    closet.open('status')
     expanding = false
     screen = ['status', 'skills', 'bag', 'forge'].includes(tab) ? tab : ''
     decision = ''
@@ -267,6 +270,15 @@ export function progressionUI(
     const check = JSON.stringify([
       h.selectedTalents,
       screen === 'status' && [
+        h.transmog,
+        h.hideHelmet,
+        h.activeTitleId,
+        h.unlockedAppearances,
+        h.unlockedTitles,
+        h.monsterKills,
+        h.highestTowerFloor,
+        h.life?.fishing,
+        h.life?.mining,
         !!h.talentRun?.evasion,
         !!h.talentRun?.counter,
         has(h, 'frenzy') && frenzied(h, R.derived(h).hp),
@@ -314,29 +326,41 @@ export function progressionUI(
     const scroll = content.querySelector('.forgeList')?.scrollTop ?? 0
     const gridScroll = content.querySelector('.gridBag')?.scrollTop ?? 0
     const viewerScroll = content.querySelector('.viewer')?.scrollTop ?? 0
+    const custom = screen === 'status' && closet.page !== 'status'
+    const honorScroll = content.querySelector('.honorList')?.scrollTop ?? 0
     const navBar = `<div class="menuTabs">${[
       ['status', 'Character & Equip', 'C'],
+      ...(screen === 'status'
+        ? [
+            ['wardrobe', 'Wardrobe', ''],
+            ['titles', 'Titles', ''],
+          ]
+        : []),
       ['bag', 'Inventory', 'B / I'],
       ['skills', 'Skills', 'K'],
     ]
       .map(
         ([id, label, hot]) =>
-          `<button data-tab="${id}" aria-pressed="${screen === id}">${label} <small>${hot}</small></button>`,
+          `<button ${screen === 'status' && !['bag', 'skills'].includes(id) ? 'data-character' : 'data-tab'}="${id}" aria-pressed="${(screen === 'status' ? closet.page : screen) === id}">${label}${hot ? ' <small>' + hot + '</small>' : ''}</button>`,
       )
       .join('')}</div>`
     content.innerHTML =
       (screen === 'forge' ? '' : navBar) +
-      `<div class="purse"><b>◉ ${h.gold} Gold</b><span>◆ ${g.stones} Stones</span><span>✧ ${h.crystals} Arcane Crystals</span><span>▣ ${g.gear.length}/${h.bagCapacity} ${g.pending.length ? ' · ' + g.pending.length + ' pending' : ''}</span></div>` +
-      (screen === 'skills'
-        ? skills(h, tree)
-        : screen === 'status'
-          ? sheet(h, slot, status(h, draft))
-          : screen === 'bag'
-            ? bag(h, f, selected, clear, expanding)
-            : forge(h, item, !!decision))
+      (custom
+        ? closet.render(h)
+        : `<div class="purse"><b>◉ ${h.gold} Gold</b><span>◆ ${g.stones} Stones</span><span>✧ ${h.crystals} Arcane Crystals</span><span>▣ ${g.gear.length}/${h.bagCapacity} ${g.pending.length ? ' · ' + g.pending.length + ' pending' : ''}</span></div>` +
+          (screen === 'skills'
+            ? skills(h, tree)
+            : screen === 'status'
+              ? sheet(h, slot, status(h, draft))
+              : screen === 'bag'
+                ? bag(h, f, selected, clear, expanding)
+                : forge(h, item, !!decision)))
     if (screen === 'status') {
       preview ??= paperdoll(link, signal)
-      preview(content.querySelector('#paper')!)
+      preview(content.querySelector('#paper')!, custom ? closet.looks() : undefined)
+      const honors = content.querySelector('.honorList')
+      if (honors) honors.scrollTop = honorScroll
     }
     const grid = content.querySelector('.gridBag'),
       viewer = content.querySelector('.viewer')
@@ -367,6 +391,11 @@ export function progressionUI(
     }
     if (d.talent) {
       link.act('selectTalent', d.talent)
+      return true
+    }
+    if (screen === 'status' && closet.click(d)) {
+      key = ''
+      refresh()
       return true
     }
     if ('expand' in d) expanding = true

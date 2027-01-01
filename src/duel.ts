@@ -1,3 +1,4 @@
+import { duelTitle } from './cosmetics.ts'
 import type { Link } from './link.ts'
 import type { Hero, Effect } from './game.ts'
 import { distance } from './world/land.ts'
@@ -75,6 +76,8 @@ export class Duel {
   private end(winner: string) {
     const m = this.match
     if (!m) return
+    if (winner === this.link.hero.id && !this.link.hero.unlockedTitles?.includes('duel'))
+      duelTitle(this.link.hero, 'earned')
     this.finished.add(m.key)
     if (this.finished.size > 40) this.finished.delete(this.finished.values().next().value!)
     this.result = {

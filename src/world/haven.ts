@@ -1,3 +1,4 @@
+import type { Lanterns } from './weather.ts'
 import { gateMaterial } from './gatewayModels.ts'
 import * as T from 'three'
 import { Batch, stone, shade } from './mesh.ts'
@@ -10,7 +11,7 @@ const slate = 0x49506a,
   oak = 0xa96239,
   roof = 0x244963
 const rng = () => random(146)
-function districts(root: T.Group, obstacles: T.Box3[]) {
+function districts(root: T.Group, obstacles: T.Box3[], lamps?: Lanterns) {
   function occluder(x: number, z: number, width: number, depth: number, height: number) {
     const y = root.position.y
     obstacles.push(
@@ -87,6 +88,7 @@ function districts(root: T.Group, obstacles: T.Box3[]) {
           Z = pz * sign
         box(X, 1.95, Z, 0.29, 3.9, 0.29, timber)
         box(X, 0.4, Z, 0.82, 0.85, 0.82, slate)
+        lamps?.anchors.push(X, root.position.y + 3.95, Z)
         lights.box(X, 3.95, Z, 0.62, 0.88, 0.62, 0xffab33)
         for (const h of [3.47, 4.43]) box(X, h, Z, 0.91, 0.18, 0.91, slate)
         box(X, 4.65, Z, 0.45, 0.33, 0.45, gold)
@@ -152,15 +154,9 @@ function districts(root: T.Group, obstacles: T.Box3[]) {
     box(11 + (j % 2), 0.6 + (j === 2 ? 1 : 0), 17, 0.17, 1.15, 1.62, timber)
   }
   const bloom = flowers.mesh(stone, false)
-  root.add(
-    b.mesh(gateMaterial(stone.clone())),
-    lights.mesh(
-      gateMaterial(new T.MeshBasicMaterial({ vertexColors: true, color: new T.Color(2.5, 2, 1.3) })),
-      false,
-    ),
-    bloom,
-  )
-  return bloom
+  const glow = gateMaterial(new T.MeshBasicMaterial({ vertexColors: true }))
+  root.add(b.mesh(gateMaterial(stone.clone())), lights.mesh(glow, false), bloom)
+  return { bloom, glow }
 }
 
 export type BirdMode = 'circle' | 'land' | 'rim' | 'peck' | 'bathe' | 'shake' | 'scatter' | 'rise'
@@ -323,11 +319,11 @@ export class Bird {
   }
 }
 
-export function haven(scene: T.Scene, obstacles: T.Box3[] = []) {
+export function haven(scene: T.Scene, obstacles: T.Box3[] = [], lamps?: Lanterns) {
   const root = new T.Group()
   scene.add(root)
   root.position.y = 23.75
-  const blooms = districts(root, obstacles)
+  const { bloom: blooms, glow } = districts(root, obstacles, lamps)
   const masonry = new Batch()
   function band(radius: number, y: number, w: number, h: number, c: number, count = 8) {
     for (let j = 0; j < count; j++) {
@@ -439,6 +435,8 @@ export function haven(scene: T.Scene, obstacles: T.Box3[] = []) {
   function update(t: number, dt: number, players: Point[]) {
     root.visible = players.length > 0 && Math.hypot(players[0].x, players[0].z) < 83
     if (!root.visible) return false
+    const night = lamps?.night ?? 0
+    glow.color.setRGB(1.15 + 2.6 * night, 1 + 1.75 * night, 0.85 + 0.7 * night)
     n = 0
     blooms.position.x = 0.054 * Math.sin(t * 2.7)
     gem.position.y = 5.57 + 0.12 * Math.sin(2 * t)
