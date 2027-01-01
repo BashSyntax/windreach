@@ -16,6 +16,7 @@ import { buyBatch } from './shop.ts'
 import { beginReward, type QuestReward } from './questRewards.ts'
 import { element, frontierPacks, species } from './world/frontier.ts'
 import type { TradeCommand, TradeNotice } from './trade.ts'
+import { boundSpire, spirePrefix, towerRecord, type TowerRecord } from './spire.ts'
 import { hitsZone, type Hazard, Encounters, center as arenaX, type Overview } from './encounters.ts'
 import * as RPG from './progression.ts'
 import {
@@ -324,6 +325,7 @@ export const canFight = (p: Hero) =>
 export const maxHP = (lv: number) => 120 + 20 * (lv - 1)
 export const needed = (lv: number) => 100 * lv
 export type Profile = ReturnType<typeof initialStable> &
+  TowerRecord &
   Partial<PetState> & {
     journal?: Journal
     claimedQuestIds?: string[]
@@ -608,7 +610,7 @@ export const spawn = (id: string, p: Profile): Hero => ({
   cds: skills.map(() => 0),
 })
 export function migrate(data: Partial<Profile>): Profile {
-  const p = { ...starter(), ...data, ...petState(data) }
+  const p = { ...starter(), ...data, ...petState(data), ...towerRecord(data) }
   if (!Array.isArray(data.mounts)) {
     p.mounts = [8]
     p.equipped = 8
@@ -636,6 +638,8 @@ export function migrate(data: Partial<Profile>): Profile {
   return p
 }
 const optionalKeys = [
+  'highestTowerFloor',
+  'claimedMilestoneFloors',
   'ownedPets',
   'activePetId',
   'petAutoLootEnabled',
@@ -650,8 +654,15 @@ const optionalKeys = [
   'journal',
 ] as const
 export function replaceProfile(h: Hero, save: Profile) {
+  const record = towerRecord(save)
+  // A late checkpoint must not lower an earned record or reopen a first-clear bonus.
+  if (h.highestTowerFloor) {
+    record.highestTowerFloor = Math.max(h.highestTowerFloor, record.highestTowerFloor)
+    for (const n of h.claimedMilestoneFloors ?? [])
+      if (!record.claimedMilestoneFloors.includes(n)) record.claimedMilestoneFloors.push(n)
+  }
   for (const key of optionalKeys) if (save[key] === undefined) delete h[key]
-  Object.assign(h, save, petState(save))
+  Object.assign(h, save, petState(save), record)
 }
 const savedKeys = Object.keys(starter()) as (keyof Profile)[]
 export const profile = (p: Hero): Profile => {
@@ -765,7 +776,8 @@ export function move(p: Hero, input: Motion, dt: number) {
   }
   slide(p, p.vx * dt, p.vz * dt)
   if (p.room) {
-    if (p.room.startsWith('rift')) {
+    if (p.room.startsWith(spirePrefix)) boundSpire(p, arenaX)
+    else if (p.room.startsWith('rift')) {
       const radius = Math.hypot(p.x - arenaX, p.z)
       if (radius > 46) {
         p.x = arenaX + ((p.x - arenaX) * 46) / radius
@@ -793,6 +805,7 @@ export function move(p: Hero, input: Motion, dt: number) {
 }
 
 function constrainFoe(m: Foe) {
+  if (m.room?.startsWith(spirePrefix)) return boundSpire(m, arenaX, 17)
   if (m.boss) return
   if (excluded(m)) Object.assign(m, m.home)
   // Authored packs stay inside the plateau even during knockback or overlapping pushes.
@@ -974,6 +987,7 @@ export class Realm {
       if (p.level === 3 && !claimed(p, 'bridle'))
         this.message(p, 'First Bridle unlocked · Visit the Stable Master with V')
     }
+    return { xp, gold }
   }
   reconcile(p: Hero) {
     reconcileClaims(p, stories.length)
@@ -1372,7 +1386,7 @@ export class Realm {
       return
     }
     if (k === 'encounter') return this.encounters.command(p, lock)
-    if (p.downed) return
+    if (p.downed || (typeof k === 'number' && this.encounters.paused(p))) return
     if (p.room && (k === 6 || k === 'mountSkill' || k === 'return' || k === 'unstuck')) {
       if (k !== 6 && k !== 'mountSkill') return this.encounters.command(p, 'leave')
       return this.message(p, 'Mounts are unavailable in battle')
@@ -1678,6 +1692,7 @@ export class Realm {
         if (k === 1 || k === 7) {
           const travel = target ? Math.max(0, distance(p, target) - 2.65) : k === 1 ? 5 : 0
           slide(p, Math.sin(p.yaw) * travel, -Math.cos(p.yaw) * travel)
+          if (p.room.startsWith(spirePrefix)) boundSpire(p, arenaX)
           p.speed = 0
           if (!target) {
             center.x = p.x + Math.sin(p.yaw) * 2
@@ -1820,7 +1835,7 @@ export class Realm {
         { p, k, yaw } = a
       if (actor && p.id !== actor) continue
       a.time += dt
-      if (a.time > 2) {
+      if (a.time > 2 || this.encounters.paused(p)) {
         this.attacks.splice(i, 1)
         continue
       }
@@ -1970,7 +1985,7 @@ export class Realm {
     this.time += dt
     for (const p of this.heroes.values()) {
       if (actor && p.id !== actor) continue
-      if (p.downed) {
+      if (p.downed || this.encounters.paused(p)) {
         p.petRun = undefined
         continue
       }

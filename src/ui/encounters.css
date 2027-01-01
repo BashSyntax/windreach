@@ -63,7 +63,7 @@
   text-align: center;
   margin: 4px;
 }
-#finder header button {
+#finder header > button {
   position: absolute;
   right: 10px;
   top: 9px;
@@ -120,7 +120,8 @@
 #prize div {
   margin-top: 9px;
 }
-#hud.inBattle :is(#north, #quest, #foldQuest, #target, #party, #npc, #mini, #autoStatus, #notifications) {
+#hud.inBattle:not(.inSpire) :is(#north, #target),
+#hud.inBattle :is(#quest, #foldQuest, #party, #npc, #mini, #autoStatus, #notifications) {
   display: none !important;
 }
 #encounterBar:not(:empty) {

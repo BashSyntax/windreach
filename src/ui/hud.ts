@@ -180,7 +180,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     $('foldQuest').setAttribute('aria-expanded', String(!folded))
     $('foldQuest').setAttribute('aria-label', folded ? 'Expand quest' : 'Collapse quest')
   }
-  const expeditions = expeditionUI(link, signal)
+  const expeditions = expeditionUI(link, signal, () => !!social.play.duel.match)
   const assist = assistUI(link, view, signal, expeditions.open)
   let banner = 0
   let returnToHub = false

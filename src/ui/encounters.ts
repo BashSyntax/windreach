@@ -1,3 +1,5 @@
+import { towerEntry, towerGate, towerHud } from './spire.ts'
+import { towerBlocked } from '../spire.ts'
 import { closeButton } from './close.ts'
 import type { Link } from '../link.ts'
 import { stages } from '../encounters.ts'
@@ -7,15 +9,19 @@ const clock = (n: number) => Math.floor(n / 60) + ':' + String(Math.floor(n % 60
 const button = (id: string, title: string) => `<button data-expedition="${id}">${title}</button>`
 const escape = (name: string) =>
   name.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
-export function expeditionUI(link: Link, signal: AbortSignal) {
+export function expeditionUI(link: Link, signal: AbortSignal, dueling: () => boolean) {
   const hud = document.getElementById('hud')!
   hud.insertAdjacentHTML(
     'beforeend',
-    `<div id="expeditions"><div id="finder" hidden></div><aside id="realmCall"></aside><section id="encounterBar"></section><section id="scores"></section><section id="prize"></section><section id="prompt"></section></div>`,
+    `<div id="expeditions"><div id="finder" hidden></div><div id="spireResult"></div><aside id="realmCall"></aside><section id="encounterBar"></section><section id="scores"></section><section id="prize"></section><section id="prompt"></section></div>`,
   )
   const el = (id: string) => document.getElementById(id)!
   const finder = el('finder')
   el('guidance').append(el('realmCall'))
+  el('north').insertAdjacentHTML(
+    'afterend',
+    '<div id="spirePill" hidden><span id="spireStats"></span><button data-expedition="leave">Exit</button></div>',
+  )
   const prev = new Map<string, string>()
   function write(id: string, value: string) {
     // Keep controls mounted between pointerdown and click while scores and timers tick.
@@ -38,7 +44,7 @@ export function expeditionUI(link: Link, signal: AbortSignal) {
     const party = link.roster.party.length
       ? link.roster.party.filter((h) => h.name !== 'Mira' && h.name !== 'Bram')
       : [link.hero]
-    finder.innerHTML = `<article><header>✦　Expeditions　✦ ${closeButton('Close expeditions', 'data-expedition="close"')}</header>
+    finder.innerHTML = `<article><header><nav aria-label="Expeditions"><button data-expedition="routes" aria-pressed="true">Expeditions</button><button data-expedition="spire" aria-pressed="false">Sky Spire Tower</button></nav> ${closeButton('Close expeditions', 'data-expedition="close"')}</header>
     <div class="routes"><div><small>PARTY DUNGEON · 1–4</small>
     <h2>Dragonspire Vault</h2>
     <select id="tier"><option value="1">I　Dragonspire Vault · Lv 5+</option><option value="2">II　Obsidian Sanctum · Heroic Lv 8+</option></select>
@@ -48,9 +54,11 @@ export function expeditionUI(link: Link, signal: AbortSignal) {
     ${button('party', 'Enter with party')} ${button('solo', 'Solo')}</div>
     <div><small>WORLD BOSS　·　CALDERA RIFT</small><h2>Ignis Dreadwyrm</h2>
     <b id="raidTime"></b><p>Break the runestones. Dodge the fire. Earn a trophy chest, gold, crystals, shards and a chance at an Ancient Dragon Core.</p>
-    ${button('raid', 'Join raid')} ${button('summon', 'Summon now')}</div></div></article>`
+    ${button('raid', 'Join raid')} ${button('summon', 'Summon now')}</div></div>${towerEntry(link.hero)}</article>`
     ;(el('tier') as HTMLSelectElement).value = String(tier)
     prev.delete('raidTime')
+    ;(el('spireStart') as HTMLSelectElement).selectedIndex =
+      (el('spireStart') as HTMLSelectElement).options.length - 1
     if (link.cloud) {
       const hall = document.createElement('details')
       hall.innerHTML = '<summary>Hall of Heroes · Raid DPS</summary><p>Loading…</p>'
@@ -93,6 +101,21 @@ export function expeditionUI(link: Link, signal: AbortSignal) {
       if (!id) return
       if (id === 'finder') return open()
       if (id === 'close') return close()
+      if (id === 'routes' || id === 'spire') {
+        const tower = id === 'spire'
+        finder.querySelector<HTMLElement>('.routes')!.hidden = tower
+        const hall = finder.querySelector('details')
+        if (hall) hall.hidden = tower
+        el('spireEntry').hidden = !tower
+        for (const tab of finder.querySelectorAll<HTMLButtonElement>('nav button'))
+          tab.setAttribute('aria-pressed', String(tab.dataset.expedition === id))
+        if (tower) towerGate(link.hero, dueling())
+        return
+      }
+      if (id === 'spire-enter') {
+        if (towerBlocked(link.hero, dueling())) return
+        id = 'spire:' + (el('spireStart') as HTMLSelectElement).value
+      }
       if (id === 'fold') {
         folded = !folded
         delay = 0
@@ -128,20 +151,23 @@ export function expeditionUI(link: Link, signal: AbortSignal) {
     const time = live ? 'LIVE' : clock(s.next)
     const pill = el('expeditionKey')
     if (pill) write('expeditionKey', 'Dungeons · Raid ' + time)
-    if (!finder.hidden)
+    if (!finder.hidden) {
+      towerGate(h, dueling())
       write(
         'raidTime',
         live ? 'Awake now' : s.cooldown ? 'Summon in ' + clock(s.cooldown) : 'Next awakening ' + time,
       )
+    }
+    towerHud(hud, link.state, write)
     write(
       'prompt',
       c
         ? `<h2>Ready check · ${Math.ceil(c.time)}s</h2>${c.names.map((n, i) => (c.yes.includes(c.ids[i]) ? '✓ ' : '○ ') + escape(n)).join('　')}<p>${c.yes.includes(h.id) ? 'Waiting for party' : button('accept', 'Accept')} ${button('decline', 'Decline')}</p>`
-        : h.downed && !r?.won
+        : h.downed && !r?.won && !r?.spire
           ? `<h2>Fallen in battle</h2>${h.revive ? 'Revive in ' + Math.ceil(h.revive) + 's' : button('revive', r?.raid ? 'Revive at raid staging' : 'Revive at checkpoint')} ${button('leave', 'Return')}`
           : '',
     )
-    if (!r) {
+    if (!r || r.spire) {
       for (const id of ['scores', 'prize', 'encounterBar']) write(id, '')
       return
     }
@@ -195,5 +221,5 @@ export function expeditionUI(link: Link, signal: AbortSignal) {
    <div>${r.lootTime ? Math.ceil(r.lootTime) + 's　' + (r.rolls.some((a) => a.name === h.name) ? 'Rolling…' : ['Need', 'Greed', 'Pass'].map((k) => button(k, k)).join(' ')) : (r.winner || '') + ' ' + button('leave', 'Return to Sanctuary Haven')}</div>`,
     )
   }
-  return { open, close, update, visible: () => !finder.hidden }
+  return { open, close, update, visible: () => !finder.hidden || !!el('spireResult').firstChild }
 }

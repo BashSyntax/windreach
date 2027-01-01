@@ -1,0 +1,317 @@
+#finder header nav,
+.spireActions {
+  display: flex;
+  gap: 8px;
+}
+#finder header nav button {
+  font: 700 15px var(--serif);
+  padding: 8px 18px;
+  color: var(--sand);
+}
+#finder header nav button[aria-pressed='true'] {
+  border-color: var(--gold);
+  background: linear-gradient(#684727, #332016);
+  box-shadow: inset 0 -2px var(--gold);
+  color: #ffe7ae;
+}
+#spireEntry:not([hidden]) {
+  display: grid;
+  grid-template-columns: 42% 1fr;
+  gap: 18px;
+  margin-top: 12px;
+  line-height: 1.5;
+}
+.spireArt,
+.spireMilestone,
+.spireLoot {
+  border: 1px solid #b9914985;
+  border-radius: 7px;
+  box-shadow: var(--bevel);
+}
+.spireArt {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  text-align: center;
+  align-items: center;
+  background:
+    radial-gradient(ellipse at 50% 37%, #a7734eab, transparent 50%),
+    linear-gradient(150deg, #171524, #463754 53%, #170f13 86%);
+}
+.spireMark {
+  width: min(100%, 267px);
+  filter: drop-shadow(0 4px 10px #180b24);
+}
+.spireArt small,
+#spireResult small {
+  color: var(--gold);
+  font: 700 11px var(--sans);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+#finder .spireArt h2,
+#spireResult h2 {
+  font: 700 clamp(18px, 2.1vw, 24px) var(--serif);
+  color: #ffe9b2;
+  text-shadow: 0 2px 6px #100704;
+  margin: 6px auto;
+}
+.spireArt p,
+.spireBrief p,
+#spireResult p {
+  margin: 0;
+  color: var(--sand);
+  font-weight: 500;
+}
+.spireBrief {
+  display: grid;
+  align-content: center;
+  gap: 7px;
+  padding: 6px 5px 6px 0;
+}
+.spireBrief strong {
+  font: 700 18px var(--serif);
+  color: var(--gold);
+}
+.spireMilestone,
+.spireLoot {
+  padding: 12px;
+  background: linear-gradient(120deg, #452b1766, #0e0909);
+}
+.spireMilestone p {
+  margin-top: 7px;
+}
+.spireMilestone b,
+.spireLoot b {
+  color: var(--gold);
+}
+.spireMilestone span {
+  color: #88c7ff;
+}
+.spireMilestone em {
+  color: #daaaff;
+  font-style: normal;
+}
+#finder #spireStart {
+  background: var(--coal);
+  border: 1px solid var(--bronze);
+  min-width: 0;
+  width: 100%;
+  font: 600 13px var(--sans);
+  color: var(--ivory);
+  border-radius: 5px;
+  height: 36px;
+}
+#finder #spireEnter,
+#spireResult button {
+  min-height: 40px;
+  padding: 8px;
+  font: 700 13px var(--sans);
+}
+#finder #spireEnter:disabled {
+  filter: grayscale(1);
+  cursor: default;
+}
+#hud.inSpire #guidance #north {
+  display: block;
+}
+#hud.inSpire #menuKey {
+  right: auto;
+}
+#hud.inSpire #vitals {
+  padding-right: 5px;
+}
+#hud.inSpire #target small {
+  display: none;
+}
+#hud.inSpire #target header {
+  color: var(--gold);
+}
+#hud.inSpire #target header::after {
+  content: 'Spire';
+  font: 700 11px var(--sans);
+}
+#hud.spireBoss #target header::after {
+  content: 'Boss';
+  color: #ffa178;
+}
+#hud.spireBoss #target {
+  border-color: #cb6f46;
+}
+#hud.inSpire :is(#zone, #gateRibbon, #routePill, #arrival, #realmCall) {
+  display: none;
+}
+#spirePill:not([hidden]) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: fit-content;
+  padding: 3px 4px 3px 14px;
+  border: var(--frame);
+  box-shadow: var(--depth);
+  background: var(--surface), var(--ink);
+  border-radius: 22px;
+  color: var(--ivory);
+  font: 600 13px var(--sans);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+#spirePill b {
+  color: var(--gold);
+}
+#spirePill button {
+  pointer-events: auto;
+  border: 1px solid var(--bronze);
+  border-radius: 16px;
+  background: var(--button);
+  color: var(--gold);
+  font: 700 12px var(--sans);
+  padding: 6px 13px;
+}
+#spireResult:not(:empty) {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(ellipse, #130a0466, #130a04ba);
+  pointer-events: auto;
+  border-radius: 12px;
+}
+#expeditions:has(#spireResult:not(:empty)) {
+  z-index: 50;
+}
+#hud:has(#spireResult:not(:empty)) :is(#hudBase, #hudTop, #chat) {
+  visibility: hidden;
+}
+#spireResult article {
+  width: min(410px, 95%);
+  max-height: 100%;
+  overflow: auto;
+  padding: 24px;
+  box-sizing: border-box;
+  background: var(--surface), var(--ink);
+  border: var(--frame);
+  border-radius: 10px;
+  box-shadow:
+    var(--depth),
+    inset 0 0 0 5px var(--ink),
+    inset 0 0 0 6px #8b65284f;
+  text-align: center;
+}
+#spireResult:has(.spireClear) {
+  background: linear-gradient(90deg, transparent 15%, #1009104d 50%, #150c06ba);
+}
+#spireResult article.spireClear {
+  justify-self: end;
+  margin-right: 10%;
+}
+.spireLoot {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 1fr 1fr 1.5fr;
+  margin: 16px auto;
+  padding: 12px 3px;
+  font-size: 12px;
+}
+.spireLoot div + div {
+  border-left: 1px solid var(--bronze);
+}
+.spireLoot b {
+  display: block;
+  font: 700 20px var(--serif);
+}
+.spireActions {
+  margin-top: 14px;
+}
+.spireActions button {
+  flex: auto;
+}
+@media (max-width: 960px), (max-height: 540px) {
+  #spirePill:not([hidden]) {
+    font-size: 11px;
+    gap: 6px;
+    padding: 2px 3px 2px 10px;
+  }
+  #spirePill button {
+    font-size: 11px;
+    padding: 6px 10px;
+  }
+  #spireResult article.spireClear {
+    margin-right: 4%;
+    width: min(48%, 380px);
+  }
+  #spireResult article {
+    padding: 18px;
+  }
+  #spireResult .spireLoot {
+    margin: 10px 0;
+  }
+  #spireResult button {
+    font-size: 12px;
+  }
+  #spireEntry:not([hidden]) {
+    margin-top: 6px;
+    line-height: 1.3;
+    gap: 12px;
+  }
+  .spireMark {
+    width: min(85%, 205px);
+  }
+  .spireBrief {
+    gap: 5px;
+    padding-block: 0;
+  }
+  .spireBrief strong {
+    font-size: 16px;
+  }
+  .spireMilestone {
+    padding: 8px;
+  }
+  .spireMilestone p {
+    margin-top: 5px;
+  }
+  #finder #spireEnter,
+  #finder #spireStart {
+    height: 34px;
+    min-height: 34px;
+  }
+  #hud.inSpire #guidance {
+    gap: 4px;
+  }
+  #hud.inSpire #target {
+    padding: 3px 8px;
+  }
+}
+@media (max-width: 560px) {
+  #finder header nav {
+    gap: 4px;
+  }
+  #finder header nav button {
+    padding: 8px 6px;
+    font-size: 12px;
+  }
+  #spireEntry:not([hidden]) {
+    grid-template-columns: 1fr;
+    font-size: 13px;
+  }
+  .spireBrief {
+    padding: 0;
+    gap: 8px;
+  }
+  .spireArt {
+    padding: 14px 0;
+  }
+  .spireMark {
+    width: 146px;
+  }
+  #spireResult article.spireClear {
+    align-self: end;
+    justify-self: center;
+    margin: 0 0 10%;
+    width: 96%;
+  }
+  #spireResult:has(.spireClear) {
+    background: linear-gradient(transparent 40%, #130c06aa);
+  }
+}

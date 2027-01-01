@@ -24,11 +24,22 @@ import { join } from 'node:path'
 import assert from 'node:assert/strict'
 const outDir = mkdtempSync(join(tmpdir(), 'wind-online-'))
 mkdirSync('playtest', { recursive: true })
+const spireOnly = process.argv.includes('--spire')
 const petsOnly = process.argv.includes('--pets')
 const installOnly = process.argv.includes('--install')
 const graphicsOnly = process.argv.includes('--graphics')
 const waystonesOnly = process.argv.includes('--waystones')
-const port = petsOnly ? 4386 : installOnly ? 4383 : graphicsOnly ? 4382 : waystonesOnly ? 4381 : 4373
+const port = spireOnly
+  ? 4387
+  : petsOnly
+    ? 4386
+    : installOnly
+      ? 4383
+      : graphicsOnly
+        ? 4382
+        : waystonesOnly
+          ? 4381
+          : 4373
 const base = 'http://127.0.0.1:' + port
 const authOnly = process.argv.includes('--auth')
 const missing = authOnly && process.argv.includes('--no-site-key')
@@ -49,7 +60,11 @@ const server = await preview({
 // Low battery can cap even a blank tab at 30 Hz. For a full-rate HUD benchmark,
 // opt out in a disposable Chrome profile only. Keep normal launches unchanged.
 const benchmark =
-  (petsOnly || graphicsOnly || process.argv.includes('--hud') || process.argv.includes('--social')) &&
+  (spireOnly ||
+    petsOnly ||
+    graphicsOnly ||
+    process.argv.includes('--hud') ||
+    process.argv.includes('--social')) &&
   process.argv.includes('--no-energy-saver')
 const chromeDir = benchmark && mkdtempSync(join(tmpdir(), 'wind-hud-profile-'))
 if (chromeDir) {
@@ -112,7 +127,11 @@ try {
   const cinemaOnly = process.argv.includes('--cinema')
   const equipmentOnly = process.argv.includes('--equipment')
   const hudOnly =
-    (petsOnly && !presenceOnly) || installOnly || graphicsOnly || process.argv.includes('--hud')
+    spireOnly ||
+    (petsOnly && !presenceOnly) ||
+    installOnly ||
+    graphicsOnly ||
+    process.argv.includes('--hud')
   const geared = hudOnly && process.argv.includes('--geared')
   const gatesOnly = process.argv.includes('--gates')
   const rewardsOnly = process.argv.includes('--rewards')
@@ -139,7 +158,7 @@ try {
   const authWidths = missing || blocked ? [390] : [1280, 844, 568, 390, 360, 320]
   for (const width of authOnly ? authWidths : widths) {
     if (
-      (petsOnly || installOnly || graphicsOnly) &&
+      (spireOnly || petsOnly || installOnly || graphicsOnly) &&
       process.env.WIDTHS &&
       !process.env.WIDTHS.split(',').includes(String(width))
     )
@@ -378,6 +397,17 @@ try {
               [body.id],
             )
             await db.query('update character_quests set quest_id=3 where character_id=$1', [body.id])
+            if (spireOnly)
+              await db.query(
+                `update characters set level=$3,stats=$2,world_pos='{"x":0,"z":7}',progress=progress||'{"highestTowerFloor":5,"claimedMilestoneFloors":[5]}' where id=$1`,
+                [
+                  body.id,
+                  width === 740
+                    ? { STR: 0, AGI: 0, INT: 0, VIT: 0 }
+                    : { STR: 0, AGI: mobile ? 0 : 35, INT: mobile ? 35 : 0, VIT: 25 },
+                  width === 740 ? 1 : 22,
+                ],
+              )
           }
           if (mountsOnly && body.seq === 1 && !seeded) {
             seeded = true
@@ -652,6 +682,12 @@ try {
         continue
       }
       if (hudOnly) {
+        if (spireOnly) {
+          await (await import('./spire.mjs')).verifySpire(page, db, name, visits)
+          assert.deepEqual(errors, [])
+          await page.close()
+          continue
+        }
         if (petsOnly) {
           await (await import('./pets.mjs')).verifyPets(page, db, name)
           assert.deepEqual(errors, [])

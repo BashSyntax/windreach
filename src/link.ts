@@ -73,6 +73,7 @@ export class Link {
   private sinceFrame = 0
   private predicted = {} as Hero
   private petCache = ''
+  private spireCache = ''
   private stopped = false
   private connected = false
   get online() {
@@ -146,6 +147,17 @@ export class Link {
     const hero = frame.heroes.find((h) => h.id === this.id)
     if (hero) {
       this.hero = hero
+      const { highestTowerFloor = 0, claimedMilestoneFloors = [] } = hero
+      const towerKey = 'windreach.spire:' + (this.cloud ? this.id : hero.name)
+      const record = towerKey + ':' + highestTowerFloor + ':' + claimedMilestoneFloors.length
+      if (record !== this.spireCache) {
+        this.spireCache = record
+        try {
+          localStorage.setItem(towerKey, JSON.stringify({ highestTowerFloor, claimedMilestoneFloors }))
+        } catch {
+          /* Storage may be disabled. */
+        }
+      }
       // Account snapshots are authoritative. Keep only this character's last
       // confirmed pet selection locally, never import ownership into the realm.
       const { ownedPets, activePetId, petAutoLootEnabled } = hero

@@ -1,5 +1,6 @@
 import type { Impact } from './impact.ts'
 import * as T from 'three'
+import { buildSpire } from './spire.ts'
 import { center, portals } from '../encounters.ts'
 import type { Snapshot } from '../game.ts'
 import { Batch, painted } from './mesh.ts'
@@ -212,6 +213,7 @@ export function arenas(scene: T.Scene) {
   root.add(sparks)
   const dummy = new T.Object3D(),
     jaw = new T.Vector3()
+  let spire: ReturnType<typeof buildSpire> | undefined
   let death = 0,
     dragonTime = 0
   return function update(
@@ -221,6 +223,7 @@ export function arenas(scene: T.Scene) {
     arm: number,
     enemies: Map<string, T.Object3D>,
     feel?: Impact,
+    yaw = 0,
   ) {
     const room = state.encounters?.room
     gates.forEach(({ disk }) => {
@@ -232,8 +235,19 @@ export function arenas(scene: T.Scene) {
     cut.value = arm + 1
     const boss = state.foes[0]
     rift.visible = room.raid
-    dungeon.visible = !room.raid
+    dungeon.visible = !room.raid && !room.spire
     dome.material.uniforms.lava.value = Number(room.raid)
+    sparks.visible = !room.spire
+    if (room.spire && !spire) {
+      spire = buildSpire()
+      root.add(spire.root)
+    }
+    if (spire) spire.root.visible = !!room.spire
+    if (room.spire) {
+      for (const ally of squad) ally.visible = false
+      spire!.update(state.heroes[0], room.won, t, yaw)
+      return
+    }
     barriers.forEach((g, i) => (g.visible = room.stage <= i + 1))
     treasure.visible = room.won
     // Keep the chest beside the loot card when the party approaches from the south.

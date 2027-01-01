@@ -1,6 +1,19 @@
 import type { Foe, Hero, Realm } from './game.ts'
 import { addGear, derived, rarity } from './progression.ts'
 import { distance, type Point } from './world/land.ts'
+import {
+  boundSpire,
+  checkpointAllowed,
+  climb,
+  floorSeconds,
+  newSpire,
+  openChest,
+  spireFloor,
+  spirePrefix,
+  spireWarning,
+  towerBlocked,
+  type Spire,
+} from './spire.ts'
 import type { Role } from './classes.ts'
 
 export const center = 1024
@@ -27,6 +40,7 @@ type Ally = Score & Point & { yaw: number; clock: number }
 type Roll = { name: string; choice: string; dice: number }
 type Check = { ids: string[]; names: string[]; yes: string[]; time: number; tier: number; fill: boolean }
 type Room = {
+  spire?: Spire
   id: string
   raid: boolean
   tier: number
@@ -68,7 +82,7 @@ function moveTo(p: Point, q: Point, speed: number) {
 function enemy(r: Room, name: string, x: number, z: number, hp: number, level: number, special = '') {
   const home = point(x, z)
   const m: Foe = {
-    id: r.id + '-' + r.stage + '-' + r.foes.length,
+    id: r.id + '-' + (r.spire ? r.spire.floor + '-' + r.spire.wave : r.stage) + '-' + r.foes.length,
     room: r.id,
     special,
     entityKind: 'monster',
@@ -86,6 +100,22 @@ function enemy(r: Room, name: string, x: number, z: number, hp: number, level: n
   }
   r.foes.push(m)
   return m
+}
+const landing = point(0, 10)
+function spireWave(r: Room, s: Spire) {
+  r.foes = []
+  r.hazards = []
+  r.clock = 1.45
+  r.attack = 0
+  const f = spireFloor(s.floor)
+  if (f.boss) {
+    enemy(r, f.guardian, 0, -3, f.hp, 7, 'spire')
+    return
+  }
+  const dir = s.wave === 1 ? 1 : -1
+  for (const x of [-5, 5]) enemy(r, f.biome + ' ' + f.mob, x, -dir * 3, f.hp, f.level)
+  if (f.waves === 1) enemy(r, f.biome + ' ' + f.mob, 0, 1, f.hp, f.level)
+  enemy(r, f.biome + ' Hunter', 0, -dir * 10, f.hp, 5, 'archer')
 }
 function wave(r: Room) {
   r.foes = []
@@ -136,6 +166,11 @@ export class Encounters {
   room(p: Hero) {
     return this.rooms.get(p.room)
   }
+  paused(h: Hero) {
+    if (!h.room) return false
+    const s = this.room(h)?.spire
+    return !!s && s.status !== 'combat'
+  }
   members(r: Room) {
     return [...this.realm.heroes.values()].filter((h) => h.room === r.id)
   }
@@ -156,8 +191,8 @@ export class Encounters {
   private notify(r: Room, msg: string) {
     for (const h of this.members(r)) this.realm.message(h, msg)
   }
-  private create(raid: boolean, tier: number, fill: number) {
-    const id = (raid ? 'rift' : 'vault') + ++this.serial
+  private create(raid: boolean, tier: number, fill: number, spire?: Spire) {
+    const id = (spire ? spirePrefix : raid ? 'rift' : 'vault') + ++this.serial
     const r: Room = {
       id,
       raid,
@@ -193,7 +228,10 @@ export class Encounters {
       r.allies.push(ally)
       r.scores.push(ally)
     }
-    wave(r)
+    if (spire) {
+      r.spire = spire
+      spireWave(r, spire)
+    } else wave(r)
     this.rooms.set(id, r)
     if (raid) {
       this.raid = r
@@ -204,7 +242,7 @@ export class Encounters {
   }
   private enter(h: Hero, r: Room) {
     const idx = this.members(r).length
-    this.realm.resetHero(h, point(((idx % 4) - 1.5) * 2, r.raid ? 31 : 43))
+    this.realm.resetHero(h, r.spire ? landing : point(((idx % 4) - 1.5) * 2, r.raid ? 31 : 43))
     h.room = r.id
     h.stage = r.stage
     const existing = r.scores.find((s) => s.name === h.name && !s.id.startsWith('bot'))
@@ -244,6 +282,20 @@ export class Encounters {
         this.realm.resetHero(p)
         return
       }
+      if (r.spire) {
+        const s = r.spire
+        if (
+          (arg === 'spire-next' && s.status === 'cleared' && s.prize) ||
+          (arg === 'spire-retry' && (s.status === 'timeout' || s.status === 'defeat'))
+        ) {
+          climb(this.realm, p, s, landing)
+          r.won = false
+          r.time = 0
+          r.foes = []
+          if (!s.rest) spireWave(r, s)
+        }
+        return
+      }
       if (arg === 'revive' && p.downed && p.revive <= 0 && !r.won) {
         this.realm.resetHero(p, point(0, r.raid ? 31 : 43 - (r.stage - 1) * 28))
         p.room = r.id
@@ -261,6 +313,14 @@ export class Encounters {
         })
         if (this.members(r).every((h) => r.rolls.some((a) => a.name === h.name))) this.awardRoll(r)
       }
+      return
+    }
+    if (/^spire:[1-9]\d*$/.test(arg)) {
+      const floor = Number(arg.slice(6))
+      const blocked = towerBlocked(p)
+      if (blocked) return say(blocked)
+      if (!checkpointAllowed(p, floor)) return say('Clear this milestone to unlock its checkpoint.')
+      this.enter(p, this.create(false, 1, 0, newSpire(floor)))
       return
     }
     if (arg === 'summon' && !this.raid && !this.cooldown) this.create(true, 1, 8)
@@ -306,7 +366,7 @@ export class Encounters {
   }
   damage(m: Foe, actor: string, amount: number) {
     const r = this.rooms.get(m.room!)
-    if (!r || r.won || !m.hp) return
+    if (!r || r.won || !m.hp || (r.spire && r.spire.status !== 'combat')) return
     if (
       !m.aggroTargetId ||
       (r.allies.some((a) => a.id === m.aggroTargetId) && this.realm.heroes.has(actor))
@@ -386,6 +446,12 @@ export class Encounters {
   }
 
   private warn(r: Room, m: Foe, target: Hero) {
+    if (r.spire) {
+      const zone = spireWarning(m, r.attack++)
+      m.warning = m.windup = zone.duration
+      r.hazards.push(zone)
+      return
+    }
     const zone = (
       kind: string,
       p: Point,
@@ -434,6 +500,51 @@ export class Encounters {
     else zone('Cataclysm Fury', m, 26, 0, 0, 1.8, true)
     m.warning = m.windup = r.hazards.findLast((z) => z.owner === m.id)!.duration
   }
+  // Return true only while the shared room AI should be ticking.
+  private stepSpire(r: Room, s: Spire, h: Hero, dt: number) {
+    boundSpire(h, center)
+    if (s.status === 'rest') {
+      s.rest = Math.max(0, s.rest - dt)
+      if (s.rest < 1e-8) {
+        s.rest = 0
+        s.status = 'combat'
+        spireWave(r, s)
+      }
+      return false
+    }
+    if (s.status !== 'combat') return false
+    r.time = Math.min(floorSeconds, r.time + dt)
+    if (h.downed || h.hp <= 0 || r.time >= floorSeconds - 1e-8) {
+      s.status = h.downed || h.hp <= 0 ? 'defeat' : 'timeout'
+      r.foes = []
+      r.hazards = []
+      return false
+    }
+    if (!r.foes.some((m) => m.hp)) {
+      r.hazards = []
+      if (s.wave < spireFloor(s.floor).waves) {
+        s.wave++
+        spireWave(r, s)
+      } else {
+        s.status = 'cleared'
+        r.won = true
+        openChest(this.realm, h, s)
+      }
+      return false
+    }
+    if (s.charge) {
+      const m = r.foes[0]
+      const travel = Math.min(s.charge.left, 62 * dt)
+      m.yaw = s.charge.yaw
+      m.x += Math.sin(m.yaw) * travel
+      m.z -= Math.cos(m.yaw) * travel
+      boundSpire(m, center, 16)
+      s.charge.left -= travel
+      if (!s.charge.left) delete s.charge
+      return false
+    }
+    return true
+  }
   step(dt: number) {
     this.cooldown = Math.max(0, this.cooldown - dt)
     if (!this.raid && (this.next -= dt) <= 0) this.create(true, 1, 8)
@@ -455,7 +566,9 @@ export class Encounters {
       }
       r.empty = 0
       for (const h of members) h.revive = Math.max(0, h.revive - dt)
-      r.time += dt
+      if (r.spire) {
+        if (!this.stepSpire(r, r.spire, members[0], dt)) continue
+      } else r.time += dt
       const boss = r.foes[0]
       if (!boss.hp) r.hazards = r.hazards.filter((z) => !z.owner)
       if (r.raid && !boss.hp) {
@@ -532,7 +645,7 @@ export class Encounters {
         if (m.aggroTargetId && this.realm.heroes.has(m.aggroTargetId) && m.aggroTargetId !== target.id)
           m.aggroTargetId = target.id
         const tank = r.allies.find((a) => a.role === 'Warrior' && distance(a, m) < 5)
-        const major = ['warden', 'malakor', 'ignis'].includes(m.special ?? '')
+        const major = m.special === 'spire' || ['warden', 'malakor', 'ignis'].includes(m.special ?? '')
         const victim = !major && tank && (!m.aggroTargetId || m.aggroTargetId === tank.id) ? tank : target
         const d = distance(m, victim)
         if (m.warning) {
@@ -543,6 +656,7 @@ export class Encounters {
         m.yaw = Math.atan2(victim.x - m.x, m.z - victim.z)
         const reach = m.special === 'archer' ? 14 : r.raid ? 12 : major ? 5 : 2.6
         if (d > reach) moveTo(m, victim, dt * (m.slow ? 1.5 : 4))
+        if (r.spire) boundSpire(m, center, major ? 16 : 17)
         if (major) {
           if ((r.clock -= dt) <= 0 && !r.hazards.length) {
             this.warn(r, m, target)
@@ -573,10 +687,15 @@ export class Encounters {
         }
         z.left = Math.max(0, z.left - dt)
         if (z.left > 0) continue
+        if (r.spire && z.halfWidth) r.spire.charge = { left: z.r, yaw: z.yaw }
         if (z.owner) this.realm.events.push({ actor: z.owner, skill: -1, burst: z })
         for (const h of live)
           if (!h.downed && hitsZone(z, h)) {
-            this.realm.hurt(h, boss, (z.r < 3 ? 9 : r.raid ? 56 : 29) * r.tier)
+            this.realm.hurt(
+              h,
+              boss,
+              r.spire ? spireFloor(r.spire.floor).damage : (z.r < 3 ? 9 : r.raid ? 56 : 29) * r.tier,
+            )
             if (z.kind === 'Repelling Ring' && !h.downed) {
               const d = Math.max(0.1, distance(h, z))
               h.x += (4 * (h.x - z.x)) / d

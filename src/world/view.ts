@@ -624,7 +624,7 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
       }
     for (const { mesh } of rigs.values()) mesh.visible = false
     enemies.clear()
-    arena(link.state, t, dt, arm, enemies, vfx.options.impact)
+    arena(link.state, t, dt, arm, enemies, vfx.options.impact, input.yaw)
     for (const [id, rig] of rigs)
       if (id.startsWith('vault') && !foes.some((m) => m.id === id)) {
         rig.mesh.removeFromParent()
