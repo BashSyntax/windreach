@@ -1,3 +1,4 @@
+import { GraphicsSettings, applyGraphics, quality, type Preferences } from '../graphics/graphicsSettings.ts'
 import { duelRing, gesture, emoteOrnaments } from './socialStage.ts'
 import type { Pose } from '../socialPlay.ts'
 import { TelegraphManager } from './telegraphs.ts'
@@ -272,7 +273,7 @@ function label(text: string, color: string) {
 
 export async function prepareView(canvas: HTMLCanvasElement, terrain: () => Promise<void>) {
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
-  renderer.shadowMap.enabled = true
+  const graphics = new GraphicsSettings()
   renderer.shadowMap.type = T.PCFShadowMap
   const scene = new T.Scene()
   const camera = new T.PerspectiveCamera(54, 1, 0.1, 620)
@@ -280,13 +281,14 @@ export async function prepareView(canvas: HTMLCanvasElement, terrain: () => Prom
   camera.layers.enable(1)
   const magic = spells(scene)
   const light = sky(scene)
+  applyGraphics(graphics.current, renderer, camera, scene, light.sun, window.devicePixelRatio)
   await renderer.compileAsync(scene, camera)
   await terrain()
-  const terrainUpdate = landscape(scene)
-  return { renderer, scene, camera, magic, light, terrainUpdate }
+  const terrainUpdate = landscape(scene, quality(graphics.current).range)
+  return { renderer, scene, camera, magic, light, terrainUpdate, graphics }
 }
 export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepareView>>) {
-  const { renderer, scene, camera, magic, light, terrainUpdate } = prepared
+  const { renderer, scene, camera, magic, light, terrainUpdate, graphics } = prepared
   terrainUpdate.prepare(link.hero.x, link.hero.z)
   const grace = new T.Mesh(
     new T.CylinderGeometry(1.12, 0.84, 2.85, 16, 1, true),
@@ -429,7 +431,7 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
     } else pickable.set(p.id, { root })
   }
   const world = interaction(scene, camera, link, pickable, enemies, npcs)
-  const input = { yaw: 0, pitch: 0.158, zoom: 1, quality: 1 }
+  const input = { yaw: 0, pitch: 0.158, zoom: 1 }
   const vfx = effects(scene, camera, renderer, local.model.root)
   const rigs = new Map<string, ReturnType<typeof creature>>()
   let flight = 0,
@@ -444,16 +446,23 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
     const w = innerWidth,
       h = innerHeight
     camera.aspect = w / h
-    camera.updateProjectionMatrix()
-    renderer.setPixelRatio(
-      Math.min(
-        window.devicePixelRatio,
-        matchMedia('(pointer:coarse)').matches ? 1.5 : 2,
-        Math.sqrt((matchMedia('(pointer:coarse)').matches ? 970000 : 2800000) / (w * h)),
-      ) * input.quality,
-    )
-    renderer.setSize(w, h, false)
+    const q = applyGraphics(graphics.current, renderer, camera, scene, light.sun, window.devicePixelRatio)
+    vfx.options.particles = q.particles
+    light.detail(q.range, q.particles)
+    terrainUpdate.detail(q.range, q.particles)
+    // The composer resizes the renderer and its HDR buffers at the new pixel ratio.
     vfx.composer.setSize(w, h, false)
+  }
+  function configure(options: Preferences) {
+    const before = graphics.current
+    graphics.save(options)
+    if (
+      before.preset !== options.preset ||
+      before.shadows !== options.shadows ||
+      before.distance !== options.distance ||
+      before.dpr !== options.dpr
+    )
+      resize()
   }
   resize()
   // Compile surface, instancing and trail programs before the first cast.
@@ -462,6 +471,20 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
   renderer.compile(scene, camera)
   renderer.setRenderTarget(null)
   window.addEventListener('resize', resize)
+  if (import.meta.env.VITE_PLAYTEST === 'true')
+    Object.assign(window, {
+      fixtureGraphics: () => ({
+        dpr: renderer.getPixelRatio(),
+        far: camera.far,
+        fog: (scene.fog as T.FogExp2).density,
+        shadows: renderer.shadowMap.enabled,
+        cast: light.sun.castShadow,
+        map: light.sun.shadow.map?.width ?? 0,
+        radius: light.sun.shadow.camera.right,
+        particles: vfx.options.particles,
+        current: graphics.current,
+      }),
+    })
   const body = (id: string) =>
     link.state.heroes.find((p) => p.id === id) ?? link.state.foes.find((p) => p.id === id)
   let phantomOrigin: Effect['origin']
@@ -787,7 +810,7 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
       breathLight.color.setHex(p.castMount === 5 ? 0xff351c : 0xffcc57)
       breathLight.intensity = (21 + Math.sin(t * 19) * 4) * Math.min(1, p.castTime * 4)
     }
-    wind(local.root, local.tips, pose, dt, reduced, p.riding)
+    wind(local.root, local.tips, pose, dt, reduced, p.riding, vfx.options.particles)
     if (pose.burst) {
       if (!reduced) impulse = 1
       vfx.options.sound(21)
@@ -802,7 +825,7 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
     if (!p.room) terrainUpdate(point.x, point.y, point.z, t)
     waystones.update(p, t, dt)
     actors(dt)
-    magic.update(dt, link.state.heroes)
+    magic.update(dt, link.state.heroes, vfx.options.particles)
     world.update(t, dt)
 
     pet.root.visible = !p.room && flight < 0.95 && p.mounts.includes(8)
@@ -929,6 +952,8 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
     renderer.dispose()
   }
   return {
+    configure,
+    graphics,
     ring,
     waystones,
     poses,

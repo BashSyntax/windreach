@@ -289,6 +289,7 @@ export function effects(scene: T.Scene, camera: T.Camera, renderer: T.WebGLRende
     ghostTime = 0
   const flashes = new Map<string, number>()
   const options = {
+    particles: 1,
     reduced: matchMedia('(prefers-reduced-motion: reduce)').matches || localStorage.calm === '1',
     sound: (_id: number, _climb = 0) => {},
     impact: feel,
@@ -485,7 +486,10 @@ export function effects(scene: T.Scene, camera: T.Camera, renderer: T.WebGLRende
       s.sparks.visible = life >= 0 && life < (debris || s.dissolve ? 0.9 : 0.49)
       if (s.sparks.visible) {
         const d = (1 - Math.exp(-life * 3)) * (dust ? (s.landing ? 1.7 : 0.41) : 2.7)
-        s.sparks.count = e.siphon || e.miss ? 12 : dust && !s.landing && !s.dissolve ? 6 : 30
+        s.sparks.count =
+          e.siphon || e.miss
+            ? 12
+            : Math.round((dust && !s.landing && !s.dissolve ? 6 : 30) * options.particles)
         s.sparks.position.copy(s.end)
         if (debris) {
           if (id === 2 || id === 7) {

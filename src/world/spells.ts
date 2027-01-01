@@ -79,7 +79,7 @@ export function spells(scene: T.Scene) {
     mesh.setMatrixAt(mesh.count, dummy.matrix)
     mesh.setColorAt(mesh.count++, color)
   }
-  function update(dt: number, heroes: Hero[]) {
+  function update(dt: number, heroes: Hero[], budget = 1) {
     mesh.count = 0
     arrows.count = 0
     // Persistent wards are driven by replicated buff state, independent of the cast ring buffer.
@@ -268,7 +268,7 @@ export function spells(scene: T.Scene) {
         }
         const life = (t - delay) / 0.44
         if (life >= 0 && life < 1 && k !== 4) {
-          for (let j = 0; j < 24; j++) {
+          for (let j = 0; j < Math.round(24 * budget); j++) {
             const a = j * 2.4,
               r = life * (k === 1 ? 5 : k === 2 ? 7 : k === 7 ? 8 : 2)
             color

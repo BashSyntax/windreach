@@ -406,7 +406,7 @@ function paving(x: number, z: number) {
   if (Math.min(Math.abs(x), Math.abs(z), Math.abs(Math.abs(x) - Math.abs(z))) < 1.3) return 0xd8c5a9
   return d < 16 ? 0xaba5a2 : 0x968a86
 }
-export function landscape(scene: T.Scene) {
+export function landscape(scene: T.Scene, range = 1) {
   scene.add(landmarks())
   const havenObstacles: T.Box3[] = [],
     obstacles: T.Box3[] = []
@@ -512,24 +512,30 @@ export function landscape(scene: T.Scene) {
   scene.add(spray)
   const chunks = new Map<string, { obj: T.Group; lod: number }>()
   let jobs: { i: number; j: number; lod: number; d: number }[] = []
-  let old = ''
+  let old = '',
+    budget = 1
+  function detail(scale: number, particles: number) {
+    range = scale
+    budget = particles
+    spray.geometry.setDrawRange(0, Math.round(44 * budget) * 36)
+  }
   function schedule(x: number, z: number) {
     const u = Math.floor(x / 30),
       v = Math.floor(z / 30),
-      key = u + ',' + v
+      key = u + ',' + v + ',' + range
     if (key === old) return
     old = key
     jobs = []
     for (let i = u - 12; i <= u + 12; i++)
       for (let j = v - 12; j <= v + 12; j++) {
         const d = Math.hypot(i - u, j - v)
-        if (d > 12) continue
-        const lod = d <= 3.7 ? 1 : d <= 6.3 ? 2 : 4
+        if (d > 12 * range) continue
+        const lod = d <= 3.7 * range ? 1 : d <= 6.3 * range ? 2 : 4
         if (chunks.get(i + ',' + j)?.lod !== lod) jobs.push({ i, j, lod, d })
       }
     for (const [k, { obj }] of chunks) {
       const [i, j] = k.split(',').map(Number)
-      if (Math.hypot(i - u, j - v) > 13) {
+      if (Math.hypot(i - u, j - v) > 12 * range + 1) {
         clear(obj)
         chunks.delete(k)
       }
@@ -557,7 +563,7 @@ export function landscape(scene: T.Scene) {
   }
   return Object.assign(
     (x: number, y: number, z: number, t: number) => {
-      updateRidge(x, z, t)
+      updateRidge(x, z, t, range, budget)
       animateGates(x, z, t)
       riderPosition.set(x, y + 1.2, z)
       mist.position.y = Math.sin(t * 4.2) * 0.12
@@ -566,7 +572,7 @@ export function landscape(scene: T.Scene) {
       const start = performance.now()
       while (jobs.length && performance.now() - start < 1.8) work()
     },
-    { clip, prepare, havenObstacles },
+    { clip, prepare, havenObstacles, detail },
   )
 }
 
@@ -672,9 +678,10 @@ function ridgeScenery(scene: T.Scene, obstacles: T.Box3[]) {
     scene.add(group)
     return { area, group, runes, particles }
   })
-  return (x: number, z: number, t: number) => {
+  return (x: number, z: number, t: number, scale: number, budget: number) => {
     for (const { area, group, runes, particles } of groups) {
-      group.visible = Math.abs(x - area.x) < 130 && Math.abs(z - area.z) < 130
+      group.visible = Math.abs(x - area.x) < 130 * scale && Math.abs(z - area.z) < 130 * scale
+      particles.geometry.setDrawRange(0, Math.round(400 * budget) * 36)
       if (!group.visible) continue
       if (runes) runes.position.y = Math.sin(t * 1.3) * 0.65
       particles.position.y = area === regions[0] ? 3 - (t % 4) : t % 4

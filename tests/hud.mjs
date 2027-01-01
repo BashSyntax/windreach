@@ -113,7 +113,7 @@ async function frameCheck(page, selector) {
   assert.deepEqual(result, [], selector + ' ' + JSON.stringify(result))
 }
 
-export async function verifyHud(page, visits, errors) {
+export async function verifyHud(page, visits, errors, quality) {
   const { width, height } = page.viewportSize(),
     mobile = width !== 1280
   const snap = async (tag) => {
@@ -136,7 +136,11 @@ export async function verifyHud(page, visits, errors) {
     assert.equal(ratio, 1, width + ' clipped ' + selector + ' (' + ratio + ')')
   }
   const check = async (extra = '') => {
-    const result = await page.evaluate(measure, { widgets, required: required + extra, mobile })
+    const result = await page.evaluate(measure, {
+      widgets: widgets + ',#fpsCounter',
+      required: required + extra,
+      mobile,
+    })
     console.log(width, 'visible widgets', result.count, 'problems', JSON.stringify(result.problems))
     assert.deepEqual(result.problems, [])
   }
@@ -180,7 +184,10 @@ export async function verifyHud(page, visits, errors) {
   )
   await page.waitForSelector('#take')
   await page.waitForSelector('#interact')
-  await snap('combat')
+  if (quality) {
+    await page.waitForTimeout(2600)
+    await page.screenshot({ path: 'playtest/graphics-' + quality + '-' + width + '.png' })
+  } else await snap('combat')
   await check()
   await frameCheck(
     page,
@@ -248,6 +255,7 @@ export async function verifyHud(page, visits, errors) {
     assert.deepEqual(visits.slice(before), [])
     assert.deepEqual(errors, [])
   }
+  if (quality) return perf?.fps
   await click('#autoStatus')
   await page.waitForSelector('#assist:not(.running)')
   await click('#party header button')

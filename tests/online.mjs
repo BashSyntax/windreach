@@ -23,8 +23,9 @@ import { join } from 'node:path'
 import assert from 'node:assert/strict'
 const outDir = mkdtempSync(join(tmpdir(), 'wind-online-'))
 mkdirSync('playtest', { recursive: true })
+const graphicsOnly = process.argv.includes('--graphics')
 const waystonesOnly = process.argv.includes('--waystones')
-const port = waystonesOnly ? 4381 : 4373
+const port = graphicsOnly ? 4382 : waystonesOnly ? 4381 : 4373
 const base = 'http://127.0.0.1:' + port
 const authOnly = process.argv.includes('--auth')
 const missing = authOnly && process.argv.includes('--no-site-key')
@@ -45,7 +46,7 @@ const server = await preview({
 // Low battery can cap even a blank tab at 30 Hz. For a full-rate HUD benchmark,
 // opt out in a disposable Chrome profile only. Keep normal launches unchanged.
 const benchmark =
-  (process.argv.includes('--hud') || process.argv.includes('--social')) &&
+  (graphicsOnly || process.argv.includes('--hud') || process.argv.includes('--social')) &&
   process.argv.includes('--no-energy-saver')
 const chromeDir = benchmark && mkdtempSync(join(tmpdir(), 'wind-hud-profile-'))
 if (chromeDir) {
@@ -107,7 +108,7 @@ try {
   const receiptsOnly = process.argv.includes('--receipts')
   const cinemaOnly = process.argv.includes('--cinema')
   const equipmentOnly = process.argv.includes('--equipment')
-  const hudOnly = process.argv.includes('--hud')
+  const hudOnly = graphicsOnly || process.argv.includes('--hud')
   const geared = hudOnly && process.argv.includes('--geared')
   const gatesOnly = process.argv.includes('--gates')
   const rewardsOnly = process.argv.includes('--rewards')
@@ -133,6 +134,8 @@ try {
               : [1280, 844]
   const authWidths = missing || blocked ? [390] : [1280, 844, 568, 390, 360, 320]
   for (const width of authOnly ? authWidths : widths) {
+    if (graphicsOnly && process.env.WIDTHS && !process.env.WIDTHS.split(',').includes(String(width)))
+      continue
     const mobile = width !== 1280,
       area = ridge ? regions[widths.indexOf(width)] : undefined,
       uid = mobile && width !== 844 ? crypto.randomUUID() : mobile ? bob : alice,
@@ -152,6 +155,7 @@ try {
     }
     const page = await browser.newPage({
       viewport,
+      deviceScaleFactor: graphicsOnly && mobile ? 2 : 1,
       isMobile: mobile,
       hasTouch: mobile,
     })
@@ -462,7 +466,11 @@ try {
     page.on('console', (m) => {
       if (blocked && m.text().includes('ERR_BLOCKED_BY_CLIENT')) return
       if (authOnly && m.location().url.includes('/auth/v1/token') && m.text().includes('400')) return
-      if (m.type() === 'error') errors.push(m.text())
+      if (
+        m.type() === 'error' ||
+        (graphicsOnly && m.type() === 'warning' && /webgl|shader/i.test(m.text()))
+      )
+        errors.push(m.text())
     })
     page.on('pageerror', (e) => errors.push(e.stack))
     page.on('response', (r) => {
@@ -644,7 +652,9 @@ try {
           assert.deepEqual(equipped, [0, 1, 2])
           console.log('Active Rare set', width, equipped)
         }
-        const fps = await verifyHud(page, visits, errors)
+        const quality = graphicsOnly ? (process.argv.includes('--high') ? 'High' : 'Low') : undefined
+        if (quality) await (await import('./graphics.mjs')).verifyGraphics(page, quality)
+        const fps = await verifyHud(page, visits, errors, quality)
         if (fps !== undefined) hudPerformance.push({ width, fps })
         await page.close()
         continue

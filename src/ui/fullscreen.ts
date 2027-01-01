@@ -1,3 +1,5 @@
+import { appMode } from '../pwa.ts'
+
 type WebkitRoot = HTMLElement & { webkitRequestFullscreen?: () => Promise<void> | void }
 type WebkitDocument = Document & {
   webkitFullscreenElement?: Element
@@ -57,8 +59,7 @@ export class FullscreenManager {
         if (!signal.aborted) refresh()
       }
     }
-    intro.hidden =
-      !mobile.matches || !!localStorage.fullscreenSeen || matchMedia('(display-mode:standalone)').matches
+    intro.hidden = !mobile.matches || !!localStorage.fullscreenSeen || appMode()
     button.addEventListener('click', toggle, { signal })
     intro.querySelector('button')!.addEventListener('click', toggle, { signal })
     intro.lastElementChild!.addEventListener('click', dismiss, { signal })

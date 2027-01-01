@@ -37,7 +37,15 @@ export function windEffects(scene: T.Scene) {
   scene.add(sparks)
   const origin = [new T.Vector3(), new T.Vector3()],
     flow = new T.Vector3()
-  return (root: T.Group, tips: T.Group[], pose: FlightPose, dt: number, reduced: boolean, id = 8) => {
+  return (
+    root: T.Group,
+    tips: T.Group[],
+    pose: FlightPose,
+    dt: number,
+    reduced: boolean,
+    id = 8,
+    budget = 1,
+  ) => {
     const tint = id === 9 ? 0xffce46 : id === 8 ? 0xff3051 : id === 7 ? 0xff7133 : 0x9aeaff
     sparks.material.color.setHex(tint).multiplyScalar(3)
     for (let i = 0; i < 3; i++) {
@@ -71,7 +79,9 @@ export function windEffects(scene: T.Scene) {
     const a = rings[0].age
     sparks.visible = !reduced && a < 0.6
     if (!sparks.visible) return
-    for (let i = 0; i < pos.count; i++) {
+    const count = Math.round(pos.count * budget)
+    particles.setDrawRange(0, count)
+    for (let i = 0; i < count; i++) {
       const p = origin[i % 2],
         l = a * (3 + (i % 11))
       pos.setXYZ(

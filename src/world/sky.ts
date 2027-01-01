@@ -133,5 +133,11 @@ export function sky(scene: T.Scene) {
     motes.position.set(pos.x + Math.sin(t * 0.5) * 2, pos.y + Math.sin(t * 0.32), pos.z)
     motes.rotation.y = t * 0.038
   }
-  return { update, sun }
+  function detail(range: number, particles: number) {
+    // Keep the dome entirely inside the camera frustum even on Short.
+    skybox.scale.setScalar(range)
+    cloudMesh.scale.setScalar(range)
+    motes.geometry.setDrawRange(0, Math.round(360 * particles))
+  }
+  return { update, sun, detail }
 }

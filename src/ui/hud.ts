@@ -1,3 +1,4 @@
+import { displaySettings, fpsMeter } from './graphics.ts'
 import { AudioEngine } from '../audio/audioEngine.ts'
 import { crossing, levels } from '../world/gates.ts'
 import './gates.css'
@@ -133,7 +134,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
    </div>
    <div id="mapTools">
      <div><button id="movieMode" aria-label="Movie Mode" aria-keyshortcuts="Alt+H" title="Movie Mode · Alt + H">${icon('cinema')}</button><button id="menuKey" aria-label="Menu" aria-controls="drawer" aria-expanded="false">☰<span>Menu</span></button>
-       <small id="online" title="Online players"></small></div>
+       <small id="online" title="Online players"></small><small id="fpsCounter" hidden></small></div>
      <button id="mini" aria-label="Open world map" data-tab="map"><canvas id="radar" width="342" height="342"></canvas>${dial}<strong>N</strong><span id="clock">${icon('sun')}<b></b></span></button>
    </div>
   </div>
@@ -494,8 +495,9 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
       <div class="controls"><b>Status / Skills</b><span>C / K</span><b>Move / sprint</b><span>WASD / Shift</span><b>Auto / Social</b><span>Z / O</span><b>Town interaction</b><span>Tap E</span><b>Turn / look</b><span>Q / E or drag</span><b>Zoom</b><span>Scroll</span>
       <b>Movie Mode / restore UI</b><span>Alt + H / Esc</span><b>Movie touch</b><span>Drag lower left to move, hold right edge to climb or descend</span><b>Jump / ascend</b><span>Space</span><b>Descend</b><span>C</span><b>Mount / dismount</b><span>F</span><b>Attack / skills</b><span>R / 1–5</span><b>Mount skills</b><span>G / T</span><b>Collect loot</b><span>L</span><b>Gather / potion</b><span>G or Shift + G / H</span><b>Walk / select</b><span>Click</span><b>Cycle / clear</b><span>Tab / Esc</span><b>Bag / journal / map / stables</b><span>B or I / J / M / V</span></div>
       <h3>Preferences</h3>
-      <button id="calm">Reduced motion and flashes · ${view.options.reduced ? 'On' : 'Off'}</button><button id="detail">Graphics · ${view.input.quality === 1 ? 'High' : 'Performance'}</button><button id="characters">Create New Character / Switch</button><button data-act="unstuck">Unstuck</button><button data-act="return">Return to Windreach</button>`
+      <button id="calm">Reduced motion and flashes · ${view.options.reduced ? 'On' : 'Off'}</button><button id="characters">Create New Character / Switch</button><button data-act="unstuck">Unstuck</button><button data-act="return">Return to Windreach</button>`
     if (tab === 'settings') {
+      displaySettings(content, view)
       for (const k of ['mute', 'feel'] as const) {
         const input = $<HTMLInputElement>(k)
         input.checked = prefs[k]
@@ -846,12 +848,6 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
         localStorage.calm = view.options.reduced ? '1' : '0'
         b.textContent = 'Reduced motion and flashes · ' + (view.options.reduced ? 'On' : 'Off')
       }
-      if (b.id === 'detail') {
-        view.input.quality = view.input.quality === 1 ? 0.73 : 1
-        view.renderer.shadowMap.enabled = view.input.quality === 1
-        view.resize()
-        b.textContent = 'Graphics · ' + (view.input.quality === 1 ? 'High' : 'Performance')
-      }
     },
     { signal },
   )
@@ -934,7 +930,9 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
   let lastMinute = -1,
     lastCheck = -1,
     badges = 0
+  const countFrames = fpsMeter($('fpsCounter'))
   function update(dt: number) {
+    countFrames(view.graphics.current.fps)
     expeditions.update(dt)
     for (const e of link.events) social.play.boss.event(e)
     social.play.update()
