@@ -418,6 +418,12 @@ canvas.addEventListener(
       return
     }
     if (drag && moved < 6 && e.button === 0 && Math.hypot(e.clientX - dx, e.clientY - dy) < 6) {
+      const stone = !ui.movie.active() && view.waystones.pick(e.clientX, e.clientY)
+      if (stone) {
+        drag = false
+        ui.openStone(stone)
+        return
+      }
       quest.cancel(link.hero)
       const friend = view.world.pick(e.clientX, e.clientY)
       if (auto.enabled) auto.yield()

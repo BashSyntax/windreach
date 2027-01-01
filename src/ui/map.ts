@@ -53,6 +53,8 @@ const captions: Record<string, [number, number]> = {
   'Azure Run': [-26, 35],
 }
 type Pin = Point & { gate: Gateway }
+import { attuned, stones, denied, type Stone } from '../waystones.ts'
+const diamonds = new WeakMap<HTMLCanvasElement, (Point & { stone: Stone })[]>()
 const pins = new WeakMap<HTMLCanvasElement, Pin[]>()
 // Keep the player, objective and gates distinct on a densely populated road.
 // A displaced marker retains a leader to its exact world coordinate.
@@ -199,6 +201,7 @@ export function cartography() {
       }
       i++
     }
+    stamp(p.growth.unlockedWaystones?.length ?? 0)
     stamp(Math.round(p.x * 4))
     stamp(Math.round(p.z * 4))
     stamp(Math.round(yaw * 200))
@@ -349,6 +352,59 @@ export function cartography() {
       c.fillRect(-2, -9, 4, 4)
       c.restore()
     }
+    const marks: (Point & { stone: Stone })[] = []
+    for (const stone of stones) {
+      const x = X(stone.x),
+        z = Z(stone.z)
+      if (x < 0 || x > size || z < 0 || z > size) continue
+      const busy = (a: number, b: number) =>
+        (full &&
+          markerLocations.some(([name, at]) => {
+            const [dx, dy] = captions[name] ?? [0, 28]
+            return (
+              Math.hypot(a - X(at.x), b - Z(at.z)) < 30 ||
+              (Math.abs(a - X(at.x) - dx) < name.length * 4.8 + 13 && Math.abs(b - Z(at.z) - dy + 5) < 25)
+            )
+          })) ||
+        Math.hypot(a - X(p.x), b - Z(p.z)) < 32 ||
+        markers.some((m) => Math.hypot(a - m.x, b - m.z) < 29) ||
+        marks.some((m) => Math.hypot(a - m.x, b - m.z) < 29)
+      let a = x,
+        b = z
+      for (let j = 0; j < 112 && busy(a, b); j++) {
+        const r = 30 + Math.floor(j / 8) * 14
+        a = x + r * Math.cos((j * Math.PI) / 4)
+        b = z + r * Math.sin((j * Math.PI) / 4)
+      }
+      marks.push({ x: a, z: b, stone })
+      const lit = attuned(p, stone)
+      c.save()
+      c.beginPath()
+      c.moveTo(x, z)
+      c.lineTo(a, b)
+      c.strokeStyle = '#e2cd93'
+      c.lineWidth = 1.5
+      c.stroke()
+      c.translate(a, b)
+      c.beginPath()
+      c.moveTo(0, -15)
+      c.lineTo(11, 0)
+      c.lineTo(0, 15)
+      c.lineTo(-11, 0)
+      c.closePath()
+      c.fillStyle = lit ? '#ffcc51' : '#728298'
+      c.strokeStyle = '#151420'
+      c.lineWidth = 5
+      c.stroke()
+      c.fill()
+      c.scale(0.45, 0.62)
+      c.fillStyle = lit ? '#fffde9' : '#253040'
+      c.fill()
+      c.restore()
+    }
+    diamonds.set(canvas, marks)
+    if (full && import.meta.env.VITE_PLAYTEST === 'true')
+      canvas.dataset.stones = JSON.stringify(marks.map((m) => [m.stone.id, m.x, m.z]))
     c.translate(X(p.x), Z(p.z))
     if (full) c.scale(0.75, 0.75)
     c.rotate(yaw)
@@ -451,17 +507,25 @@ export function zoneDetails(i: number, gateLabel = false) {
  <h4>NPCs</h4>${npcs}<h4>Monsters</h4>${monsters || 'None'}<h4>Resources & drops</h4><p>${loot}</p>`,
   }
 }
-export function atlasPanel(host: HTMLElement, h: Hero) {
+export function atlasPanel(host: HTMLElement, h: Hero, initial?: Stone) {
   host.innerHTML = `<canvas id="atlas" width="760" height="760"></canvas><aside class="atlasKey"><select aria-label="Select zone">${markerLocations.map(([name], i) => '<option value="' + i + '">' + name + '</option>').join('')}</select><section id="zoneNotes"></section><button class="primary" data-travel>Auto-Travel to Zone</button></aside>`
   const canvas = host.querySelector('canvas')!,
     select = host.querySelector('select')!
+  const options = document.createElement('optgroup')
+  options.label = 'Waystones'
+  for (const stone of stones) options.append(new Option('◆ ' + stone.name, stone.id))
+  select.append(options)
+  const action = host.querySelector<HTMLButtonElement>('[data-travel]')!
   const show = (i: number) => {
+    delete action.dataset.waystone
+    action.disabled = false
+    action.textContent = 'Auto-Travel to Zone'
     select.selectedIndex = i
     canvas.dataset.selected = String(i)
     const notes = host.querySelector<HTMLElement>('#zoneNotes')!
     notes.innerHTML = zoneDetails(i).html
     notes.scrollTop = 0
-    host.querySelector<HTMLElement>('[data-travel]')!.dataset.travel = String(i)
+    action.dataset.travel = String(i)
   }
   function nearest(p: Point) {
     const close = markerLocations.findIndex(([, at]) => distance(p, at) < 16)
@@ -506,14 +570,51 @@ export function atlasPanel(host: HTMLElement, h: Hero) {
       label.scrollTop = 0
     }
   }
-  canvas.onpointermove = (e) => describe(hit(e).gate ?? selectedGate)
-  canvas.onpointerleave = () => describe(selectedGate)
+  function openStone(s: Stone) {
+    select.value = s.id
+    canvas.dataset.selected = String(
+      markerLocations.findIndex(([name]) => name === s.name.replace(/^The /, '')),
+    )
+    action.removeAttribute('data-travel')
+    action.dataset.waystone = s.id
+    const known = attuned(h, s)
+    label.innerHTML = `<article class="stoneCard ${known ? '' : 'dormant'}"><svg viewBox="0 0 48 48" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="24" cy="24" r="18" stroke="#c29752" stroke-dasharray="2 4"/><path d="M24 3 35 21 24 42 13 21Z" fill="currentColor" fill-opacity=".25"/><path d="M24 3 21 21 24 42 35 21Z" fill="currentColor" fill-opacity=".65"/><path d="M13 21H35M24 3 21 21 24 42" stroke="#fff5dd"/></svg><h3>${s.name}</h3><p>Waystone · Lv ${s.level}</p><p>${known ? 'Attuned · ' + (s.fee ? s.fee + ' Gold' : 'Free') : 'Undiscovered — Visit this zone to attune'}</p></article>`
+    label.scrollTop = 0
+    updateStone(host, h, false)
+  }
+  canvas.onpointermove = (e) => {
+    if (!action.dataset.waystone) describe(hit(e).gate ?? selectedGate)
+  }
+  canvas.onpointerleave = () => {
+    if (!action.dataset.waystone) describe(selectedGate)
+  }
   select.onchange = () => {
     selectedGate = undefined
+    const destination = stones.find((s) => s.id === select.value)
+    if (destination) return openStone(destination)
     show(select.selectedIndex)
   }
   canvas.onclick = (e) => {
     const { gate, pos } = hit(e)
+    const mark = diamonds
+      .get(canvas)
+      ?.filter((m) => distance(m, pos) < Math.max(16, (10 * canvas.width) / canvas.clientWidth))
+      .sort((a, b) => distance(a, pos) - distance(b, pos))[0]
+    if (
+      mark &&
+      !markerLocations.some(
+        ([, v]) =>
+          Math.hypot(pos.x - 380 - (v.x * 760) / 650, pos.z - 380 - (v.z * 760) / 650) <
+          distance(pos, mark),
+      ) &&
+      (!gate ||
+        distance(mark, pos) <
+          distance(
+            pins.get(canvas)!.find((m) => m.gate === gate)!,
+            pos,
+          ))
+    )
+      return openStone(mark.stone)
     selectedGate = gate
     show(
       gate
@@ -525,5 +626,14 @@ export function atlasPanel(host: HTMLElement, h: Hero) {
     )
     describe(gate)
   }
-  show(nearest(h))
+  if (initial) openStone(initial)
+  else show(nearest(h))
+}
+export function updateStone(host: HTMLElement, h: Hero, duel: boolean) {
+  const b = host.querySelector<HTMLButtonElement>('[data-waystone]')
+  if (!b) return
+  const s = stones.find((v) => v.id === b.dataset.waystone)!
+  const why = denied(h, s, duel)
+  if (b.disabled !== !!why) b.disabled = !!why
+  if (b.textContent !== (why || 'Fast Travel')) b.textContent = why || 'Fast Travel'
 }

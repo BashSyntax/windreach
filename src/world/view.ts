@@ -16,6 +16,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { interaction, adventurers } from '../interaction.ts'
 import { effects, pose } from './effects.ts'
 import * as T from 'three'
+import { crystals } from './waystone.ts'
 import { landscape } from './scenery.ts'
 import { sky } from './sky.ts'
 import { creature, deathTime } from './creature.ts'
@@ -299,6 +300,7 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
   scene.add(grace)
   const eliteLabels = new Map<number, T.Sprite>()
   const alerts: T.Sprite[] = []
+  const waystones = crystals(scene, camera)
   const arena = arenas(scene)
   const plaza = haven(scene, terrainUpdate.havenObstacles)
   const nearby: Hero[] = []
@@ -798,6 +800,7 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
       vfx.cast({ actor: p.id, skill: 9, amount: undefined }, p, undefined, undefined, local.state.step)
     if (pose.downbeat && flight > 0.8 && pose.amplitude > 0.35) vfx.options.sound(9, pose.climb)
     if (!p.room) terrainUpdate(point.x, point.y, point.z, t)
+    waystones.update(p, t, dt)
     actors(dt)
     magic.update(dt, link.state.heroes)
     world.update(t, dt)
@@ -927,6 +930,7 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
   }
   return {
     ring,
+    waystones,
     poses,
     resetPose() {
       vfx.reset()

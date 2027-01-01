@@ -23,7 +23,9 @@ import { join } from 'node:path'
 import assert from 'node:assert/strict'
 const outDir = mkdtempSync(join(tmpdir(), 'wind-online-'))
 mkdirSync('playtest', { recursive: true })
-const base = 'http://127.0.0.1:4373'
+const waystonesOnly = process.argv.includes('--waystones')
+const port = waystonesOnly ? 4381 : 4373
+const base = 'http://127.0.0.1:' + port
 const authOnly = process.argv.includes('--auth')
 const missing = authOnly && process.argv.includes('--no-site-key')
 const blocked = authOnly && process.argv.includes('--blocked')
@@ -38,7 +40,7 @@ await build({ build: { outDir, emptyOutDir: true } })
 const server = await preview({
   configFile: false,
   build: { outDir },
-  preview: { host: '127.0.0.1', port: 4373, strictPort: true },
+  preview: { host: '127.0.0.1', port, strictPort: true },
 })
 // Low battery can cap even a blank tab at 30 Hz. For a full-rate HUD benchmark,
 // opt out in a disposable Chrome profile only. Keep normal launches unchanged.
@@ -120,7 +122,7 @@ try {
     ? [1280, 844]
     : cinemaOnly
       ? [1280, 740, 844, 915, 390]
-      : equipmentOnly || hudOnly || gatesOnly
+      : waystonesOnly || equipmentOnly || hudOnly || gatesOnly
         ? [740, 844, 915, 390, 1280]
         : mountsOnly
           ? [390, 844, 1280]
@@ -135,7 +137,7 @@ try {
       area = ridge ? regions[widths.indexOf(width)] : undefined,
       uid = mobile && width !== 844 ? crypto.randomUUID() : mobile ? bob : alice,
       name =
-        equipmentOnly || hudOnly || gatesOnly || cinemaOnly
+        waystonesOnly || equipmentOnly || hudOnly || gatesOnly || cinemaOnly
           ? 'Rider' + width
           : width === 390
             ? 'Selene'
@@ -330,9 +332,19 @@ try {
             )
             await db.query('update character_quests set quest_id=3 where character_id=$1', [body.id])
           }
-          if ((equipmentOnly || socialOnly) && body.seq === 1 && !seeded) {
+          if ((waystonesOnly || equipmentOnly || socialOnly) && body.seq === 1 && !seeded) {
             seeded = true
             await seedEquipment(db, body.id)
+            if (waystonesOnly) {
+              await db.query(
+                `update characters set progress=jsonb_set(progress,'{growth,serial}','5') where id=$1`,
+                [body.id],
+              )
+              await db.query(
+                `insert into character_items(character_id,serial_no,template_id,slot,item_level,rarity,enhancement,is_equipped,stats) values($1,5,'brigandine',1,14,'Epic',3,false,'{"job":"Archer"}')`,
+                [body.id],
+              )
+            }
             if (socialOnly)
               await db.query(`update characters set world_pos='{"x":0,"z":7}' where id=$1`, [body.id])
           }
@@ -515,7 +527,8 @@ try {
       await page.getByText('Check your email', { exact: false }).waitFor()
       await click('#guestPlay')
       await page.fill('#nickname', name)
-      await click('[data-role="' + (mobile && !equipmentOnly ? 'Mage' : 'Archer') + '"]')
+      if (waystonesOnly) await (await import('./waystones.mjs')).creation(page, width)
+      await click('[data-role="' + (mobile && !waystonesOnly && !equipmentOnly ? 'Mage' : 'Archer') + '"]')
       await click('#begin')
       await page.waitForFunction((n) => document.getElementById('name')?.textContent.includes(n), name)
       if (await page.isVisible('#enterFull')) await click('#enterFull button:last-child')
@@ -605,6 +618,11 @@ try {
           [24, 20, 2, 2],
         )
         assert.deepEqual(errors, [])
+        await page.close()
+        continue
+      }
+      if (waystonesOnly) {
+        await (await import('./waystones.mjs')).journey(page, width, errors, db, name)
         await page.close()
         continue
       }

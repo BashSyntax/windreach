@@ -405,6 +405,7 @@ export type Hero = Body &
     radiance: number
     cds: number[]
     dash: number
+    travelCombat?: number
     recovery: number
   }
 export type Motion = {
@@ -468,7 +469,9 @@ import {
   reconcileJournal,
   type Journal,
 } from './journal.ts'
+import { discover, denied, stones } from './waystones.ts'
 export const extras = [
+  'waystone',
   'journal',
   ...RPG.actions,
   ...stableActions,
@@ -1350,6 +1353,7 @@ export class Realm {
       }
       p.mountCD[slot] = signatures[id].cd
       p.castMount = id
+      p.travelCombat = 5
       p.castTime = 2
       if (id === 9 || id === 14) p.radiance = id === 9 ? 3 : 6
       if (id === 12) p.dash = 0.24
@@ -1447,6 +1451,36 @@ export class Realm {
       }
       return this.message(p, k === 'gear' ? 'Leather armor equipped' : '+1 Health potion')
     }
+    if (k === 'waystone') {
+      const s = stones.find((v) => v.id === lock)
+      if (!s) return
+      const error = denied(p, s)
+      if (error) return this.message(p, error)
+      this.attacks = this.attacks.filter((a) => a.p !== p)
+      this.inputs.set(id, still())
+      p.gold -= s.fee
+      p.growth.travelWait = 10
+      Object.assign(p, s.pad, {
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        speed: 0,
+        flying: false,
+        riding: -1,
+        boosting: false,
+        dash: 0,
+        leap: 0,
+        charge: 0,
+        crouch: 0,
+        jumpGrace: 0,
+        facingLock: 0,
+        queued: false,
+        locked: '',
+        grace: 2,
+        resetSeq: p.resetSeq + 1,
+      })
+      return this.message(p, 'Arrived at ' + s.name)
+    }
     if (k === 'unstuck') {
       const { x, z } = arrival
       this.attacks = this.attacks.filter((a) => a.p !== p)
@@ -1539,6 +1573,7 @@ export class Realm {
     // A new action ends scripted Eclipse movement without resetting the damage cooldown.
     if (p.role === 'Assassin' && k !== 5)
       for (const a of this.attacks) if (a.p === p && a.k === 7) a.interrupted = true
+    if (k !== 5 && k !== 6) p.travelCombat = 5
     p.cds[k] = skill.cd * (1 - 0.025 * Math.max(0, rank - 1))
     p.mp -= RPG.fee(p, k, skill.cost)
     if (p.role !== 'Warrior' && !p.flying && k !== 5 && k !== 6) {
@@ -1913,6 +1948,13 @@ export class Realm {
         this.act(p.id, 0, p.locked)
       }
       p.mp = Math.min(limits.mana, p.mp + 4 * dt)
+      if (p.travelCombat) p.travelCombat = Math.max(0, p.travelCombat - dt)
+      if (p.growth.travelWait) {
+        p.growth.travelWait -= dt
+        if (p.growth.travelWait < 1e-8) delete p.growth.travelWait
+      }
+      const attuned = discover(p)
+      if (attuned) this.message(p, 'Waystone Attuned: ' + attuned.name)
       p.recovery = Math.max(0, p.recovery - dt)
       if (!p.recovery) p.hp = Math.min(limits.hp, p.hp + (3 + p.growth.stats[3] * 0.15) * dt)
       if (!p.room && lesson(p) === 'ride' && p.riding >= 0) {

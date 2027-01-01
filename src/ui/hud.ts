@@ -43,7 +43,8 @@ import type { Link } from '../link.ts'
 import { distance, meadow, zone, town } from '../world/land.ts'
 import type { createView } from '../world/view.ts'
 import { icon, portrait, roleIcon } from './icons.ts'
-import { atlasPanel, zoneDetails, cartography } from './map.ts'
+import { denied, stones, type Stone } from '../waystones.ts'
+import { updateStone, atlasPanel, zoneDetails, cartography } from './map.ts'
 
 const tabs = ['bag', 'book', 'map', 'settings'] as const
 type Tab = 'summoning' | 'skills' | 'status' | 'forge' | 'stable' | (typeof tabs)[number]
@@ -443,7 +444,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     travel(target, species[target.speciesId ?? 0]?.name ?? name)
   }
   let refreshBook: ReturnType<typeof book> | undefined
-  function toggle(next?: Tab) {
+  function toggle(next?: Tab, stone?: Stone) {
     if (!veil.hidden) showMenu(false)
     confirmMount = 0
     tab = tab === next ? undefined : next
@@ -458,7 +459,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     set('title', titles[tab])
     const content = $('content')
     content.className = tab
-    if (tab === 'map') atlasPanel(content, h)
+    if (tab === 'map') atlasPanel(content, h, stone)
     panels.open(tab)
     if (tab === 'book')
       content.innerHTML = '<button data-expedition="finder">⚔ Party Dungeons & World Boss Raid</button>'
@@ -680,6 +681,17 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
       if (node.closest('#questLog')) return toggle('book')
       if (b.id === 'autoStatus') return $('auto').click()
       if (b.id === 'routePill' || node.id === 'stopRoute') return navigator.cancel(link.hero)
+      if (b.dataset.waystone) {
+        const s = stones.find((v) => v.id === b.dataset.waystone)
+        if (!s || denied(link.hero, s, !!social.play.duel.match)) return
+        navigator.cancel(link.hero)
+        contractRoute = false
+        if (assist.auto.enabled) assist.auto.toggle(link.hero)
+        view.world.nav.cancel()
+        toggle()
+        link.act('waystone', s.id)
+        return
+      }
       if (b.dataset.travel) {
         contractRoute = false
         const z = zoneDetails(+b.dataset.travel)
@@ -1000,6 +1012,19 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
           if (e.message.includes('+5 stat points')) {
             audio.play('level')
             if (!view.options.reduced) view.options.impact.trigger(true)
+          }
+          if (e.message.startsWith('Arrived at ')) {
+            view.waystones.arrive()
+            audio.play('magic')
+          }
+          if (e.message.startsWith('Waystone Attuned:')) {
+            audio.play('magic')
+            const toast = document.createElement('div')
+            toast.className = 'attunement'
+            toast.textContent = e.message
+            $('guidance').append(toast)
+            window.setTimeout(() => toast.remove(), 2200)
+            continue
           }
           if (/^(Sold |Purchased |Material purchased)/.test(e.message)) audio.play('coin')
           if (/^(Weapon upgraded|ENHANCEMENT|CRAFT )/.test(e.message)) audio.play('forge')
@@ -1368,6 +1393,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
       }
     })
     draw($<HTMLCanvasElement>('radar'), h, link.state, h.yaw, false, route)
+    if (tab === 'map') updateStone($('content'), h, !!social.play.duel.match)
     if (tab === 'map') draw($<HTMLCanvasElement>('atlas'), h, link.state, h.yaw, true, route)
     if (tab) panels.refresh()
     const minute = Math.floor(Date.now() / 60000)
@@ -1380,6 +1406,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     return Math.max(-158, Math.min(158, x))
   }
   return {
+    openStone: (s: Stone) => toggle('map', s),
     movie,
     key,
     social,

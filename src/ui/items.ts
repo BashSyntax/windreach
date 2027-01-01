@@ -1,3 +1,4 @@
+import { compare, upgrade } from './compare.ts'
 import { activeSet, bonusText, classRestriction, gearSet, setSlots } from '../equipment.ts'
 import { closeButton } from './close.ts'
 import * as R from '../progression.ts'
@@ -228,10 +229,10 @@ export function itemSlot(
   attrs: string,
   selected = false,
   lock = locked(h, i),
-  { price, pending }: { price?: number; pending?: string } = {},
+  { price, pending, bagItem }: { price?: number; pending?: string; bagItem?: boolean } = {},
 ) {
   const g = i.gear
-  return `<button type="button" class="tile" aria-label="${i.name}" style="--tone:${frame[i.tier]}" ${attrs} aria-pressed="${selected}">${itemIcon(h, i)}${lock ? '<b>🔒</b>' : ''}${g?.worn ? '<i>E</i>' : ''}${g?.plus || i.qty ? '<u>' + (i.qty ? '×' + i.qty : '+' + g!.plus) + '</u>' : ''}${price ? '<small>' + price + 'G</small>' : ''}${pending ? '<span class="pendingBadge">' + pending + '</span>' : ''}</button>`
+  return `<button type="button" class="tile" aria-label="${i.name}" style="--tone:${frame[i.tier]}" ${attrs} aria-pressed="${selected}">${bagItem && g && upgrade(h, g) ? '<span class="gearUp" aria-label="Upgrade">▲</span>' : ''}${itemIcon(h, i)}${lock ? '<b>🔒</b>' : ''}${g?.worn ? '<i>E</i>' : ''}${g?.plus || i.qty ? '<u>' + (i.qty ? '×' + i.qty : '+' + g!.plus) + '</u>' : ''}${price ? '<small>' + price + 'G</small>' : ''}${pending ? '<span class="pendingBadge">' + pending + '</span>' : ''}</button>`
 }
 function tile(h: Hero, i: Entry, id: number, slot = false) {
   return itemSlot(
@@ -239,6 +240,8 @@ function tile(h: Hero, i: Entry, id: number, slot = false) {
     i,
     `title="${i.name}" data-${slot ? 'slot' : i.gear ? 'piece' : 'stack'}="${slot ? i.type : i.id}"`,
     id === i.id,
+    undefined,
+    { bagItem: !slot },
   )
 }
 export function gearDetails(h: Hero, g: R.Gear) {
@@ -247,7 +250,7 @@ export function gearDetails(h: Hero, g: R.Gear) {
     ? '<b class="classSeal' + (job === h.role ? '' : ' wrong') + '">' + job + ' Only</b>'
     : 'All Classes'
   const set = gearSet(g, h.role)
-  if (!set) return badge
+  if (!set) return badge + compare(h, g)
   const pieces = setSlots.map((_, i) => {
     const piece = R.worn(h, i)
     return !!piece && gearSet(piece, h.role) === set
@@ -255,6 +258,7 @@ export function gearDetails(h: Hero, g: R.Gear) {
   const n = pieces.filter(Boolean).length
   return (
     badge +
+    compare(h, g) +
     `<div class="gearSet"><strong>SET: ${set.name.toUpperCase()} (${n}/3)</strong>
   <div class="setPieces">${setSlots.map((label, i) => '<span class="' + (pieces[i] ? 'lit' : '') + '">' + (pieces[i] ? '✓ ' : '◇ ') + label + '</span>').join('')}</div>
   <div class="${n >= 2 ? 'lit' : ''}">(2) ${bonusText(set.two)}</div>
@@ -306,7 +310,7 @@ function inspect(h: Hero, i: Entry) {
  <p>${i.description}</p>
  ${
    g
-     ? `<div class="bonuses">${diff(g, g.worn ? undefined : current)}<small>${R.breakdown(g)}</small></div>
+     ? `<div class="bonuses">${diff(g)}<small>${R.breakdown(g)}</small></div>
  <div class="choices"><button class="primary" data-${g.worn ? 'remove' : 'wear'}="${g.id}" ${current?.locked ? 'disabled title="Unlock equipped item first"' : !R.compatible(h, g) ? 'disabled title="Wrong class"' : ''}>${g.worn ? 'Unequip' : 'Equip'}</button>
  <button data-enhance="${g.id}" ${g.plus === 10 ? 'disabled' : ''}>Enhance (+${g.plus})</button></div>`
      : action

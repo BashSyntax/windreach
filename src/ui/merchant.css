@@ -186,7 +186,7 @@
   #merchant .waresCopy .classSeal {
     justify-self: start;
   }
-  #merchant .buyInspector:has(.gearSet) .waresInfo {
+  #merchant .buyInspector:has(.gearSet, .gearDelta) .waresInfo {
     max-height: clamp(88px, calc(100dvh - 248px), 156px);
     overflow-y: auto;
     touch-action: pan-y;
@@ -503,5 +503,34 @@
   #merchant .checkout .balance {
     display: grid;
     gap: 3px;
+  }
+}
+
+#merchant .waresInfo:has(.gearDelta) {
+  align-items: flex-start;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+#merchant .waresCopy:has(.gearDelta) {
+  width: 100%;
+}
+#merchant .waresCopy .gearDelta {
+  grid-column: 1/-1;
+}
+#merchant .waresCopy:has(.gearDelta) .offerStats {
+  grid-area: 4/1;
+}
+#merchant .waresCopy .gearDelta strong {
+  color: #ffdf9d;
+  font: 700 11px/1.3 var(--sans);
+}
+#merchant .waresCopy .gearDelta strong.down {
+  color: #ff9387;
+}
+@media (max-width: 590px) {
+  #merchant .buyInspector:has(.gearDelta) .waresInfo {
+    max-height: 23dvh;
+    overflow-y: auto;
+    touch-action: pan-y;
   }
 }

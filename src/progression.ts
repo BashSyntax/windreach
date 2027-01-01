@@ -59,7 +59,11 @@ export const initialGrowth = (legacy = false) => ({
   pending: [] as Gear[],
   supplies: [0, 0, 0],
 })
-export type Growth = ReturnType<typeof initialGrowth>
+// The SQL starter snapshot predates Waystones. Keep its wire format valid.
+export type Growth = ReturnType<typeof initialGrowth> & {
+  unlockedWaystones?: string[]
+  travelWait?: number
+}
 export const points = (p: Profile) => (p.level - 1) * 5 - p.growth.stats.reduce((a, b) => a + b, 0)
 // The last worn entry in inventory order wins, matching migration 008.
 export function sanitizeEquipment(p: Profile) {
@@ -100,6 +104,10 @@ export function addGear(p: Profile, slot: number, level: number, tier: number, w
 export function restoreGrowth(p: Profile, old?: Growth) {
   if (old) {
     p.growth = structuredClone(old)
+    p.growth.unlockedWaystones = [
+      ...new Set(['haven', ...(Array.isArray(old.unlockedWaystones) ? old.unlockedWaystones : [])]),
+    ]
+    if (!Number.isFinite(old.travelWait) || !(old.travelWait! > 0)) delete p.growth.travelWait
     sanitizeEquipment(p)
     return
   }

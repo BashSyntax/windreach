@@ -1,3 +1,4 @@
+import { showcase } from './showcase.ts'
 import * as T from 'three'
 import { classInfo, roles, validName, type Role } from '../classes.ts'
 import { knight } from '../world/models.ts'
@@ -38,7 +39,7 @@ export async function chooseCharacter(storage: StorageProvider, initial?: Partia
   const el = document.createElement('section')
   el.id = 'creation'
   document.body.append(el)
-  el.innerHTML = `<div class="atelier"><section class="preview"><h1>Windreach</h1><small>◆　 D R A G O N　 R E A L M S　 ◆</small><canvas></canvas><b id="archetype"></b></section>
+  el.innerHTML = `<div class="atelier"><section class="preview"><h1>Windreach</h1><small>◆　 D R A G O N　 R E A L M S　 ◆</small><canvas></canvas><footer><b id="archetype"></b><button type="button" id="previewSkill">↻ Preview Skill</button></footer></section>
  <form><small>✦　 SANCTUARY HAVEN</small><h2>${claim ? 'Claim your name' : 'Create your hero'}</h2>
  <div id="saved"></div><div id="roles">${roles.map((r) => '<button type="button" data-role="' + r + '">' + r + '</button>').join('')}</div>
  <p id="identity"></p><div id="bars"></div>
@@ -52,7 +53,7 @@ export async function chooseCharacter(storage: StorageProvider, initial?: Partia
   })
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(33, 1, 0.1, 30)
-  camera.position.set(0, 1.68, 5.4)
+  camera.position.set(0, 1.68, 6.45)
   camera.lookAt(0, 1.18, 0)
   scene.add(new T.HemisphereLight(0xfff3da, 0x89a4df, 2))
   const light = new T.DirectionalLight(0xffefcf, 2.6)
@@ -76,6 +77,7 @@ export async function chooseCharacter(storage: StorageProvider, initial?: Partia
   const resize = new ResizeObserver(() => {
     const { clientWidth: w, clientHeight: h } = renderer.domElement
     camera.aspect = w / Math.max(h, 1)
+    camera.zoom = Math.min(1, camera.aspect / 1.12)
     camera.updateProjectionMatrix()
     renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
     renderer.setSize(w, h, false)
@@ -85,7 +87,31 @@ export async function chooseCharacter(storage: StorageProvider, initial?: Partia
     model = knight(role),
     start = performance.now()
   scene.add(model.root)
+  const pose = showcase(scene),
+    canvas = renderer.domElement
+  let yaw = 0,
+    x = 0,
+    y = 0,
+    base = 0
+  function replay() {
+    start = performance.now()
+    yaw = 0
+  }
+  $('#previewSkill').onclick = replay
+  canvas.onpointerdown = (e) => {
+    canvas.setPointerCapture(e.pointerId)
+    x = e.clientX
+    y = e.clientY
+    base = yaw
+  }
+  canvas.onpointermove = (e) => {
+    if (canvas.hasPointerCapture(e.pointerId)) yaw = base + (e.clientX - x) * 0.016
+  }
+  canvas.onpointerup = (e) => {
+    if (Math.hypot(e.clientX - x, e.clientY - y) < 6) replay()
+  }
   function select(r: Role) {
+    replay()
     if (r !== role) {
       scene.remove(model.root)
       disposeTree(model.root)
@@ -94,6 +120,9 @@ export async function chooseCharacter(storage: StorageProvider, initial?: Partia
       start = performance.now()
     }
     role = r
+    const tall = role === 'Mage' || role === 'Warrior'
+    camera.position.z = role === 'Mage' ? 7.45 : tall ? 6.9 : 6.45
+    camera.lookAt(0, tall ? 1.44 : 1.18, 0)
     const info = classInfo[role]
     el.style.setProperty('--hue', info.color)
     $('#archetype').textContent = info.title
@@ -113,8 +142,9 @@ export async function chooseCharacter(storage: StorageProvider, initial?: Partia
   let first = true
   renderer.setAnimationLoop((now) => {
     const t = (now - start) / 1000
-    model.root.rotation.y = Math.PI - 0.5 + t * 0.32
-    model.animate(t, 1 / 60, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 1)
+    const phase = pose(model, role, Math.max(0, t), yaw)
+    if (canvas.dataset.action !== (phase === 1 ? 'idle' : role))
+      canvas.dataset.action = phase === 1 ? 'idle' : role
     renderer.render(scene, camera)
     if (first && renderer.domElement.width > 0) {
       first = false

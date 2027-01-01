@@ -407,3 +407,137 @@
     padding: 4px 8px;
   }
 }
+:is(#hud, #merchant, #trade) .gearDelta {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 135px), 1fr));
+  gap: 2px 5px;
+  font:
+    600 11px/1.4 Inter,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+  padding: 6px;
+  margin: 5px 0;
+  background: #0c1119db;
+  border: 1px solid #92724980;
+  border-radius: 5px;
+  white-space: normal;
+}
+:is(#hud, #merchant, #trade) .gearDelta strong {
+  grid-column: 1/-1;
+  color: #ffd987;
+  font:
+    700 11px/1.4 Inter,
+    sans-serif;
+}
+:is(#hud, #merchant, #trade) .gearDelta .up {
+  color: #62ecae;
+}
+:is(#hud, #merchant, #trade) .gearDelta .same {
+  color: #a5b1bf;
+}
+:is(#hud, #merchant, #trade) .gearDelta .down {
+  color: #ff9387;
+}
+#hud .tile .gearUp {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  color: #63ffbb;
+  font: bold 9px/10px Inter;
+  background: #092922;
+  border-radius: 3px;
+  width: 10px;
+}
+#hud .gridBag .tile:has(.gearUp) svg {
+  width: 50%;
+  height: 50%;
+  left: 29%;
+  top: 25%;
+}
+#hud .gridBag .tile:has(.gearUp) b {
+  right: 1px;
+  left: auto;
+}
+#hud .gridBag .tile:has(.gearUp) u {
+  font-size: 9px;
+  line-height: 10px;
+  padding: 0 2px;
+}
+
+#hud .attunement {
+  background: #13141bed;
+  border: 1px solid #ca9d57;
+  color: #ffe3a5;
+  font: 600 12px/1.3 Inter;
+  text-align: center;
+  border-radius: 6px;
+  padding: 5px;
+  pointer-events: none;
+}
+
+#trade .details:has(.gearDelta) {
+  max-height: clamp(80px, 23vh, 186px);
+  overflow-y: auto;
+  touch-action: pan-y;
+}
+#merchant .inspector .classSeal.wrong {
+  color: #ff9e82;
+}
+@media (max-height: 500px) {
+  #hud .itemInfo:has(.gearDelta) .frameArt {
+    width: 46px;
+    margin: 6px auto;
+  }
+  :is(#hud, #merchant, #trade) .gearDelta {
+    font-size: 10px;
+    padding: 4px;
+    line-height: 1.28;
+    gap: 1px 6px;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 120px), 1fr));
+  }
+}
+#hud #zoneNotes .stoneCard {
+  border: 1px solid #98723e;
+  background: radial-gradient(ellipse at top, #50361877, transparent), #110d0a;
+  border-radius: 8px;
+  padding: clamp(7px, 1.5vh, 18px);
+  text-align: center;
+  color: var(--ivory);
+}
+#hud #zoneNotes .stoneCard h3 {
+  margin: 4px 0;
+  color: #ffe3ac;
+  font: 700 clamp(13px, 1.4vw, 18px) var(--serif);
+}
+#hud .stoneCard svg {
+  display: block;
+  margin: auto;
+  width: 48px;
+  height: 48px;
+  filter: drop-shadow(0 0 8px #37cee488);
+  color: #83fbff;
+}
+#hud .stoneCard.dormant svg {
+  filter: none;
+  color: #8496ac;
+}
+#hud #zoneNotes .stoneCard p:last-child {
+  color: #ffdd95;
+  font-weight: 700;
+}
+#hud .atlasKey [data-waystone]:disabled {
+  background: #291e15;
+  color: #e4c49d;
+  opacity: 1;
+}
+@media (max-height: 480px) {
+  #hud .stoneCard svg {
+    width: 23px;
+    height: 23px;
+  }
+  #hud #zoneNotes .stoneCard p {
+    font-size: 11px;
+    line-height: 1.24;
+  }
+}
