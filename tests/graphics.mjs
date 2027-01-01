@@ -118,8 +118,12 @@ export async function verifyGraphics(page, target) {
   })
   await page.click('#close')
   await open()
-  assert.match(await page.innerText('#appInstall'), /Share .* Add to Home Screen/)
+  assert.equal(await page.innerText('#installApp'), 'Add to Home Screen')
+  await page.click('#installApp')
+  assert.match(await page.innerText('#installGuide'), /Share .*Safari/)
+  assert.match(await page.innerText('#installGuide'), /Add to Home Screen/)
   if (width === 390) await shot('ios')
+  await page.click('#installGuide button.primary')
   await page.click('#close')
   await page.waitForFunction(() => /^[0-9]+ FPS$/.test(document.querySelector('#fpsCounter').textContent))
   const hud =

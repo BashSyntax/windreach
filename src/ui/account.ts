@@ -1,3 +1,4 @@
+import { showInstall } from '../pwa.ts'
 import type { SupabaseStorageProvider } from '../backend/storage.ts'
 import { roles, validName, type Role } from '../classes.ts'
 import { roster as mounts } from '../mounts.ts'
@@ -135,7 +136,8 @@ export async function accountGate(store: SupabaseStorageProvider): Promise<Role>
      <button class="primary" id="guestPlay" type="button" disabled>✦　Play Instantly (Guest)</button>
    </div>
    <p>Bind an email later in Settings to play across devices.</p>
- </form>`
+ </form><button type="button" id="gateInstall" hidden></button>`
+      showInstall()
       const form = box.querySelector('form')!,
         { pass, email } = wire(form),
         out = form.querySelector('output')!,

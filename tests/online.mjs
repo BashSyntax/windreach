@@ -10,6 +10,7 @@ import { verifyCinema, seedCinema } from './cinema.mjs'
 import { verifyGates } from './gates.mjs'
 import { seedEquipment, verifyEquipment } from './gearUI.mjs'
 import { verifyHud } from './hud.mjs'
+import * as install from './install.mjs'
 import { simulateTurnstile, verifyAuth } from './turnstile.mjs'
 import { seedRewards, verifyRewards, verifyTracker, closeReward } from './questRewards.mjs'
 import { verifyMounts } from './mountShowcase.mjs'
@@ -23,9 +24,10 @@ import { join } from 'node:path'
 import assert from 'node:assert/strict'
 const outDir = mkdtempSync(join(tmpdir(), 'wind-online-'))
 mkdirSync('playtest', { recursive: true })
+const installOnly = process.argv.includes('--install')
 const graphicsOnly = process.argv.includes('--graphics')
 const waystonesOnly = process.argv.includes('--waystones')
-const port = graphicsOnly ? 4382 : waystonesOnly ? 4381 : 4373
+const port = installOnly ? 4383 : graphicsOnly ? 4382 : waystonesOnly ? 4381 : 4373
 const base = 'http://127.0.0.1:' + port
 const authOnly = process.argv.includes('--auth')
 const missing = authOnly && process.argv.includes('--no-site-key')
@@ -108,7 +110,7 @@ try {
   const receiptsOnly = process.argv.includes('--receipts')
   const cinemaOnly = process.argv.includes('--cinema')
   const equipmentOnly = process.argv.includes('--equipment')
-  const hudOnly = graphicsOnly || process.argv.includes('--hud')
+  const hudOnly = installOnly || graphicsOnly || process.argv.includes('--hud')
   const geared = hudOnly && process.argv.includes('--geared')
   const gatesOnly = process.argv.includes('--gates')
   const rewardsOnly = process.argv.includes('--rewards')
@@ -134,7 +136,11 @@ try {
               : [1280, 844]
   const authWidths = missing || blocked ? [390] : [1280, 844, 568, 390, 360, 320]
   for (const width of authOnly ? authWidths : widths) {
-    if (graphicsOnly && process.env.WIDTHS && !process.env.WIDTHS.split(',').includes(String(width)))
+    if (
+      (installOnly || graphicsOnly) &&
+      process.env.WIDTHS &&
+      !process.env.WIDTHS.split(',').includes(String(width))
+    )
       continue
     const mobile = width !== 1280,
       area = ridge ? regions[widths.indexOf(width)] : undefined,
@@ -508,6 +514,7 @@ try {
     }
     const click = (s) => page.locator(s).first().click()
     try {
+      if (installOnly) await install.beforeBoot(page, width)
       await page.goto(base)
       await page.waitForSelector('#bootSize')
       assert.ok((await page.locator('#bootSize').innerText()).replaceAll(',', '').includes(String(total)))
@@ -520,6 +527,7 @@ try {
         await page.close()
         continue
       }
+      if (installOnly) await install.testGate(page, width)
       await snap('gate')
       await click('#accountGate .authTabs button:last-child')
       await click('#signIn')
@@ -641,6 +649,14 @@ try {
         continue
       }
       if (hudOnly) {
+        if (installOnly) {
+          await install.testMenu(page, width)
+          assert.deepEqual(errors, [])
+          if (!process.argv.includes('--hud')) {
+            await page.close()
+            continue
+          }
+        }
         if (geared) {
           const equipped = await page.evaluate(() =>
             window

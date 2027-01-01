@@ -15,7 +15,7 @@ export function displaySettings(host: HTMLElement, view: ReturnType<typeof creat
   section.id = 'graphics'
   section.innerHTML = `<div class="graphicsTitle"><h3>Graphics &amp; Performance</h3><span id="custom" hidden>Custom</span></div>
     <div id="qualityControls"></div>
-    <div id="displayApp"><h3>App / Display</h3><div role="status" id="appInstall"></div></div>`
+    <div id="displayApp"><h3>App &amp; Display</h3><div role="status" id="appInstall"></div></div>`
   host.prepend(section)
   const controls = section.querySelector('#qualityControls')!
   const refresh: (() => void)[] = []

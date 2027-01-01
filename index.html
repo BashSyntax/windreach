@@ -2,6 +2,24 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <script id="wr-install-capture">
+      // Capture one-shot browser events before the manifest, game bundle or login UI loads.
+      ;(() => {
+        const state = (window.__wrInstall = { pending: null, installed: false, toast: false })
+        const notify = () => window.dispatchEvent(new Event('wr-install-change'))
+        window.addEventListener('beforeinstallprompt', (event) => {
+          event.preventDefault()
+          if (state.installed) return
+          state.pending = event
+          notify()
+        })
+        window.addEventListener('appinstalled', () => {
+          state.pending = null
+          state.installed = state.toast = true
+          notify()
+        })
+      })()
+    </script>
     <meta
       name="viewport"
       content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no,viewport-fit=cover"

@@ -1,3 +1,4 @@
+import { showInstall } from '../pwa.ts'
 import { displaySettings, fpsMeter } from './graphics.ts'
 import { AudioEngine } from '../audio/audioEngine.ts'
 import { crossing, levels } from '../world/gates.ts'
@@ -163,9 +164,10 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
   <div id="chat"><div id="messages"></div>
     <form id="chatForm" hidden action="javascript:void(0)" autocomplete="off"><input hidden id="entry" enterkeyhint="send" autocorrect="off" maxlength="160" placeholder="Message the realm…" aria-label="Realm chat"><button type="submit" id="chatSend">Send</button>${closeButton('Close chat', 'id="chatClose"')}</form>
   </div>
-  <div id="veil" hidden><section id="drawer" role="dialog" aria-label="Quick Menu"><header>✦　Quick Menu　✦${closeButton('Close menu', 'id="closeMenu"')}</header><div>${drawer}</div><footer><button id="summoningKey" data-tab="summoning">Summon <b id="summoningCount"></b></button><button id="expeditionKey" data-expedition="finder">Dungeons · Raid</button></footer></section></div>
+  <div id="veil" hidden><section id="drawer" role="dialog" aria-label="Quick Menu"><header>✦　Quick Menu　✦${closeButton('Close menu', 'id="closeMenu"')}</header><div>${drawer}</div><footer><button id="summoningKey" data-tab="summoning">Summon <b id="summoningCount"></b></button><button id="expeditionKey" data-expedition="finder">Dungeons · Raid</button><button type="button" id="menuInstall" hidden></button></footer></section></div>
   <button hidden id="smithKey" data-tab="forge"></button><aside hidden id="reveal"></aside>
     <div id="overlay" hidden><section id="panel" role="dialog" aria-modal="true" aria-labelledby="title"><header><h2 id="title"></h2>${closeButton('Close', 'id="close"')}</header><article id="content"></article></section></div>`
+  showInstall()
   new FullscreenManager(view.resize, signal)
   const payouts = questRewards(signal, () => view.options.reduced)
   const movie = cinema(link, view, signal, payouts.resume, () => modal())
