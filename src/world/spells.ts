@@ -1,3 +1,4 @@
+import { trailColor } from './weapon.ts'
 import * as T from 'three'
 import { feathered } from './archery.ts'
 import { Batch } from './mesh.ts'
@@ -32,6 +33,7 @@ export function spells(scene: T.Scene) {
   const orientation = new T.Quaternion()
   const slots = Array.from({ length: 32 }, () => ({
     age: 100,
+    plus: 0,
     skill: 0,
     stage: 0,
     empowered: false,
@@ -60,6 +62,7 @@ export function spells(scene: T.Scene) {
       const s = slots[cursor++ % slots.length]
       s.age = 0
       s.skill = e.skill
+      s.plus = p.growth.gear.find((g) => g.slot === 0 && g.worn)?.plus ?? 0
       s.stage = e.stage ?? 1
       s.empowered = e.talent === 'deadeye'
       s.split = e.talent === 'split'
@@ -436,15 +439,17 @@ export function spells(scene: T.Scene) {
             const size = (power ? 0.115 : s.stage === 2 ? 0.084 : 0.058) * (1 - j / 9)
             color
               .setHex(
-                s.empowered
-                  ? j % 2
-                    ? 0xffb322
-                    : 0xffed83
-                  : s.split
-                    ? 0x44ffad
-                    : power && j % 2
-                      ? 0xffbd42
-                      : 0x6fffff,
+                s.plus >= 5
+                  ? trailColor(s.plus, j)
+                  : s.empowered
+                    ? j % 2
+                      ? 0xffb322
+                      : 0xffed83
+                    : s.split
+                      ? 0x44ffad
+                      : power && j % 2
+                        ? 0xffbd42
+                        : 0x6fffff,
               )
               .multiplyScalar(1.9 - j * 0.18)
             if (mesh.count < 1024) {
@@ -482,19 +487,21 @@ export function spells(scene: T.Scene) {
             }
             color
               .setHex(
-                j === 0
-                  ? 0xe6feff
-                  : k === 1
-                    ? j < 4
-                      ? 0xff9621
-                      : 0xf52d09
-                    : k === 7
+                s.plus >= 5
+                  ? trailColor(s.plus, j)
+                  : j === 0
+                    ? 0xe6feff
+                    : k === 1
                       ? j < 4
-                        ? 0xffb129
-                        : 0xa535ff
-                      : i || j > 4
-                        ? 0x3722ca
-                        : 0x008bff,
+                        ? 0xff9621
+                        : 0xf52d09
+                      : k === 7
+                        ? j < 4
+                          ? 0xffb129
+                          : 0xa535ff
+                        : i || j > 4
+                          ? 0x3722ca
+                          : 0x008bff,
               )
               .multiplyScalar(j === 0 ? 1.8 : 0.8)
           }

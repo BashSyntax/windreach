@@ -826,58 +826,28 @@ button.wr-close-btn:is(:hover, :active, :focus-visible) {
   }
 }
 
-/* Locked clicks pick the centre of the world, free clicks keep their screen coordinates. */
-.mouseLook #hud::after {
-  content: '';
-  position: absolute;
-  inset: 50% auto auto 50%;
-  translate: -50% -50%;
-  width: 4px;
-  height: 4px;
-  border: 1px solid #fff4d4;
-  border-radius: 50%;
-  box-shadow: 0 0 2px 1px #181008aa;
-  pointer-events: none;
+#pad,
+#stick,
+#dock button {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
-.mouseLook #menuKey span {
-  font-size: 0;
+#pad:not(.steering) #stick i {
+  transition: transform 105ms ease-out;
 }
-.mouseLook #menuKey span::after {
-  content: 'Alt';
-  font-size: 11px;
-}
-#cursorHint {
-  display: none;
-}
-@media (pointer: fine) and (min-width: 961px) and (min-height: 541px) {
-  #mapTools > div {
-    position: relative;
-  }
-  #cursorHint {
-    position: absolute;
-    top: calc(100% + 7px);
-    right: 0;
-    display: block;
-    padding: 4px 9px;
-    white-space: nowrap;
-    border: var(--frame);
-    border-radius: 999px;
-    background: var(--surface);
-    font: 600 11px/1.3 var(--sans);
-    color: var(--ivory);
-    pointer-events: none;
-  }
-  #cursorHint:not(.visible) {
-    opacity: 0;
+@media (pointer: coarse), (max-width: 960px), (max-height: 540px) {
+  /* Preserve the touch target floor in the row between the pad and the combat dock. */
+  #hudBase #controls button {
+    min-width: 38px;
+    min-height: 38px;
   }
 }
 
 /* The hidden/open attributes still change synchronously. Discrete display
    transitions preserve the outgoing frame without delaying the next input. */
 @media (prefers-reduced-motion: no-preference) {
-  body:not(.calm) #cursorHint {
-    transition: opacity 150ms ease-out;
-  }
   body:not(.calm) :is(#overlay, #veil, #finder, #social, .popup, dialog:not(#questReward, #ritual)) {
     --panel-time: 180ms;
     transition: opacity var(--panel-time) ease-out;
@@ -899,5 +869,21 @@ button.wr-close-btn:is(:hover, :active, :focus-visible) {
     body:not(.calm) :is(#overlay, #veil, #finder, #social, .popup, dialog:not(#questReward, #ritual)) {
       opacity: 0;
     }
+  }
+}
+@media (min-width: 580px) {
+  #hud #veil #drawer:has(#petsKey) {
+    width: min(542px, 96%);
+  }
+  #drawer > div {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+@media (max-width: 579px) {
+  #drawer > div {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #drawer > div button {
+    height: clamp(54px, 10dvh, 80px);
   }
 }

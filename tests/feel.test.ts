@@ -7,7 +7,8 @@ import { floorAt } from '../src/world/land.ts'
 import { Bird } from '../src/world/haven.ts'
 import { townActor } from '../src/world/townsfolk.ts'
 import { knight } from '../src/world/models.ts'
-import { mouseLook } from '../src/ui/mouseLook.ts'
+import { readdirSync, readFileSync } from 'node:fs'
+import { joystick, actionPad } from '../src/ui/pointerControls.ts'
 import { frameExhibit } from '../src/ui/stage.ts'
 
 const rates = [30, 60, 144]
@@ -301,127 +302,141 @@ test('Mount framing stays centred on the orbit axis for all thirteen exhibits an
     }
 })
 
-test('Mouse lock handles delayed browser replies, rapid Alt taps, UI, blur and manual Escape', () => {
-  // No real pointer lock in Node. Dispatch acknowledgements separately from
-  // requests to cover both synchronous and deferred browser transitions.
-  const keyboard = new EventTarget()
-  let requests = 0,
-    exits = 0,
-    dismissed = 0,
-    menu = false,
-    dx = 0
-  const canvas = Object.assign(new EventTarget(), {
-    requestPointerLock() {
-      requests++
+test('World input is pointer-lock free', () => {
+  for (const file of readdirSync('src', { recursive: true, encoding: 'utf8' }))
+    if (file.endsWith('.ts'))
+      assert.doesNotMatch(
+        readFileSync('src/' + file, 'utf8'),
+        /requestPointerLock|pointerlockchange|exitPointerLock/i,
+      )
+})
+test('Isolated pad ownership, radial clamping, invalid samples and release paths', () => {
+  const signal = new AbortController().signal
+  let width = 92,
+    left = 60,
+    capture = 0
+  const pad = Object.assign(new EventTarget(), {
+    classList: { add() {}, remove() {} },
+    setPointerCapture(id: number) {
+      capture = id
     },
-  })
-  const doc = Object.assign(new EventTarget(), {
-    pointerLockElement: null as typeof canvas | null,
-    hasFocus: () => true,
-    hidden: false,
-    exitPointerLock() {
-      exits++
+    hasPointerCapture(id: number) {
+      return id === capture
     },
-    body: { classList: { toggle() {}, remove() {} } },
-  })
-  const hints: boolean[] = []
-  const key = (type: string, code: string, options = {}) =>
-    keyboard.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), { code }, options))
-  function alt() {
-    assert.equal(key('keydown', 'AltLeft'), false)
-    assert.equal(key('keydown', 'AltLeft', { repeat: true }), false)
-    key('keydown', 'KeyW', { repeat: true, altKey: true })
-    assert.equal(key('keyup', 'AltLeft'), false)
-  }
-  function acknowledge(locked: boolean) {
-    doc.pointerLockElement = locked ? canvas : null
-    doc.dispatchEvent(new Event('pointerlockchange'))
-  }
-  const controller = new AbortController()
-  const globals = { window: keyboard, document: doc, matchMedia: () => ({ matches: true }) }
-  const originals = Object.keys(globals).map(
-    (key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const,
+    releasePointerCapture() {
+      capture = 0
+    },
+    getBoundingClientRect: () => ({ width, height: 92, left, top: 200 }),
+    querySelector: () => ({ style: {} }),
+  }) as unknown as HTMLElement
+  let vector = [0, 0]
+  const controller = joystick(
+    pad,
+    pad,
+    signal,
+    () => true,
+    (x, y) => (vector = [x, y]),
   )
-  try {
-    Object.assign(globalThis, globals)
-    const mouse = mouseLook(
-      canvas as unknown as HTMLCanvasElement,
-      controller.signal,
-      () => menu,
-      () => {
-        menu = false
-        dismissed++
-      },
-      (x) => {
-        dx += x
-      },
-      (locked) => hints.push(locked),
-    )
-    mouse.sync()
-    mouse.sync()
-    assert.equal(requests, 1)
-    assert.deepEqual(hints, [])
-    acknowledge(true)
-    assert.deepEqual(hints, [true])
-    canvas.dispatchEvent(Object.assign(new Event('mousemove'), { movementX: 12, movementY: 0 }))
-    assert.equal(dx, 12)
-    key('keydown', 'AltLeft')
-    key('keydown', 'KeyH')
-    key('keyup', 'AltLeft')
-    assert.equal(exits, 0)
-    alt()
-    alt()
-    assert.equal(exits, 1)
-    acknowledge(false)
-    mouse.sync()
-    assert.equal(requests, 2)
-    menu = true
-    acknowledge(true)
-    assert.equal(exits, 2)
-    acknowledge(false)
-    mouse.sync()
-    alt()
-    assert.ok(!menu && dismissed === 2)
-    mouse.sync()
-    assert.equal(requests, 2)
-    alt()
-    acknowledge(true)
-    keyboard.dispatchEvent(new Event('blur'))
-    assert.equal(exits, 3)
-    acknowledge(false)
-    mouse.sync()
-    acknowledge(true)
-    acknowledge(false) // browser-owned escape
-    mouse.sync()
-    key('keydown', 'KeyW')
-    assert.equal(requests, 4)
-    alt()
-    assert.equal(requests, 5)
-    doc.dispatchEvent(new Event('pointerlockerror'))
-    mouse.sync()
-    assert.equal(requests, 5)
-    key('keydown', 'KeyW')
-    assert.equal(requests, 6)
-    acknowledge(true)
-    assert.ok(key('keydown', 'Backquote', { shiftKey: true }))
-    assert.ok(key('keydown', 'Backquote', { isComposing: true }))
-    assert.equal(exits, 3)
-    assert.equal(key('keydown', 'Backquote'), false)
-    assert.equal(key('keydown', 'Backquote', { repeat: true }), false)
-    acknowledge(false)
-    assert.equal(hints.at(-1), false)
-    assert.equal(requests, 6)
-    key('keydown', 'Backquote')
-    assert.equal(requests, 7)
-    acknowledge(true)
-    assert.equal(hints.at(-1), true)
-    controller.abort()
-    assert.equal(exits, 5)
-  } finally {
-    controller.abort()
-    for (const [key, descriptor] of originals) {
-      if (descriptor) Object.defineProperty(globalThis, key, descriptor)
-      else Reflect.deleteProperty(globalThis, key)
+  const emit = (type: string, id = 1, x = 106, y = 246) =>
+    pad.dispatchEvent(Object.assign(new Event(type), { pointerId: id, button: 0, clientX: x, clientY: y }))
+  emit('pointerdown', 1, 0, 0)
+  assert.equal(capture, 0)
+  width = 0
+  emit('pointerdown')
+  assert.equal(capture, 0)
+  width = 92
+  for (const end of ['pointerup', 'pointercancel', 'lostpointercapture', 'blur']) {
+    const cx = left + 46
+    emit('pointerdown', 1, cx, 246)
+    assert.equal(capture, 1)
+    emit('pointermove', 1, cx + 1, 246)
+    assert.deepEqual(vector, [0, 0])
+    for (const [x, y] of [
+      [0, 1],
+      [0, -1],
+      [1, 0],
+      [-1, 0],
+      [1, -1],
+    ]) {
+      emit('pointermove', 1, cx + 60 * x, 246 - 60 * y)
+      const len = Math.hypot(x, y)
+      close(vector[0], x / len)
+      close(vector[1], y / len)
+      const before = vector
+      emit('pointermove', 1, 0, 0)
+      emit('pointerdown', 2)
+      emit('pointermove', 2, 1, 1)
+      emit('pointerup', 2)
+      assert.equal(vector, before)
+    }
+    if (end === 'blur') controller.reset()
+    else emit(end)
+    assert.equal(controller.owns(1), false)
+    assert.deepEqual(vector, [0, 0])
+    left += 100
+  }
+})
+
+test('Finger 2 activates every ride and combat control on press while finger 1 walks', () => {
+  const signal = new AbortController().signal
+  class Control extends EventTarget {
+    id = ''
+    disabled = false
+    closest() {
+      return this
+    }
+    querySelector() {
+      return { style: {} }
+    }
+    getBoundingClientRect() {
+      return { left: 10, top: 10, width: 92, height: 92 }
+    }
+    classList = { add() {}, remove() {} }
+    setPointerCapture() {}
+    hasPointerCapture() {
+      return false
+    }
+    send(type: string, pointerId: number) {
+      this.dispatchEvent(
+        Object.assign(new Event(type), { pointerId, clientX: 56, clientY: 19, button: 0, detail: 1 }),
+      )
     }
   }
+  const pad = new Control(),
+    dock = new Control(),
+    fired: string[] = []
+  let y = 0
+  const base = pad as unknown as HTMLElement
+  joystick(
+    base,
+    base,
+    signal,
+    () => true,
+    (_, z) => (y = z),
+  )
+  const buttons = actionPad(dock as unknown as HTMLElement, signal, (b) => fired.push(b.id))
+  pad.send('pointerdown', 1)
+  for (const [id, key] of [
+    ['Mount'],
+    ['jump', 'Space'],
+    ['lower', 'KeyC'],
+    ['boost', 'ShiftLeft'],
+    ['Mount Skill'],
+    ['Dismount'],
+    ['Jump'],
+    ['Basic Attack'],
+    ['Skills'],
+  ]) {
+    dock.id = id
+    dock.send('pointerdown', 2)
+    assert.equal(fired.shift(), id)
+    if (key) assert.ok(buttons.has(key))
+    dock.send('pointerup', 2)
+    if (key) assert.ok(!buttons.has(key))
+    dock.send('click', 2)
+    assert.equal(fired.length, 0)
+    assert.equal(y, 1)
+  }
+  pad.send('pointerup', 1)
+  assert.equal(y, 0)
 })

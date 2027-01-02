@@ -1,3 +1,5 @@
+import { jobFor, jobName, levelQuests, trial, mentors, companion, ascension } from '../advancement.ts'
+import { mentorPanel } from './advancement.ts'
 import { showInstall } from '../pwa.ts'
 import { displaySettings, fpsMeter } from './graphics.ts'
 import { AudioEngine } from '../audio/audioEngine.ts'
@@ -52,13 +54,24 @@ import { denied, stones, type Stone } from '../waystones.ts'
 import { updateStone, atlasPanel, zoneDetails, cartography } from './map.ts'
 
 const tabs = ['bag', 'book', 'map', 'settings'] as const
-type Tab = 'pets' | 'summoning' | 'skills' | 'status' | 'forge' | 'stable' | (typeof tabs)[number]
+type Tab =
+  | 'master'
+  | 'caretaker'
+  | 'pets'
+  | 'summoning'
+  | 'skills'
+  | 'status'
+  | 'forge'
+  | 'stable'
+  | (typeof tabs)[number]
 const titles = {
   skills: 'Skill mastery',
   status: 'Hero status',
   forge: 'Blacksmith forge',
   stable: 'Mount collection',
-  pets: 'Companion Pets',
+  pets: 'PETS',
+  master: mentors[1].name,
+  caretaker: mentors[0].name,
   summoning: 'Mount Summon',
   bag: 'Inventory',
   book: 'Quest journal',
@@ -70,6 +83,7 @@ const menu = [
   ['bag', 'Inventory', 'B', 'bag'],
   ['skills', 'Skills', 'K', 'stars'],
   ['stable', 'Mounts', 'V', 'horse'],
+  ['pets', 'Pets', 'Y', 'paw'],
   ['book', 'Quests', 'J', 'book'],
   ['social', 'Social', 'O', 'party'],
   ['map', 'World Map', 'M', 'map'],
@@ -142,7 +156,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
    <div id="mapTools">
      <div><button id="movieMode" aria-label="Movie Mode" aria-keyshortcuts="Alt+H" title="Movie Mode · Alt + H">${icon('cinema')}</button><button id="menuKey" aria-label="Menu" aria-controls="drawer" aria-expanded="false">☰<span>Menu</span></button>
        <small id="online" title="Online players"></small><small id="fpsCounter" hidden></small>
-       <small id="cursorHint" role="status"></small></div>
+       </div>
      <button id="mini" aria-label="Open world map" data-tab="map"><canvas id="radar" width="342" height="342"></canvas>${dial}<strong>N</strong><span id="clock">${icon('sun')}<b></b></span></button>
    </div>
   </div>
@@ -158,6 +172,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     </div>
     <div id="dock">
       <div id="quick">${quick}</div>
+      <button id="petQuick" hidden aria-keyshortcuts="U" aria-pressed="false">Pet [U]</button>
       <div id="mountBar"></div>
       <div id="touch">
         <button id="boost" class="plate" aria-label="Boost" title="Boost · Shift">${icon('boost')}<kbd>Shift</kbd></button>
@@ -186,7 +201,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     $('foldQuest').setAttribute('aria-label', folded ? 'Expand quest' : 'Collapse quest')
   }
   const expeditions = expeditionUI(link, signal, () => !!social.play.duel.match)
-  const assist = assistUI(link, view, signal, expeditions.open)
+  const assist = assistUI(link, view, signal, expeditions.open, speak)
   let banner = 0
   let returnToHub = false
   const navigator = new QuestNavigator(assist.auto, {
@@ -347,6 +362,45 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     item.addEventListener('animationend', () => item.remove(), { once: true })
   }
   const petUI = petPanel($('content'), signal, (command) => link.act('pet', command))
+  let preferredPet = link.hero.activePetId ?? 'ember'
+  function togglePet() {
+    const h = link.hero
+    if (tab === 'pets') return petUI.summon(h)
+    if (modal() || !h.ownedPets?.length) return
+    link.act(
+      'pet',
+      h.activePetId ? 'dismiss' : h.ownedPets.includes(preferredPet) ? preferredPet : h.ownedPets[0],
+    )
+  }
+  let afterReward = ''
+  $('questReward').addEventListener(
+    'close',
+    () => {
+      if (afterReward === companion.id) {
+        notify('Auto-Loot · Your pet gathers nearby drops. Toggle in Pets [Y].')
+        $('notifications').lastElementChild?.classList.add('petReward')
+      }
+      if (afterReward === ascension.id) {
+        view.ascend()
+        audio.play('level')
+      }
+      afterReward = ''
+    },
+    { signal },
+  )
+  function speak(index: number): void {
+    const h = link.hero
+    const id = index === 0 ? companion.id : ascension.id
+    const q = levelQuests(h).find((row) => row.id === id)
+    if (!q)
+      return notify(
+        h.level < (index ? 30 : 4) ? 'Return at Level ' + (index ? 30 : 4) : 'Your training is complete.',
+      )
+    tracked.focus(id)
+    if (h.flying || distance(h, mentors[index]) > 5.6 || !q.goal || q.goal === trial.goal) return guide(id)
+    navigator.cancel(h)
+    toggle(index === 0 ? 'caretaker' : 'master')
+  }
   let showcase: ReturnType<typeof stage> | undefined
   let inspected = 8,
     confirmMount = 0
@@ -429,6 +483,30 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
   // Contract navigation belongs to the route pill, never to the pinned quest.
   let contractRoute = false
   function guide(id: string) {
+    if (id === companion.id || id === ascension.id) {
+      const h = link.hero
+      const q = levelQuests(h).find((row) => row.id === id)
+      if (!q || h.room) return notify('Return to the overworld first')
+      if (tab) toggle()
+      if (
+        navigator.active &&
+        ((navigator.isHunting(trial) && id === ascension.id) ||
+          (navigator.onArrival && navigator.destination === q.goal))
+      )
+        return navigator.cancel(h)
+      contractRoute = false
+      tracked.focus(id)
+      if (!q.goal) {
+        navigator.cancel(h)
+        return toggle(id === companion.id ? 'pets' : 'master')
+      }
+      if (q.goal === trial.goal) return hunt(trial)
+      const index = id === companion.id ? 0 : 1
+      if (!h.flying && distance(h, q.goal) <= 5.6) return speak(index)
+      travel(q.goal, mentors[index].name)
+      navigator.onArrival = () => speak(index)
+      return
+    }
     contractRoute = id !== 'story' && id !== 'bridle'
     if (id === 'bridle') {
       if (link.hero.room) return notify('Return to the overworld first')
@@ -513,6 +591,10 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     content.className = tab
     if (tab === 'map') atlasPanel(content, h, stone)
     panels.open(tab)
+    if (tab === 'master' || tab === 'caretaker') {
+      if (tab === 'master' && h.trialKills === trial.total) set('title', 'EXPERT JOB ADVANCEMENT')
+      content.innerHTML = mentorPanel(h, tab === 'caretaker')
+    }
     if (tab === 'stable' || tab === 'pets') {
       const mounts = tab === 'stable'
       $('title').insertAdjacentHTML(
@@ -551,8 +633,8 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
       <dt>Online Count</dt><dd id="onlineCount"></dd></dl>
       <div id="connectionError"></div><strong>Visible Remote Peers</strong><div id="visiblePeers" data-scrollable="true"></div>
       </section><div id="networkPill"></div><h3>Controls</h3>
-      <div class="controls"><b>Status / Skills</b><span>C / K</span><b>Move / sprint</b><span>WASD / Shift</span><b>Auto / Social</b><span>Z / O</span><b>Town interaction</b><span>Tap E</span><b>Turn / look</b><span>Q / E or drag</span><b>Zoom</b><span>Scroll</span>
-      <b>Free cursor / mouse look</b><span>Left Alt / Backquote</span><b>Movie Mode / restore UI</b><span>Alt + H / Esc</span><b>Movie touch</b><span>Drag lower left to move, hold right edge to climb or descend</span><b>Jump / ascend</b><span>Space</span><b>Descend</b><span>C</span><b>Mount / dismount</b><span>F</span><b>Attack / skills</b><span>R / 1–5</span><b>Mount skills</b><span>G / T</span><b>Collect loot</b><span>L</span><b>Gather / potion</b><span>G or Shift + G / H</span><b>Walk / select</b><span>Click</span><b>Cycle / clear</b><span>Tab / Esc</span><b>Bag / journal / map / stables</b><span>B or I / J / M / V</span></div>
+      <div class="controls"><b>Status / Skills</b><span>C / K</span><b>Move / sprint</b><span>WASD / Shift</span><b>Auto / Social</b><span>Z / O</span><b>Town interaction</b><span>Tap E</span><b>Turn / look</b><span>Q / E or right / middle drag</span><b>Zoom</b><span>Scroll</span>
+      <b>Pets / summon or dismiss</b><span>Y / U</span><b>Movie Mode / restore UI</b><span>Alt + H / Esc</span><b>Movie touch</b><span>Drag lower left to move, hold right edge to climb or descend</span><b>Jump / ascend</b><span>Space</span><b>Descend</b><span>C</span><b>Mount / dismount</b><span>F</span><b>Attack / skills</b><span>R / 1–5</span><b>Mount skills</b><span>G / T</span><b>Collect loot</b><span>L</span><b>Gather / potion</b><span>G or Shift + G / H</span><b>Walk / select</b><span>Click</span><b>Cycle / clear</b><span>Tab / Esc</span><b>Bag / journal / map / stables</b><span>B or I / J / M / V</span></div>
       <h3>Preferences</h3>
       <button id="calm">Reduced motion and flashes · ${view.options.reduced ? 'On' : 'Off'}</button><button id="characters">Create New Character / Switch</button><button data-act="unstuck">Unstuck</button><button data-act="return">Return to Windreach</button>`
     if (tab === 'settings') {
@@ -734,6 +816,27 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
       if (b && veil.contains(b)) showMenu(false)
       if (node.id === 'overlay' || b?.id === 'close') return toggle()
       if (!b) return
+      if (b.dataset.mentor) {
+        link.act('mentor', b.dataset.mentor)
+        if (b.dataset.mentor === 'ascension') toggle()
+        return
+      }
+      if (b.dataset.job) {
+        const job = jobFor(link.hero.role, b.dataset.job)
+        if (!job) return
+        for (const card of app.querySelectorAll('[data-job]'))
+          card.setAttribute('aria-pressed', String(card === b))
+        const confirm = $<HTMLButtonElement>('confirmJob')
+        confirm.textContent = 'Advance to ' + job.name
+        confirm.dataset.advance = job.id
+        confirm.disabled = false
+        return
+      }
+      if (b.dataset.advance) {
+        link.act('advanceJob', b.dataset.advance)
+        toggle()
+        return
+      }
       if (b.dataset.claim) {
         if (b.dataset.claim.startsWith('accept:')) tracked.focus('story')
         return link.act('journal', b.dataset.claim)
@@ -782,11 +885,6 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
       }
       if (tab === 'pets' && petUI.click(b, link.hero)) return
       if (panels.click(b)) return
-      if (b.dataset.cast) {
-        navigator.cancel(link.hero)
-        link.act('mountSkill', b.dataset.cast)
-        return
-      }
       if (b.dataset.demo) {
         const state = showcase!.play(b.dataset.demo)
         for (const key of ['flight', 'run'] as const)
@@ -877,17 +975,9 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
           )
         return
       }
-      const selected = link.selected
-      if ((b.dataset.skill && navigator.mode !== 'hunt') || b.id === 'npc' || b.dataset.act === 'return')
-        navigator.cancel(link.hero)
+      if (b.id === 'npc' || b.dataset.act === 'return') navigator.cancel(link.hero)
       if (b.dataset.expedition && tab) toggle()
       if (b.dataset.tab) toggle(b.dataset.tab as Tab)
-      if (b.dataset.skill) {
-        view.world.nav.cancel()
-        if (+b.dataset.skill === 6 && assist.auto.enabled && navigator.mode !== 'hunt') assist.key('KeyZ')
-        if (assist.auto.enabled) assist.auto.yield()
-        link.act(+b.dataset.skill, selected)
-      }
       if (b.dataset.act === 'unstuck') {
         unstuck()
         toggle()
@@ -924,50 +1014,11 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     !input.hidden ||
     social.inspecting() ||
     !!document.querySelector('#merchant[open]')
-  // Popovers use the cursor without pausing movement or cancelling navigation.
-  function cursorUI() {
-    return (
-      modal() ||
-      movie.active() ||
-      !social.network.panel.hidden ||
-      !$('social').hidden ||
-      !$('settingsAuto').hidden ||
-      !$('elder').hidden ||
-      !!document.querySelector('dialog[open]')
-    )
-  }
-  let hintTimer = 0
-  const cursorStatus = $('cursorHint')
-  function cursorHint(locked: boolean) {
-    window.clearTimeout(hintTimer)
-    cursorStatus.textContent = locked ? 'Locked · Left Alt or ` to free' : 'Free · Left Alt or ` to lock'
-    cursorStatus.classList.add('visible')
-    hintTimer = window.setTimeout(() => cursorStatus.classList.remove('visible'), 1800)
-  }
-  signal.addEventListener('abort', () => window.clearTimeout(hintTimer), { once: true })
-  function dismissUI() {
-    if (link.needsReload) return
-    const dialog = document.activeElement?.closest('dialog[open]') ?? document.querySelector('dialog[open]')
-    if (dialog instanceof HTMLDialogElement) {
-      // Respect cancel handlers for trades, rewards and nested confirmations.
-      if (dialog.requestClose) dialog.requestClose()
-      else if (dialog.dispatchEvent(new Event('cancel', { cancelable: true }))) dialog.close()
-      return
-    }
-    if (movie.active()) movie.toggle()
-    if (expeditions.visible()) expeditions.close()
-    if (!veil.hidden) showMenu(false)
-    if (tab) toggle()
-    if (!input.hidden) finishChat(false)
-    if (!social.network.panel.hidden) social.network.toggle()
-    social.close()
-    $('settingsAuto').hidden = $('elder').hidden = true
-  }
   function key(code: string) {
     if (link.needsReload) return true
     if (movie.active())
       return (
-        ['Enter', 'KeyB', 'KeyI', 'KeyJ', 'KeyM', 'KeyV', 'KeyO', 'KeyK'].includes(code) ||
+        ['Enter', 'KeyB', 'KeyI', 'KeyJ', 'KeyM', 'KeyV', 'KeyY', 'KeyU', 'KeyO', 'KeyK'].includes(code) ||
         (code === 'KeyC' && !link.hero.flying)
       )
     if (expeditions.visible()) {
@@ -975,7 +1026,21 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
       return true
     }
     if (!veil.hidden) {
-      if (!['Escape', 'KeyC', 'KeyB', 'KeyI', 'KeyK', 'KeyV', 'KeyJ', 'KeyO', 'KeyM'].includes(code))
+      if (
+        ![
+          'Escape',
+          'KeyC',
+          'KeyB',
+          'KeyI',
+          'KeyK',
+          'KeyV',
+          'KeyY',
+          'KeyU',
+          'KeyJ',
+          'KeyO',
+          'KeyM',
+        ].includes(code)
+      )
         return true
       showMenu(false)
       if (code === 'Escape') return true
@@ -1018,6 +1083,11 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
       toggle(code === 'KeyK' ? 'skills' : 'status')
       return true
     }
+    if (code === 'KeyY' || code === 'KeyU') {
+      if (code === 'KeyY') toggle('pets')
+      else togglePet()
+      return true
+    }
     if (code === 'KeyV') {
       toggle('stable')
       return true
@@ -1046,6 +1116,15 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     if (link.needsReload) return
     life.update(movie.active() || !!social.play.duel.match || modal())
     const yaw = view.input.yaw
+    if (tab === 'caretaker' && h.metCaretaker) toggle('pets')
+    if (h.activePetId) preferredPet = h.activePetId
+    hide('petQuick', !h.ownedPets?.length)
+    const petButton = $('petQuick')
+    if (petButton.getAttribute('aria-pressed') !== String(!!h.activePetId) || !petButton.title) {
+      petButton.setAttribute('aria-pressed', String(!!h.activePetId))
+      petButton.title = (h.activePetId ? 'Dismiss' : 'Summon') + ' Pet [U]'
+      petButton.setAttribute('aria-label', petButton.title)
+    }
     const mounted = h.riding >= 0
     if (app.classList.contains('mounted') !== mounted || app.classList.contains('airborne') !== h.flying) {
       app.classList.toggle('mounted', mounted)
@@ -1060,7 +1139,12 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
       if (e.questReward) {
         if (e.actor === h.id) {
           $('notifications').replaceChildren()
-          audio.play('quest')
+          if (e.questReward.id === companion.id) {
+            if (tab === 'pets') toggle()
+            afterReward = companion.id
+          }
+          if (e.questReward.id === ascension.id) afterReward = ascension.id
+          else audio.play('quest')
           payouts.push(h, e.questReward)
           elapsed = 1
         }
@@ -1207,21 +1291,28 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     const reporting = !patrolComplete(h) && !lesson(h) && navigator.report === h.quest
     const objective = tracked.update(h, payouts.visible())
     const routing = !!objective && navigator.active && !contractRoute
+    const campaign =
+      objective?.key === companion.id || objective?.key === ascension.id
+        ? levelQuests(h).find((row) => row.id === objective.key)
+        : undefined
+    $('quest').classList.toggle('levelCampaign', !!campaign)
     const bridle = objective?.key === 'bridle'
     const story = objective?.key === 'story' && h.journal ? stories[h.journal.stage] : undefined
     const dest =
       navigator.destination ??
-      (story
-        ? !story.target && h.journal!.count >= story.total
-          ? town[0]
-          : story.objectiveTarget
-        : bridle
-          ? h.bridle === 1
-            ? meadow
-            : town[2]
-          : reporting
-            ? town[navigator.reportNpc]
-            : goalFor(h))
+      (campaign
+        ? campaign.goal
+        : story
+          ? !story.target && h.journal!.count >= story.total
+            ? town[0]
+            : story.objectiveTarget
+          : bridle
+            ? h.bridle === 1
+              ? meadow
+              : town[2]
+            : reporting
+              ? town[navigator.reportNpc]
+              : goalFor(h))
     const route = navigator.destination ? [...navigator.nodes, navigator.destination] : undefined
     const at = zone(h.x, h.z)
     view.ambience.zone = at
@@ -1249,9 +1340,11 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
       last = at
       set('zone', at)
     }
-    if (prevName !== h.name) {
-      prevName = h.name
-      set('name', h.name + ' · ' + h.role)
+    const identity = h.name + ' · ' + jobName(h)
+    if (prevName !== identity) {
+      prevName = identity
+      set('name', identity)
+      $('name').classList.toggle('expert', !!h.advancedJobId)
     }
     const count = String(link.online)
     set('online', count)
@@ -1283,6 +1376,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
       const stock = h.boxes + h.orbs + h.seals.reduce((a, b) => a + b, 0)
       set('summoningCount', stock ? String(stock) : '')
       set('stableCount', String(h.mounts.length))
+      set('petsCount', String(h.ownedPets.length))
       set(
         'bookCount',
         badges ? badges + ' ready' : String(Number(!patrolComplete(h)) + Number(h.bridle === 1)),
@@ -1360,21 +1454,23 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
           .map((s) => '✓ ' + s)
           .join(' ')
       : ''
-    set('checks', !objective || story || bridle ? '' : checks)
+    set('checks', !objective || campaign || story || bridle ? '' : checks)
     set(
       'task',
       !objective
         ? ''
-        : bridle
-          ? h.bridle === 1
-            ? 'Defeat a meadow beast'
-            : 'Talk to the Stable Master'
-          : story
-            ? story.task + ' · ' + h.journal!.count + '/' + story.total
-            : !h.quest && h.growth.legacy
-              ? 'Speak with ' + (h.progress ? 'the Quartermaster' : 'Elder Kael')
-              : q.task +
-                (q.count > 1 || (h.quest === 6 && !lesson(h)) ? '　' + h.progress + '/' + q.count : ''),
+        : campaign
+          ? campaign.task
+          : bridle
+            ? h.bridle === 1
+              ? 'Defeat a meadow beast'
+              : 'Talk to the Stable Master'
+            : story
+              ? story.task + ' · ' + h.journal!.count + '/' + story.total
+              : !h.quest && h.growth.legacy
+                ? 'Speak with ' + (h.progress ? 'the Quartermaster' : 'Elder Kael')
+                : q.task +
+                  (q.count > 1 || (h.quest === 6 && !lesson(h)) ? '　' + h.progress + '/' + q.count : ''),
     )
     assist.update()
     set('quantity', String(h.potions + h.greater))
@@ -1403,29 +1499,31 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
       'routeStatus',
       !objective
         ? ''
-        : story
-          ? h.journal!.count >= story.total
-            ? story.target
-              ? 'Completing…'
-              : '✓ Tap to claim'
-            : story.region.name + ' · J'
-          : routing
-            ? navigator.mode === 'hunt'
-              ? 'Auto-Hunting ' +
-                navigator.label +
-                ' (' +
-                (training === 'straps'
-                  ? (h.straps ?? 0) + '/3'
-                  : training === 'titanLevel'
-                    ? h.level + '/7'
-                    : training === 'level'
-                      ? h.level + '/5'
-                      : h.progress + '/' + q.count) +
-                ')'
-              : 'Navigating → ' + navigator.label + ' · ' + meters
-            : reporting
-              ? '✓ Flight complete' + ' · Visit ' + town[navigator.reportNpc].name
-              : '➤ Auto-Navigate',
+        : campaign
+          ? campaign.action
+          : story
+            ? h.journal!.count >= story.total
+              ? story.target
+                ? 'Completing…'
+                : '✓ Tap to claim'
+              : story.region.name + ' · J'
+            : routing
+              ? navigator.mode === 'hunt'
+                ? 'Auto-Hunting ' +
+                  navigator.label +
+                  ' (' +
+                  (training === 'straps'
+                    ? (h.straps ?? 0) + '/3'
+                    : training === 'titanLevel'
+                      ? h.level + '/7'
+                      : training === 'level'
+                        ? h.level + '/5'
+                        : h.progress + '/' + q.count) +
+                  ')'
+                : 'Navigating → ' + navigator.label + ' · ' + meters
+              : reporting
+                ? '✓ Flight complete' + ' · Visit ' + town[navigator.reportNpc].name
+                : '➤ Auto-Navigate',
     )
     if (dest) {
       const dir = Math.atan2(dest.x - h.x, h.z - dest.z) - yaw
@@ -1520,9 +1618,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     assist,
     navigator,
     modal,
-    cursorUI,
-    cursorHint,
-    dismissUI,
+    togglePet,
     update,
     dispose: () => {},
   }

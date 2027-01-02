@@ -1,3 +1,4 @@
+import { mentors } from '../src/advancement.ts'
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -128,6 +129,20 @@ for (const [i, q] of registry.entries())
         retry = (world, hero) => world.advance(hero, q.index)
         for (let n = 1; n < questFor(h).count; n++) retry(r, h)
       }
+    } else if (q.kind === 'levelCampaign') {
+      const pet = q.id === 'companion'
+      const { x, z } = mentors[pet ? 0 : 1]
+      Object.assign(h, { x, z })
+      r.act(h.id, 'mentor', q.id)
+      if (pet) {
+        assert.ok(h.ownedPets.includes('owl'))
+        retry = (world, hero) => world.act(hero.id, 'pet', 'owl')
+        expectedXP = 80
+      } else {
+        assert.equal(h.trialKills, 0)
+        h.trialKills = 5
+        retry = (world, hero) => world.act(hero.id, 'advanceJob', 'vanguard')
+      }
     } else if (q.id === 'bridle') {
       Object.assign(h, town[2])
       r.act(h.id, 'stable')
@@ -168,6 +183,8 @@ for (const [i, q] of registry.entries())
       assert.deepEqual(rewards(hero), paid)
       if (q.cadence === 'one_time') {
         assert.ok(claimed(hero, q.id))
+        if (q.id === 'ascension') assert.equal(hero.advancedJobId, 'vanguard')
+        if (q.id === 'companion') assert.equal(hero.activePetId, 'owl')
         assert.notEqual(questFor(hero).name, q.name)
         if (q.kind === 'zone') assert.ok(hero.journal!.stage > q.index)
       } else if (q.kind === 'cycle') assert.ok(hero.journal![q.period].claimed.includes(q.index))

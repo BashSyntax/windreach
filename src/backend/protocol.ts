@@ -1,3 +1,4 @@
+import { jobName } from '../advancement.ts'
 import { visualStyle } from '../cosmetics.ts'
 import { zone } from '../world/land.ts'
 import { derived } from '../progression.ts'
@@ -88,6 +89,8 @@ export function visualLoadout(h: Hero) {
   return {
     ...visualStyle(h),
     job: h.role,
+    advancedJobId: h.advancedJobId,
+    jobName: jobName(h),
     mount: h.riding,
     activePetId: h.activePetId ?? null,
     slots: h.growth.gear.filter((g) => g.worn).map((g) => [g.slot, g.id, g.tier, g.plus] as const),

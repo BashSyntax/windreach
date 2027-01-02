@@ -97,11 +97,9 @@ export function interaction(
   function clear() {
     link.selected = ''
   }
-  function pick(x: number, y: number) {
+  function pick(x: number, y: number, preview = false) {
     cursor.set((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2)
     ray.setFromCamera(cursor, camera)
-    clear()
-    nav.cancel()
     let ground: Point | undefined
     for (let t = 0.2; t < 160; t += 0.12) {
       ray.ray.at(t, point)
@@ -130,6 +128,11 @@ export function interaction(
       return id
     }
     const friend = nearest(new Map([...others].map(([id, o]) => [id, o.root])))
+    // A primary-button drag may orbit empty ground. Testing its starting
+    // point must not click, change the selected target or interrupt travel.
+    if (preview) return friend || nearest(enemies) || nearest(npcs)
+    clear()
+    nav.cancel()
     if (friend && !link.state.heroes.some((h) => h.id === friend && playerTarget(h))) {
       link.selected = ''
       return ''

@@ -1,3 +1,4 @@
+import { GraphicsSettings, quality } from '../graphics/graphicsSettings.ts'
 import * as T from 'three'
 import { knight } from '../world/models.ts'
 import { disposeTree } from '../world/mesh.ts'
@@ -24,7 +25,8 @@ export function paperdoll(link: Pick<Link, 'hero'>, signal: AbortSignal) {
   }
   camera.position.set(0, 2.4, 7)
   camera.lookAt(0, 1.15, 0)
-  let preview: Looks | undefined
+  let preview: Looks | undefined,
+    particles = 1
   let yaw = Math.PI - 0.85,
     prev = 0,
     frame = 0
@@ -57,7 +59,26 @@ export function paperdoll(link: Pick<Link, 'hero'>, signal: AbortSignal) {
       camera.left = -camera.right
       camera.updateProjectionMatrix()
     }
-    hero.animate(t / 1000, 1 / 60, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 1, -1, worn(link.hero, 0)?.plus)
+    hero.animate(
+      t / 1000,
+      1 / 60,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      2,
+      1,
+      -1,
+      worn(link.hero, 0)?.plus,
+      undefined,
+      false,
+      particles,
+    )
     const player = link.hero,
       looks = preview ?? player.transmog
     hero.dress(player.growth.gear, looks, player.hideHelmet)
@@ -88,6 +109,7 @@ export function paperdoll(link: Pick<Link, 'hero'>, signal: AbortSignal) {
     { once: true },
   )
   return (el: Element, looks?: Looks) => {
+    particles = quality(new GraphicsSettings().current).particles
     preview = looks
     el.append(canvas)
     if (!frame) frame = requestAnimationFrame(draw)

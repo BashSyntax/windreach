@@ -1,3 +1,4 @@
+import { expertTitles } from './advancement.ts'
 import type { Hero, Profile } from './game.ts'
 import type { Gear } from './progression.ts'
 import { stones } from './waystones.ts'
@@ -104,6 +105,7 @@ export const titles = [
     goal: 30,
     progress: (p: Profile) => (p.growth.gear.some((g) => g.worn && g.tier === 4) ? 30 : p.level),
   },
+  ...expertTitles,
 ] as const
 export type TitleId = (typeof titles)[number]['id']
 export const titleFor = (id: unknown) => titles.find((t) => t.id === id)

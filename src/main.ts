@@ -5,7 +5,7 @@ import './ui/windreach.css'
 import { Timer } from 'three'
 import { Link } from './link.ts'
 import { createView, prepareView } from './world/view.ts'
-import { mouseLook } from './ui/mouseLook.ts'
+import { joystick, actionPad } from './ui/pointerControls.ts'
 import { hud } from './ui/hud.ts'
 import { HuntCamera, orbitMotion } from './world/camera.ts'
 import { clamp } from './world/land.ts'
@@ -98,19 +98,10 @@ const actions = ['KeyR', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'KeyH', 'KeyF',
 const camera = view.input
 const huntCamera = new HuntCamera()
 function rotate(x: number, y: number) {
-  if (drag && mouse.locked()) moved += Math.hypot(x, y)
   camera.yaw -= x * 0.0053
   camera.pitch = clamp(camera.pitch - y * 0.004, -0.3, 1.04)
   huntCamera.lookAround()
 }
-const mouse = mouseLook(
-  canvas,
-  signal,
-  () => link.hero.id === 'guest' || !!document.getElementById('boot') || ui.cursorUI(),
-  ui.dismissUI,
-  rotate,
-  ui.cursorHint,
-)
 const touches = new Map<number, { x: number; y: number }>()
 function span() {
   const [a, b] = touches.values()
@@ -123,7 +114,8 @@ let drag = false,
   dy = 0,
   stickX = 0,
   stickY = 0
-const axis = (positive: string, negative: string) => Number(held.has(positive)) - Number(held.has(negative))
+const down = (key: string) => held.has(key) || buttons.has(key)
+const axis = (positive: string, negative: string) => Number(down(positive)) - Number(down(negative))
 let jumpUntil = 0,
   jumpReset = 0,
   interactAt = 0,
@@ -163,8 +155,7 @@ function frame() {
     z: controls ? axis('KeyW', 'KeyS') + stickY : 0,
     lift: controls ? (performance.now() < jumpUntil ? 1 : axis('Space', 'KeyC')) : 0,
     pitch: clamp((camera.pitch - 0.158) * 1.55, -1, 1),
-    fast:
-      controls && (held.has('ShiftLeft') || held.has('ShiftRight') || Math.hypot(stickX, stickY) > 0.98),
+    fast: controls && (down('ShiftLeft') || held.has('ShiftRight') || Math.hypot(stickX, stickY) > 0.98),
     yaw: camera.yaw,
   }
   if (controls) {
@@ -219,7 +210,6 @@ function frame() {
   link.advance(dt)
   quest.checkCompletion(link.hero)
   ui.update(dt)
-  mouse.sync()
   view.draw(dt)
   if (link.cloud && !entered) {
     entered = true
@@ -341,6 +331,8 @@ function stopGesture(e: PointerEvent) {
   return false
 }
 function release() {
+  pad.reset()
+  buttons.reset()
   movieStick = movieLift = undefined
   view.world.nav.cancel()
   delayedTurn = interactAt = 0
@@ -357,8 +349,10 @@ canvas.addEventListener('contextmenu', (e) => e.preventDefault(), { signal })
 canvas.addEventListener(
   'pointerdown',
   (e) => {
-    if (ui.modal()) return
-    if (!mouse.locked()) canvas.setPointerCapture(e.pointerId)
+    if (ui.modal() || e.target !== canvas || pad.owns(e.pointerId)) return
+    if (e.pointerType !== 'touch' && touches.size) return
+    if (e.button === 1) e.preventDefault()
+    canvas.setPointerCapture(e.pointerId)
     if (e.pointerType === 'touch') {
       if (ui.movie.active()) {
         if (
@@ -386,7 +380,7 @@ canvas.addEventListener(
         pinch = span()
         return
       }
-    }
+    } else touches.set(e.pointerId, { x: e.clientX, y: e.clientY })
     drag = true
     moved = 0
     dx = e.clientX
@@ -402,7 +396,7 @@ canvas.addEventListener(
       stickY = clamp((movieStick.y - e.clientY) / 36, -1, 1)
       return
     }
-    if (!drag || mouse.locked() || movieLift?.id === e.pointerId) return
+    if (!drag || !touches.has(e.pointerId)) return
     const touch = touches.get(e.pointerId)
     if (touch) {
       touch.x = e.clientX
@@ -417,6 +411,16 @@ canvas.addEventListener(
     const x = e.clientX - dx,
       y = e.clientY - dy
     if (moved < 6 && Math.hypot(x, y) < 6) return
+    if (
+      !moved &&
+      e.pointerType === 'mouse' &&
+      e.buttons === 1 &&
+      !ui.movie.active() &&
+      (view.waystones.pick(dx, dy) || view.world.pick(dx, dy, true))
+    ) {
+      drag = false
+      return
+    }
     moved = 6
     dx = e.clientX
     dy = e.clientY
@@ -427,8 +431,7 @@ canvas.addEventListener(
 canvas.addEventListener(
   'pointerup',
   (e) => {
-    if (stopGesture(e)) return
-    touches.delete(e.pointerId)
+    if (stopGesture(e) || !touches.delete(e.pointerId)) return
     if (touches.size) {
       const [rest] = touches.values()
       dx = rest.x
@@ -437,8 +440,8 @@ canvas.addEventListener(
       return
     }
     if (drag && moved < 6 && e.button === 0 && Math.hypot(e.clientX - dx, e.clientY - dy) < 6) {
-      const x = mouse.locked() ? innerWidth / 2 : e.clientX
-      const y = mouse.locked() ? innerHeight / 2 : e.clientY
+      const x = e.clientX
+      const y = e.clientY
       const stone = !ui.movie.active() && view.waystones.pick(x, y)
       if (stone) {
         drag = false
@@ -459,15 +462,21 @@ canvas.addEventListener(
   },
   { signal },
 )
-canvas.addEventListener(
-  'pointercancel',
-  (e) => {
-    if (stopGesture(e)) return
-    touches.delete(e.pointerId)
-    drag = false
-  },
-  { signal },
-)
+for (const type of ['pointercancel', 'lostpointercapture'] as const)
+  canvas.addEventListener(
+    type,
+    (e) => {
+      if (stopGesture(e) || !touches.delete(e.pointerId)) return
+      drag = touches.size > 0
+      if (drag) {
+        const [rest] = touches.values()
+        dx = rest.x
+        dy = rest.y
+        moved = 6
+      }
+    },
+    { signal },
+  )
 canvas.addEventListener(
   'wheel',
   (e) => {
@@ -485,66 +494,36 @@ for (const type of ['gesturestart', 'gesturechange', 'touchmove']) {
     { signal, passive: false },
   )
 }
-const stick = document.querySelector<HTMLElement>('#stick')!
-const pad = document.getElementById('pad')!
-let thumb = -1
-function joystick(e: PointerEvent) {
-  const box = stick.getBoundingClientRect()
-  stickX = clamp((e.clientX - box.x - box.width / 2) / 32, -1, 1)
-  stickY = clamp((box.y + box.height / 2 - e.clientY) / 32, -1, 1)
-  stick.querySelector('i')!.style.transform = 'translate(' + stickX * 24 + 'px,' + -stickY * 24 + 'px)'
-}
-pad.addEventListener(
-  'pointerdown',
-  (e) => {
-    if (ui.modal() || thumb !== -1) return
-    thumb = e.pointerId
+const pad = joystick(
+  document.getElementById('pad')!,
+  document.getElementById('stick')!,
+  signal,
+  () => {
+    if (ui.modal()) return false
     quest.cancel(link.hero)
     view.world.nav.cancel()
-    pad.setPointerCapture(e.pointerId)
-    const bounds = pad.getBoundingClientRect()
-    stick.style.left = clamp(e.clientX - bounds.left, 46, bounds.width - 46) - 46 + 'px'
-    stick.style.top = clamp(e.clientY - bounds.top, 46, bounds.height - 46) - 46 + 'px'
-    joystick(e)
+    return true
   },
-  { signal },
-)
-pad.addEventListener(
-  'pointermove',
-  (e) => {
-    if (e.pointerId === thumb) joystick(e)
+  (x, y) => {
+    stickX = x
+    stickY = y
   },
-  { signal },
 )
-pad.addEventListener(
-  'lostpointercapture',
-  (e) => {
-    if (e.pointerId !== thumb) return
-    thumb = -1
-    stick.style.left = stick.style.top = ''
-    stickX = stickY = 0
-    stick.querySelector('i')!.style.transform = ''
-  },
-  { signal },
-)
-for (const [name, key] of [
-  ['jump', 'Space'],
-  ['lower', 'KeyC'],
-  ['boost', 'ShiftLeft'],
-]) {
-  const el = document.getElementById(name)!
-  el.addEventListener(
-    'pointerdown',
-    (e) => {
-      quest.cancel(link.hero)
-      el.setPointerCapture(e.pointerId)
-      if (key === 'Space') queueJump()
-      held.add(key)
-    },
-    { signal },
-  )
-  el.addEventListener('lostpointercapture', () => held.delete(key), { signal })
-}
+const buttons = actionPad(document.getElementById('dock')!, signal, (b) => {
+  if (ui.modal()) return
+  const { skill, cast } = b.dataset
+  const selected = link.selected
+  if (b.id === 'petQuick') return ui.togglePet()
+  if (!skill || quest.mode !== 'hunt') quest.cancel(link.hero)
+  if (b.id === 'jump') queueJump()
+  if (cast !== undefined) link.act('mountSkill', cast)
+  if (skill !== undefined) {
+    view.world.nav.cancel()
+    if (+skill === 6 && auto.enabled && quest.mode !== 'hunt') ui.assist.key('KeyZ')
+    if (auto.enabled) auto.yield()
+    link.act(+skill, selected)
+  }
+})
 view.renderer.setAnimationLoop(frame)
 function dispose() {
   view.renderer.setAnimationLoop(null)

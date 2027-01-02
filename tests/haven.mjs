@@ -259,10 +259,8 @@ try {
       await ready()
       await until(() => hero?.name === 'New' + width)
       if (!mobile) {
-        // Start gameplay with a gesture, then release mouse look for the HUD.
+        // Walking must leave the cursor available for the quest.
         await key('w')
-        await page.waitForSelector('body.mouseLook')
-        await key('Alt')
         await page.waitForFunction(() => !document.pointerLockElement)
       }
       await click('#quest')

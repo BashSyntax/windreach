@@ -1,3 +1,4 @@
+import { forgePreview } from './forgePreview.ts'
 import { talentTree } from './talents.ts'
 import { unspent, skillCooldown, skillDamage, frenzied, has, radiusFactor } from '../talents.ts'
 import { closeButton } from './close.ts'
@@ -154,7 +155,7 @@ function forge(h: Hero, item?: R.Gear, confirm = false) {
  ${confirm ? `<div class="decision" role="alertdialog" aria-modal="true"><section>${closeButton('Cancel enhancement', 'data-cancel')}<h3>Attempt +${r.n} Upgrade (${r.chance}% Success)?</h3>If it fails, ${R.itemName(item, h.role)} +${item.plus} will be PERMANENTLY DESTROYED.<div class="choices"><button data-cancel>Cancel</button><button class="danger" data-risk="${item.id},${r.n}" ${r.ok && !(r.tier === 3 && item.locked) ? '' : 'disabled'}>Risk & Forge</button></div></section></div>` : ''}`
  }
  ${gearDetails(h, item)}
- </section></div>`
+ </section>${item.slot === 0 ? '<div id="forgeWeapon"></div>' : ''}</div>`
 }
 
 export function progressionUI(
@@ -177,6 +178,7 @@ export function progressionUI(
     started = 0,
     screen = ''
   const closet = wardrobe(link)
+  let showWeapon: ReturnType<typeof forgePreview> | undefined
   let preview: ReturnType<typeof paperdoll> | undefined
   content.addEventListener(
     'change',
@@ -269,6 +271,7 @@ export function progressionUI(
       g = h.growth
     const check = JSON.stringify([
       h.selectedTalents,
+      h.advancedJobId,
       screen === 'status' && [
         h.transmog,
         h.hideHelmet,
@@ -361,6 +364,11 @@ export function progressionUI(
       preview(content.querySelector('#paper')!, custom ? closet.looks() : undefined)
       const honors = content.querySelector('.honorList')
       if (honors) honors.scrollTop = honorScroll
+    }
+    const weaponHost = content.querySelector('#forgeWeapon')
+    if (weaponHost && item) {
+      showWeapon ??= forgePreview(signal)
+      showWeapon(weaponHost, item.job ?? h.role, item.tier, item.plus)
     }
     const grid = content.querySelector('.gridBag'),
       viewer = content.querySelector('.viewer')

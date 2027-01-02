@@ -192,6 +192,7 @@ export async function verifyTracker(page, db, errors) {
     await shot(period)
     await go.click()
     await page.waitForSelector('#routePill')
+    await page.waitForSelector('#overlay', { state: 'hidden' })
     assert.ok(await page.isHidden('#overlay'))
     assert.ok(await page.isHidden('#stopRoute'))
     if (period === 'Daily') {
@@ -216,12 +217,19 @@ export async function verifyTracker(page, db, errors) {
   assert.equal(saved.orbs, 3)
   await shot('forge')
 
-  // Only the display fixture changes here. No campaign left, but contracts and a patrol are active.
+  // A returning Lv 30 hero still has the two independent Main quests.
   await page.evaluate((end) => {
     const h = window.fixtureHero()
     Object.assign(h, { quest: 7, patrols: 1, patrolActive: true, level: 30 })
     h.journal.stage = end
   }, stories.length)
+  await page.waitForSelector('#trackedQuest option[value="ascension"]', { state: 'attached' })
+  assert.deepEqual(await pins(), ['companion', 'ascension'])
+  // Retire those too. Only contracts and the manual patrol remain.
+  await page.evaluate(() => {
+    const h = window.fixtureHero()
+    h.claimedQuestIds = [...(h.claimedQuestIds ?? []), 'companion', 'ascension']
+  })
   await frame.waitFor({ state: 'hidden' })
   assert.deepEqual(await pins(), [])
   assert.equal(await page.textContent('#qname'), '')

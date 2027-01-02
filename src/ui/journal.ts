@@ -1,3 +1,4 @@
+import { levelQuests, ascension, companion } from '../advancement.ts'
 import { town } from '../world/land.ts'
 import type { QuestNavigator } from '../questNavigator.ts'
 import { calendar, periods, ready, stories, tasks, payout, type Period, type Journal } from '../journal.ts'
@@ -58,6 +59,9 @@ export function book(host: HTMLElement, nav: QuestNavigator) {
       h.quest,
       h.progress,
       h.bridle,
+      h.metCaretaker,
+      h.trialKills,
+      h.advancedJobId,
       h.claimedQuestIds,
       h.trail,
       h.sky,
@@ -90,7 +94,7 @@ export function book(host: HTMLElement, nav: QuestNavigator) {
  <button data-tab="map">View world map</button></article>`
       history.innerHTML = [
         ...quests.slice(0, h.quest + Number(done)).map((_, i) => questFor(h, i)),
-        ...milestones.filter((m) => claimed(h, m.id)),
+        ...[...milestones, companion, ascension].filter((m) => claimed(h, m.id)),
         ...stories.slice(0, j.stage),
       ]
         .map(
@@ -106,7 +110,13 @@ export function book(host: HTMLElement, nav: QuestNavigator) {
  ${!report && h.level >= s.level ? '<button data-go="story">Auto-Quest</button>' : ''}
  <button data-claim="${j.accepted ? 'report' : 'accept'}:${j.stage}" ${h.level < s.level || (j.accepted && j.count < s.total) ? 'disabled' : ''}>${h.level < s.level ? 'Unlocks at level ' + s.level : j.accepted ? (s.target ? (report ? 'Claim reward' : 'Auto-completes on final kill') : 'Claim · Report to Elder Kael') : 'Accept dispatch'}</button></article>`
         : '<h3>Eastern campaign · Completed</h3>'
-      cards.innerHTML = report || j.accepted ? dispatch + journey : journey + dispatch
+      const campaigns = levelQuests(h)
+        .map(
+          (q) =>
+            `<article data-priority="1"><strong>${q.name}</strong><p>${q.task}</p><button data-go="${q.id}">${q.action}</button></article>`,
+        )
+        .join('')
+      cards.innerHTML = campaigns + (report || j.accepted ? dispatch + journey : journey + dispatch)
     } else {
       const k = tab,
         c = j[k],

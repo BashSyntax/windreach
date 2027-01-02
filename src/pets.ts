@@ -26,7 +26,7 @@ export const pets = {
     name: 'Frostveil Owl',
     rarity: 'Uncommon',
     color: '#8fe6ad',
-    source: 'Open a mount box, seal or orb',
+    source: 'Haven Caretaker · Lv 4 or mount box',
     buff: '+4% Move Speed',
     gold: 0,
     xp: 0,

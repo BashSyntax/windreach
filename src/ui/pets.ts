@@ -129,7 +129,7 @@ export function petPanel(host: HTMLElement, signal: AbortSignal, act: (command: 
       owned = h.ownedPets.includes(selected),
       active = h.activePetId === selected
     const enabled = h.petAutoLootEnabled
-    host.innerHTML = `<section class="petHall" style="--pet:${pet.color}">
+    host.innerHTML = `<div class="petGuide">Select a companion and choose <b>Summon Pet</b>. In the world, press <b>U</b> to summon or dismiss. Auto-Loot gathers nearby drops.</div><section class="petHall" style="--pet:${pet.color}">
       <div id="petStage"><small>✦　${pet.rarity}　✦</small><div></div><span>↔　Drag to rotate</span></div>
       <section class="petDetails">
         <div class="petRoster">${petIds
@@ -143,8 +143,8 @@ export function petPanel(host: HTMLElement, signal: AbortSignal, act: (command: 
         <div class="petInfo"><h3>${pet.name}</h3>
         <span>${owned ? (active ? 'Summoned' : 'Owned') : 'Locked'} · ${pet.source}</span></div>
         <strong class="petBuff">✧　${pet.buff}</strong>
-        <button id="petLoot" role="switch" aria-checked="${enabled}">Auto-Loot <b>${enabled ? 'ON' : 'OFF'}</b></button>
-        <button class="primary" id="petAction" ${owned ? '' : 'disabled'}>${owned ? (active ? 'Dismiss' : 'Summon') : 'Locked'}</button>
+        <button id="petLoot" role="switch" aria-checked="${enabled}">Auto-Loot: <b>${enabled ? 'ON' : 'OFF'}</b></button>
+        <button class="primary" id="petAction" ${owned ? '' : 'disabled'}>${owned ? (active ? 'Dismiss Pet [U]' : 'Summon Pet [U]') : 'Locked'}</button>
       </section>
     </section>`
     stage!.show(host.querySelector('#petStage div')!, selected)
@@ -152,16 +152,23 @@ export function petPanel(host: HTMLElement, signal: AbortSignal, act: (command: 
   return {
     open(h: Hero) {
       stage ??= preview(signal)
-      selected = h.activePetId ?? 'ember'
+      selected =
+        h.metCaretaker && !h.claimedQuestIds?.includes('companion')
+          ? h.activePetId === 'owl'
+            ? (h.ownedPets.find((id) => id !== 'owl') ?? 'owl')
+            : 'owl'
+          : (h.activePetId ?? 'ember')
       signature = ''
       update(h)
+    },
+    summon(h: Hero) {
+      if (h.ownedPets.includes(selected)) act(h.activePetId === selected ? 'dismiss' : selected)
     },
     click(b: HTMLButtonElement, h: Hero) {
       if (isPet(b.dataset.pet)) {
         selected = b.dataset.pet
         update(h)
-      } else if (b.id === 'petAction' && h.ownedPets.includes(selected))
-        act(h.activePetId === selected ? 'dismiss' : selected)
+      } else if (b.id === 'petAction') this.summon(h)
       else if (b.id === 'petLoot') act(h.petAutoLootEnabled ? 'off' : 'on')
       else return false
       return true

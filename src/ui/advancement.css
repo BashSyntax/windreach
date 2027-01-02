@@ -1,0 +1,363 @@
+#branches {
+  display: grid;
+  gap: 8px;
+  margin: 14px 0;
+  padding: 13px 14px;
+  background: linear-gradient(100deg, #38271688, #100d0c);
+  border: 1px solid #a27c4675;
+  border-radius: 8px;
+}
+#branches strong,
+.oath {
+  font: 700 11px/1.3 var(--serif);
+  letter-spacing: 0.08em;
+  color: var(--gold);
+}
+#branches div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--sand);
+}
+#branches b {
+  display: block;
+  color: var(--ivory);
+  font-size: 14px;
+}
+#branches svg {
+  width: 34px;
+  flex: none;
+  color: var(--gold);
+}
+#branches div + div svg,
+.ceremony section button + button svg {
+  color: #a4def6;
+}
+#creation #bars {
+  margin-bottom: 0;
+}
+#creation .atelier form {
+  padding: 20px 24px;
+  min-width: 0;
+}
+#creation h2 {
+  margin: 4px 0 12px;
+}
+#creation #identity {
+  margin: 9px 0;
+}
+#creation #saved:not(:empty) {
+  max-height: 54px;
+  overflow: auto;
+}
+#creation #saved button {
+  padding-block: 6px;
+  margin-bottom: 5px;
+}
+@media (orientation: portrait) {
+  #creation .atelier {
+    grid-template-rows: 32% minmax(0, 1fr);
+  }
+  #creation .atelier form {
+    padding: 14px;
+  }
+  #branches {
+    margin: 10px 0;
+    padding: 9px;
+  }
+  #creation #nickname,
+  #creation #begin,
+  #creation #roles button {
+    padding-block: 10px;
+  }
+}
+@media (max-height: 540px) and (orientation: landscape) {
+  #creation .atelier {
+    grid-template-columns: 0.82fr 1.18fr;
+    gap: 2%;
+    grid-template-rows: 100%;
+  }
+  #creation .atelier form {
+    padding: 9px 13px;
+    font-size: 11px;
+  }
+  #creation form > small,
+  #creation form > label {
+    display: none;
+  }
+  #creation h2 {
+    margin: 0 0 5px;
+    font-size: 17px;
+  }
+  #creation #identity {
+    margin: 5px 0;
+    line-height: 1.25;
+  }
+  #creation #nickname,
+  #creation #begin,
+  #creation #roles button {
+    padding-block: 6px;
+  }
+  #creation #availability {
+    line-height: 1.2;
+    font-size: 11px;
+    margin: 4px 0;
+  }
+  #creation #bars i {
+    margin-top: 3px;
+    height: 3px;
+  }
+  #branches {
+    gap: 4px 10px;
+    grid-template-columns: 1fr 1fr;
+    margin: 6px 0 0;
+    padding: 6px 8px;
+  }
+  #branches strong {
+    grid-column: span 2;
+    font-size: 10px;
+  }
+  #branches div {
+    align-items: flex-start;
+    font-size: 10px;
+    line-height: 1.25;
+    gap: 5px;
+  }
+  #branches b {
+    font-size: 11px;
+    margin-bottom: 2px;
+  }
+  #branches svg {
+    width: 22px;
+  }
+  #creation #saved:not(:empty) {
+    max-height: 32px;
+  }
+  #creation form:has(#saved:not(:empty)) #identity {
+    margin: 3px 0;
+  }
+}
+#hud #panel:has(.mentor, .ceremony) {
+  width: min(780px, 96vw);
+  max-height: 96dvh;
+}
+#hud #panel:has(.mentor) {
+  width: min(490px, 96vw);
+}
+#hud #panel:has(.mentor, .ceremony) > header {
+  padding: 9px 14px;
+}
+#hud #panel:has(.mentor, .ceremony) #title {
+  font-size: clamp(14px, 2vw, 21px);
+  color: var(--gold);
+  letter-spacing: 0.045em;
+}
+#hud #panel #content:is(.caretaker, .master) {
+  padding: 14px;
+  background: radial-gradient(ellipse at top, #56391f66, transparent 75%);
+}
+.ceremony,
+.mentor {
+  display: grid;
+  text-align: center;
+  gap: 14px;
+  color: var(--sand);
+  font: 500 13px/1.45 var(--sans);
+}
+.mentor {
+  justify-items: center;
+  padding: 5px 14px;
+}
+.mentor svg {
+  width: 62px;
+  color: var(--gold);
+}
+#hud .mentor :is(h3, p) {
+  margin: 0;
+}
+.ceremony section {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+#hud #panel .ceremony [data-job] {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  color: var(--sand);
+  padding: 22px 8px;
+  gap: 8px;
+  background: radial-gradient(ellipse at top, #67462880, transparent 70%), #110e0d;
+  border: 1px solid #856335;
+  font: 500 13px/1.35 var(--sans);
+}
+#hud #panel .ceremony [aria-pressed='true'] {
+  border-color: #ffe1a4;
+  box-shadow:
+    inset 0 0 22px #f1a74655,
+    0 0 9px #e2ad6455;
+}
+.ceremony svg {
+  width: 76px;
+  color: var(--gold);
+  filter: drop-shadow(0 0 8px #fdb04355);
+}
+.ceremony strong {
+  font: 700 20px/1.3 var(--serif);
+  color: var(--gold);
+}
+.ceremony i {
+  font:
+    italic 15px Georgia,
+    serif;
+  color: var(--ivory);
+}
+.ceremony b {
+  margin-top: 6px;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  font-size: 11px;
+  color: var(--gold);
+}
+.ceremony em {
+  color: #a9f5cb;
+  font-style: normal;
+}
+#hud #panel .ceremony small {
+  font-size: 12px;
+  color: var(--sand);
+  margin: 0;
+}
+#confirmJob {
+  justify-self: center;
+  width: min(100%, 365px);
+}
+@media (max-width: 580px) {
+  .ceremony section {
+    grid-template-columns: 1fr;
+  }
+  .ceremony {
+    font-size: 12px;
+    gap: 10px;
+  }
+  #hud #panel .ceremony [data-job] {
+    padding: 14px 7px;
+    gap: 5px;
+    font-size: 12px;
+  }
+  .ceremony svg {
+    width: 56px;
+  }
+  .ceremony strong {
+    font-size: 17px;
+  }
+}
+@media (max-height: 540px) {
+  #hud #panel:has(.mentor, .ceremony) > header {
+    padding: 2px 12px;
+  }
+  #hud #panel #content:is(.caretaker, .master) {
+    padding: 7px 10px;
+  }
+  .ceremony,
+  .mentor {
+    gap: 6px;
+    font-size: 11px;
+  }
+  .ceremony svg,
+  .mentor svg {
+    width: 42px;
+  }
+  #hud #panel .ceremony [data-job] {
+    padding: 7px 4px;
+    gap: 3px;
+    font-size: 11px;
+  }
+  .ceremony strong {
+    font-size: 16px;
+  }
+  .ceremony i {
+    font-size: 13px;
+  }
+  #hud #panel .ceremony small,
+  .ceremony b {
+    margin: 0;
+    font-size: 10px;
+  }
+  #hud #panel #confirmJob {
+    min-height: 32px;
+    padding: 5px;
+  }
+}
+#hud #name.expert,
+#hud #quest.levelCampaign :is(h2, p, small) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.2;
+}
+#hud #vitals:has(.expert) {
+  padding-right: 6px;
+}
+#hud #quest.levelCampaign #task {
+  -webkit-line-clamp: unset;
+}
+@media (min-width: 961px) and (min-height: 541px) {
+  #hud #vitals:has(.expert) {
+    padding-bottom: 10px;
+  }
+}
+@media (max-width: 780px) and (orientation: landscape) {
+  #hud #mission:has(.expert) #quest #task {
+    display: block;
+    white-space: normal;
+    -webkit-line-clamp: unset;
+  }
+}
+#hud #name.expert {
+  font-size: clamp(10px, 1.18vw, 15px);
+}
+#hud #party .partyJob {
+  display: block;
+  color: var(--gold);
+  font: 600 10px/1.15 var(--sans);
+  white-space: normal;
+}
+#forgeWeapon {
+  height: clamp(98px, 19dvh, 170px);
+  margin: 7px 0;
+  background: radial-gradient(ellipse, #2e2530, #100c0b 72%);
+  border: 1px solid #805f39;
+  border-radius: 6px;
+}
+#forgeWeapon canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+@media (min-width: 601px) {
+  #content.forge .columns:has(#forgeWeapon) {
+    grid-template-rows: auto 1fr;
+    gap: 5px 14px;
+  }
+  #content.forge .columns:has(#forgeWeapon) .forgeList {
+    grid-area: 2/1;
+    max-height: calc(64dvh - max(105px, 20dvh));
+  }
+  #content.forge .columns:has(#forgeWeapon) > section:nth-child(2) {
+    grid-area: 1/2/3/3;
+  }
+  #forgeWeapon {
+    grid-area: 1/1;
+    margin: 0;
+  }
+}
+@media (max-width: 600px) {
+  #content.forge .columns:has(#forgeWeapon) > section:nth-child(2) {
+    order: 1;
+  }
+}
+#hud:has(#overlay:not([hidden]) :is(.ceremony, .mentor, .petHall)) #notifications {
+  visibility: hidden;
+}

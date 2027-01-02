@@ -1,3 +1,4 @@
+import { mentors, jobName } from '../advancement.ts'
 import { titleFor } from '../cosmetics.ts'
 import { lifeScene } from './lifeSkills.ts'
 import { follower } from '../pets/follow.ts'
@@ -9,7 +10,8 @@ import { species } from './frontier.ts'
 import { lesson, trail, skyRings } from '../mounts.ts'
 import { arenas } from './arenas.ts'
 import { portals } from '../encounters.ts'
-import { auraBand, tones } from './weapon.ts'
+import { ascensionLight } from './ascension.ts'
+import { trailColor } from './weapon.ts'
 import { mountMagic } from './mountMagic.ts'
 import { haven } from './haven.ts'
 import { groundMount } from './mountModels.ts'
@@ -85,7 +87,7 @@ function rider(role: Hero['role']) {
   }
   const sample = new T.Vector3()
   let size = 0
-  function update(p: Hero, dt: number, pitch = 0) {
+  function update(p: Hero, dt: number, pitch = 0, particles = 1) {
     const t = (actorTime += dt)
     // Keep the hero out of the subtree being retired, including direct mount swaps.
     if (model.root.parent !== root && (p.riding < 0 || p.riding !== (p.flying ? airId : groundId)))
@@ -152,6 +154,7 @@ function rider(role: Hero['role']) {
       p.growth.gear.find((g) => g.slot === 0 && g.worn)?.plus ?? 0,
       p.flying ? ('riderPose' in mount ? mount.riderPose : 'straddle') : ground?.riderPose,
       p.riding < 0 && p.y > floorAt(p.x, p.z) + 0.02,
+      particles,
     )
     const geom = trail.geometry,
       attr = geom.attributes.position
@@ -194,8 +197,11 @@ function rider(role: Hero['role']) {
               : 0xffca71
           : 0xffb54a,
     )
-    const band = auraBand(p.growth.gear.find((g) => !g.slot && g.worn)?.plus ?? 0)
-    if (band >= 3) trail.material.uniforms.tone.value.setHex(tones[band]).multiplyScalar(band * 0.78)
+    const plus = model.auraMaterial.uniforms.tier.value
+    if (plus >= 5)
+      trail.material.uniforms.tone.value
+        .setHex(trailColor(plus, Math.floor(t * 15)))
+        .multiplyScalar(1 + plus * 0.14)
     if (secondary) secondary.material.uniforms.tone.value.copy(trail.material.uniforms.tone.value)
     mount.root.visible = p.flying || blend > 0.01
     mount.root.scale.setScalar(p.flying ? 1 : blend)
@@ -340,6 +346,7 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
     }),
   )
   scene.add(grace)
+  const ceremony = ascensionLight(scene)
   const eliteLabels = new Map<number, T.Sprite>()
   const alerts: T.Sprite[] = []
   const waystones = crystals(scene, camera)
@@ -391,23 +398,25 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
     poses = new Map<string, Pose>()
   const decals = new TelegraphManager(scene)
   const npcs = new Map<string, T.Object3D>()
-  const landmarks = [...town, ...portals],
+  const landmarks = [...town, ...portals, ...mentors],
     frustum = new T.Frustum(),
     vp = new T.Matrix4(),
     bounds = new T.Sphere(new T.Vector3(), 6)
   const residents = landmarks.map((n, i) => {
-    const actor = townActor(i)
-    const tag = label(['◆  ', '⚗  ', '♞  ', '⚒  ', '◈  ', '♛  '][i] + n.name, '#ffdf87')
+    const actor = townActor(i === 6 ? 2 : i === 7 ? 5 : i)
+    const tag = label(['◆  ', '⚗  ', '♞  ', '⚒  ', '◈  ', '♛  ', '✧  ', '✦  '][i] + n.name, '#ffdf87')
     tag.position.y = 2.84
     actor.root.add(tag)
     actor.root.position.set(n.x, floorAt(n.x, n.z), n.z)
-    actor.root.rotation.y = -[Math.PI, -Math.PI / 2, 0, Math.PI / 2, Math.PI, Math.PI][i]
+    actor.root.rotation.y = -[Math.PI, -Math.PI / 2, 0, Math.PI / 2, Math.PI, Math.PI, -0.6, Math.PI - 0.6][
+      i
+    ]
     npcs.set('npc' + i, actor.root)
     scene.add(actor.root)
     return actor
   })
   const patrols = adventurers.map((p, i) => {
-    const actor = townActor(landmarks.length + i)
+    const actor = townActor(town.length + portals.length + i)
     const tag = label(p.name, '#90ffe2')
     tag.position.y = 2.84
     actor.root.add(tag)
@@ -573,13 +582,14 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
       const data = other.root.userData
       if (import.meta.env.VITE_PLAYTEST === 'true')
         data.plus = p.growth.gear.find((g) => g.worn && g.slot === 0)?.plus ?? -1
-      if (data.level !== p.level) {
+      if (data.level !== p.level || data.job !== p.advancedJobId) {
+        data.job = p.advancedJobId
         if (data.subtitle) {
           other.root.remove(data.subtitle)
           disposeTree(data.subtitle)
         }
         data.level = p.level
-        data.subtitle = label(p.role + ' · Lv ' + p.level, '#ffe7ab')
+        data.subtitle = label(jobName(p) + ' · Lv ' + p.level, '#ffe7ab')
         data.subtitle.scale.multiplyScalar(0.78)
         other.root.add(data.subtitle)
       }
@@ -595,7 +605,7 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
       anchor.position.set(p.x, y, p.z)
       other.root.visible = true
       other.root.position.set(Math.cos(input.yaw) * overlap * 2, 0, Math.sin(input.yaw) * overlap * 2)
-      other.update(p, dt)
+      other.update(p, dt, 0, vfx.options.particles)
       companions.get(p.id)!.update(p, dt, t, p.x + other.root.position.x, p.z + other.root.position.z)
       const pose = poses.get(p.id)
       other.emote(pose)
@@ -803,7 +813,8 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
     if (point.distanceToSquared(aim) > 2500) point.copy(aim)
     point.lerp(aim, ease(dt, 22))
     const yaw = input.yaw
-    flight = local.update(p, vfx.options.impact.delta(p.id, dt), input.pitch - 0.158)
+    flight = local.update(p, vfx.options.impact.delta(p.id, dt), input.pitch - 0.158, vfx.options.particles)
+    ceremony.update(dt, p, vfx.options.reduced)
     titlePlate(
       local.root,
       p,
@@ -948,6 +959,7 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
   }
   return {
     configure,
+    ascend: ceremony.start,
     graphics,
     ring,
     waystones,

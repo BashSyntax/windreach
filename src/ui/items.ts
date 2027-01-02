@@ -1,3 +1,4 @@
+import { jobName } from '../advancement.ts'
 import { compare, upgrade } from './compare.ts'
 import { activeSet, bonusText, classRestriction, gearSet, setSlots } from '../equipment.ts'
 import { closeButton } from './close.ts'
@@ -374,7 +375,7 @@ export function sheet(h: Hero, slot: number, attributes: string) {
           : `<button data-slot="${s}" aria-label="${R.slots[s]}" title="${R.slots[s]}" class="tile ghost" aria-pressed="${s === slot}">${art(s, 0)}</button>`
       })
       .join('')}</div>`
-  return `<div class="pack"><section class="figure"><div class="identity"><div><strong>${h.name}</strong>　<em>LV. ${h.level}</em><small>${h.role.toUpperCase()} · ${h.level >= 10 ? 'Grandmaster ' : h.level >= 6 ? 'Elite ' : h.level >= 3 ? 'Veteran ' : ''}${job}</small></div><b>✦ CP ${stats.cp}</b></div>
+  return `<div class="pack"><section class="figure"><div class="identity"><div><strong>${h.name}</strong>　<em>LV. ${h.level}</em><small>${h.advancedJobId ? jobName(h) : `${h.role.toUpperCase()} · ${h.level >= 10 ? 'Grandmaster ' : h.level >= 6 ? 'Elite ' : h.level >= 3 ? 'Veteran ' : ''}${job}`}</small></div><b>✦ CP ${stats.cp}</b></div>
  <progress value="${h.xp}" max="${needed(h.level)}"></progress>
  <div class="stage">${column([0, 2, 1])}<div id="paper"></div>${column([3, 5, 4])}</div>
  <div class="readout"><span>HP ${stats.hp}</span><span>MP ${stats.mana}</span><span>Attack ${stats.atk} (+${Math.round((stats.atk - base.atk) * 100) / 100})</span><span>Defense ${stats.def} (+${Math.round((stats.def - base.def) * 100) / 100})</span><span>Crit ${stats.crit.toFixed(1)}%</span><span>SPD ${stats.speed.toFixed(1)}%</span></div>

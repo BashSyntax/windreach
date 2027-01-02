@@ -1,3 +1,4 @@
+import { mentors } from '../advancement.ts'
 import { closeButton } from './close.ts'
 import { merchant } from './merchant.ts'
 import { portals } from '../encounters.ts'
@@ -14,6 +15,7 @@ export function assistUI(
   view: ReturnType<typeof createView>,
   signal: AbortSignal,
   open: () => void,
+  speak: (index: number) => void,
 ) {
   const auto = new Assist()
   const storage =
@@ -152,6 +154,8 @@ export function assistUI(
   function nearby() {
     const p = link.hero
     if (p.flying) return -1
+    if (p.level >= 4 && !p.metCaretaker && distance(p, mentors[0]) < 5) return 6
+    if (p.level >= 30 && !p.advancedJobId && distance(p, mentors[1]) < 5) return 7
     for (let i = 0; i < 2; i++) if (distance(p, portals[i]) < 4.5) return 4 + i
     if (distance(p, town[3]) <= 5.6) return 3
     if (!p.quest && !p.growth.legacy && distance(p, town[0]) <= 5.6) return 0
@@ -160,6 +164,7 @@ export function assistUI(
     return distance(p, town[1]) <= 5.6 ? 1 : distance(p, town[0]) <= 5.6 ? 0 : -1
   }
   function interact(i = nearby()) {
+    if (i >= 6) return speak(i - 6)
     if (i >= 4) return open()
     if (i === 3) {
       if (link.hero.flying || distance(link.hero, town[3]) > 5.6) return
@@ -230,7 +235,12 @@ export function assistUI(
     }
     if (el('npc').hidden !== i < 0) el('npc').hidden = i < 0
     if (i >= 0) {
-      const title = i >= 4 ? 'Enter ' + portals[i - 4].name : 'Talk to ' + town[i].name
+      const title =
+        i >= 6
+          ? 'Talk to ' + mentors[i - 6].name
+          : i >= 4
+            ? 'Enter ' + portals[i - 4].name
+            : 'Talk to ' + town[i].name
       if (npcName.textContent !== title) npcName.textContent = title
     }
     if (!elder.hidden && (distance(p, town[0]) > 5.6 || p.flying)) elder.hidden = true

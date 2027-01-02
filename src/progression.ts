@@ -1,3 +1,4 @@
+import { jobFor } from './advancement.ts'
 import { collectAppearance } from './cosmetics.ts'
 import { firstStack, lifeItems, mealStats, type LifeRuntime } from './lifeSkills.ts'
 import type { Drop } from './pets.ts'
@@ -179,6 +180,8 @@ export function derived(
     mage = r === 'Mage',
     bow = r === 'Archer',
     rogue = r === 'Assassin'
+  const job = jobFor(r, p.advancedJobId)
+  const mastery = job ? 1.1 + job.nodes.reduce((sum, [id]) => sum + (has(p, id) ? 0.02 : 0), 0) : 1
   const [master, body, keen, art] = passive ? p.growth.ranks.slice(5) : [0, 0, 0, 0]
   let attack = 0,
     armor = 0,
@@ -206,6 +209,7 @@ export function derived(
       (p.blade - 1) * 5 +
       attack +
       (mage ? int * 2 : str * (bow || rogue ? 1 : 2) + (bow || rogue ? agi * 2 : 0))) *
+      mastery *
       (1 + master * 0.025) *
       (1 + (bonuses?.atk ?? 0) / 100) *
       (has(p, 'bloodlust') ? 1.12 : has(p, 'aim') ? 1.1 : 1) *
@@ -219,24 +223,34 @@ export function derived(
     ),
     baseHP =
       Math.round((120 + (p.level - 1) * 20 + health + vit * 10) * (1 + body * 0.025)) + (bonuses?.hp ?? 0),
-    hp = has(p, 'fortitude') ? Math.round(baseHP * 1.15) : baseHP,
-    mana = Math.round(80 + int * 5 + energy + (bonuses?.mp ?? 0)) + (has(p, 'reservoir') ? 100 : 0)
+    hp = Math.round(baseHP * (has(p, 'fortitude') ? 1.15 : 1) * (job?.stat === 'Max HP' ? 1.05 : 1)),
+    mana = Math.round(
+      (80 + int * 5 + energy + (bonuses?.mp ?? 0) + (has(p, 'reservoir') ? 100 : 0)) *
+        (job?.stat === 'Max Mana' ? 1.05 : 1),
+    )
   const meal = p.meal && mealStats(p.meal.index)
   const frenzy = frenzied(p, hp + (meal?.health ?? 0))
   const crit = Math.min(
       65,
       hundredths(
-        agi * 0.5 + keen * 1.2 + precision + (bonuses?.crit ?? 0) + (has(p, 'precision') ? 12 : 0),
+        (job?.stat === 'Crit Rate' ? 5 : 0) +
+          agi * 0.5 +
+          keen * 1.2 +
+          precision +
+          (bonuses?.crit ?? 0) +
+          (has(p, 'precision') ? 12 : 0),
       ),
     ),
     damage =
       150 +
+      (job?.stat === 'Crit Damage' ? 5 : 0) +
       keen * 3 +
       (bonuses?.damage ?? 0) +
       (mage ? 0 : str * 1.5) +
       (has(p, 'precision') ? 18 : has(p, 'aim') ? 15 : 0),
     speed = hundredths(
       100 +
+        (job?.stat === 'Attack Speed' ? 5 : 0) +
         agi * 1.2 +
         (bow ? art * 2 : 0) +
         haste +
@@ -246,7 +260,8 @@ export function derived(
     move = (6.3 + Math.min(2, agi * 0.025)) * moveFactor(p)
   const evade = Math.min(
     60,
-    Math.min(40, agi * 0.3 + (rogue ? art * 1.5 : 0)) +
+    (job?.stat === 'Evasion' ? 5 : 0) +
+      Math.min(40, agi * 0.3 + (rogue ? art * 1.5 : 0)) +
       (bonuses?.evade ?? 0) +
       (has(p, 'siphon') ? 10 : 0) +
       (p.talentRun?.evasion ? 12 : 0) +
@@ -254,6 +269,7 @@ export function derived(
   )
   const lifesteal =
     (bonuses?.lifesteal ?? 0) +
+    (job?.stat === 'Lifesteal' ? 5 : 0) +
     (r === 'Warrior' ? art : 0) +
     (has(p, 'bloodlust') ? 6 : has(p, 'siphon') ? 8 : 0) +
     (frenzy ? 10 : 0)

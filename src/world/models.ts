@@ -439,6 +439,7 @@ export function knight(role: Role = 'Warrior') {
     enhancement = 0,
     riderPose: (typeof saddles)[number]['riderPose'] = 'straddle',
     aboveGround = false,
+    particles = 1,
   ) {
     const k = 1 - Math.exp(-14 * dt)
     const old = stride
@@ -640,7 +641,7 @@ export function knight(role: Role = 'Warrior') {
     blade.visible = armed && !seat
     if (left) left.visible = blade.visible
     robes?.(t, age < 0.5 ? Math.sin(age * Math.PI * 2) : 0, !!seat)
-    aura.update(t, enhancement)
+    aura.update(t, enhancement, particles)
     rim.visible = enhancement === 10
     if (seat) {
       body.scale.y = 0.064

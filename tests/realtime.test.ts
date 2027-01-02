@@ -356,6 +356,34 @@ test('A same-account character, multi-tab presence, late move, hello deduplicati
     c.t.close()
   }
 })
+test('Presence and broadcasts keep the base equipment class and validate an Expert Job against it', async () => {
+  const c = fixture()
+  try {
+    await c.t['wake']()
+    await c.subscribe()
+    const p = spawn(bob, { ...starter('Ranger'), role: 'Archer', level: 30, advancedJobId: 'deadeye' })
+    const meta = presence(p, alice, 20)
+    c.state({ k: [meta] })
+    c.handlers.get('sync')!({})
+    const remote = c.t.directory.get(bob)!
+    assert.equal(remote.advancedJobId, 'deadeye')
+    assert.equal(remote.role, 'Archer')
+    for (const n of [1, 4, 5, 6, 10]) {
+      p.growth.gear[0].plus = n
+      c.handlers.get('state')!({ payload: { id: bob, meta: peerSnapshot(p, 21 + n) } })
+      assert.equal(remote.growth.gear[0].plus, n)
+      assert.equal(remote.growth.gear[0].job, 'Archer')
+      assert.equal(remote.advancedJobId, 'deadeye')
+    }
+    const invalid = peerSnapshot(p, 40)
+    invalid.visualLoadout.advancedJobId = 'vanguard'
+    c.handlers.get('state')!({ payload: { id: bob, meta: invalid } })
+    assert.equal(remote.advancedJobId, undefined)
+  } finally {
+    c.t.close()
+  }
+})
+
 test('Remote Archer swaps both silhouettes and enhancement without losing a full draw', async () => {
   const c = fixture(),
     model = knight('Archer')

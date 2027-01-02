@@ -1,3 +1,4 @@
+import { jobName } from '../advancement.ts'
 import { socialPlay } from './play.ts'
 import type { AudioEngine } from '../audio/audioEngine.ts'
 import type { Point } from '../world/land.ts'
@@ -101,7 +102,7 @@ export function socialUI(
           .join('')
       menu.querySelector('strong')!.textContent = name
       menu.querySelector('small')!.textContent =
-        p.role + '  ·  Lv. ' + p.level + (blocked.has(name) ? '  ·  BLOCKED' : '')
+        jobName(p) + '  ·  Lv. ' + p.level + (blocked.has(name) ? '  ·  BLOCKED' : '')
       menu.hidden = false
       menu.style.left = Math.max(6, Math.min(innerWidth - menu.offsetWidth - 8, x + 10)) + 'px'
       menu.style.top = Math.max(6, Math.min(innerHeight - menu.offsetHeight - 8, y + 8)) + 'px'
@@ -146,7 +147,7 @@ export function socialUI(
         const article = info.querySelector('article')!
         article.innerHTML =
           '<h2></h2><p>' +
-          p.role +
+          jobName(p) +
           ' · Level ' +
           p.level +
           ' · Online</p><hr><p>' +
@@ -199,7 +200,7 @@ export function socialUI(
       p.level,
       p.hp,
       Math.round(distance(link.hero, p)),
-      'name' in p ? p.remoteMaxHP : [p.max, !!p.stun, !!p.warning, !!p.stagger],
+      'name' in p ? [p.remoteMaxHP, p.advancedJobId] : [p.max, !!p.stun, !!p.warning, !!p.stagger],
     ].join()
     if (frame.dataset.target === signature && last === p.id) return
     frame.dataset.target = signature
@@ -210,7 +211,7 @@ export function socialUI(
     frame.querySelector('b')!.textContent = 'Lv ' + p.level
     frame.querySelector('strong')!.textContent = friendly ? p.name : p.kind
     frame.querySelector('small')!.textContent = friendly
-      ? p.role
+      ? jobName(p)
       : p.boss
         ? 'World Boss'
         : p.level === 6

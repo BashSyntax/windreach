@@ -1,4 +1,13 @@
 import {
+  ascension,
+  companion,
+  mentors,
+  trial,
+  jobFor,
+  restoreAdvancement,
+  type Advancement,
+} from './advancement.ts'
+import {
   petState,
   pets,
   unlockPet,
@@ -352,7 +361,8 @@ export const canFight = (p: Hero) =>
   p.quest >= 6 && p.level >= 7 && !p.flying && distance(p, nest) <= arenaRadius && p.y < 29
 export const maxHP = (lv: number) => 120 + 20 * (lv - 1)
 export const needed = (lv: number) => 100 * lv
-export type Profile = ReturnType<typeof initialStable> &
+export type Profile = Advancement &
+  ReturnType<typeof initialStable> &
   TowerRecord &
   Cosmetics &
   Partial<PetState> & {
@@ -540,6 +550,8 @@ export const extras = [
   'gear',
   'collect',
   'pet',
+  'mentor',
+  'advanceJob',
   'manualLoot',
   'autoLoot',
   'gather',
@@ -668,6 +680,7 @@ export function migrate(data: Partial<Profile>): Profile {
   RPG.restoreGrowth(p, data.growth)
   if (data.selectedTalents !== undefined) p.selectedTalents = readTalents(p)
   if (data.life) p.life = lifeSave(data.life)
+  restoreAdvancement(p)
   restoreCosmetics(p)
   p.bagCapacity = Math.min(
     100,
@@ -679,6 +692,9 @@ export function migrate(data: Partial<Profile>): Profile {
   return p
 }
 const optionalKeys = [
+  'metCaretaker',
+  'trialKills',
+  'advancedJobId',
   'unlockedAppearances',
   'transmog',
   'hideHelmet',
@@ -715,6 +731,7 @@ export function replaceProfile(h: Hero, save: Profile) {
   }
   for (const key of optionalKeys) if (save[key] === undefined) delete h[key]
   Object.assign(h, save, petState(save), record)
+  restoreAdvancement(h)
   restoreCosmetics(h)
   if (save.selectedTalents !== undefined) h.selectedTalents = selected
   if (before) {
@@ -1222,6 +1239,7 @@ export class Realm {
     this.time = s.time
     for (const h of this.heroes.values()) {
       RPG.sanitizeEquipment(h)
+      restoreAdvancement(h)
       restoreCosmetics(h)
       if (h.selectedTalents !== undefined) h.selectedTalents = readTalents(h)
       if (!h.ownedPets) Object.assign(h, petState())
@@ -1533,6 +1551,15 @@ export class Realm {
         if (wild?.elite || m.boss) record(ally, 'elites')
         if (wild && m.level === 30) record(ally, 'archon')
         if (wild) creditStory(ally, m.level)
+        if (
+          ally.trialKills !== undefined &&
+          ally.trialKills < trial.total &&
+          !ally.advancedJobId &&
+          trial.matches(m)
+        ) {
+          if (++ally.trialKills === trial.total)
+            this.message(ally, 'Trial of Mastery complete · Choose your Expert Job')
+        }
         this.award(ally, wild ? m.level * (wild.elite ? 16 : 5) : m.boss ? 170 : 24, 0)
         const unlocked = m.boss
           ? unlockPet(ally, 'golem')
@@ -1685,7 +1712,54 @@ export class Realm {
       if (k === 'summon' && result.startsWith('Equipped')) this.act(id, 6, 'equipped')
       return
     }
-    if (k === 'pet') return managePet(p, lock)
+    if (k === 'mentor') {
+      const mentor = lock === companion.id ? mentors[0] : lock === ascension.id ? mentors[1] : undefined
+      if (!mentor || p.room || p.downed || p.flying || distance(p, mentor) > 5.6 || claimed(p, lock)) return
+      if (lock === companion.id && p.level >= 4 && !p.metCaretaker) {
+        p.metCaretaker = true
+        unlockPet(p, 'owl')
+        this.message(p, 'Frostveil Owl · Open Pets [Y] to summon your companion')
+      } else if (lock === ascension.id && p.level >= 30 && !p.advancedJobId && p.trialKills === undefined) {
+        p.trialKills = 0
+        this.message(p, 'Trial of Mastery · Defeat 5 foes on Astral Spire Plateau')
+      }
+      return
+    }
+    if (k === 'advanceJob') {
+      const job = jobFor(p.role, lock)
+      if (
+        !job ||
+        p.downed ||
+        p.room ||
+        p.level < 30 ||
+        p.advancedJobId ||
+        p.trialKills !== trial.total ||
+        !completeOnce(p, ascension.id)
+      )
+        return
+      const receipt = beginReward(p)
+      p.advancedJobId = job.id
+      refreshCosmetics(p)
+      p.activeTitleId = job.id
+      this.completed(p, receipt(ascension.id, ascension.name, 0, job.name))
+      return
+    }
+    if (k === 'pet') {
+      const before = p.activePetId
+      managePet(p, lock)
+      if (
+        p.level >= 4 &&
+        p.metCaretaker &&
+        p.activePetId &&
+        before !== p.activePetId &&
+        completeOnce(p, companion.id)
+      ) {
+        const receipt = beginReward(p)
+        const { xp } = this.award(p, 80, 35)
+        this.completed(p, receipt(companion.id, companion.name, xp, 'Companion summoned · 1/1'))
+      }
+      return
+    }
     if (k === 'collect') {
       if (inPickupRange(p)) this.collect(p)
       return
@@ -2642,6 +2716,11 @@ export function questRegistry() {
       index,
       cadence: index === 7 ? ('repeatable_manual' as const) : ('one_time' as const),
       kind: 'campaign' as const,
+    })),
+    ...[companion, ascension].map((q) => ({
+      ...q,
+      kind: 'levelCampaign' as const,
+      cadence: 'one_time' as const,
     })),
     ...milestones.map((m) => ({ ...m, kind: 'milestone' as const, cadence: 'one_time' as const })),
     ...stories.map((s, index) => ({

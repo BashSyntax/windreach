@@ -1,3 +1,4 @@
+import { branchPreview } from './advancement.ts'
 import { showcase } from './showcase.ts'
 import * as T from 'three'
 import { classInfo, roles, validName, type Role } from '../classes.ts'
@@ -42,7 +43,7 @@ export async function chooseCharacter(storage: StorageProvider, initial?: Partia
   el.innerHTML = `<div class="atelier"><section class="preview"><h1>Windreach</h1><small>◆　 D R A G O N　 R E A L M S　 ◆</small><canvas></canvas><footer><b id="archetype"></b><button type="button" id="previewSkill">↻ Preview Skill</button></footer></section>
  <form><small>✦　 SANCTUARY HAVEN</small><h2>${claim ? 'Claim your name' : 'Create your hero'}</h2>
  <div id="saved"></div><div id="roles">${roles.map((r) => '<button type="button" data-role="' + r + '">' + r + '</button>').join('')}</div>
- <p id="identity"></p><div id="bars"></div>
+ <p id="identity"></p><div id="bars"></div><section id="branches"></section>
  <label for="nickname">Nickname</label><input id="nickname" placeholder="Choose a unique name" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="16">
  <p id="availability" role="status"></p><button id="begin" disabled>Enter Windreach　 →</button></form></div>`
   const $ = <E extends HTMLElement = HTMLElement>(q: string) => el.querySelector<E>(q)!
@@ -126,6 +127,7 @@ export async function chooseCharacter(storage: StorageProvider, initial?: Partia
     const info = classInfo[role]
     el.style.setProperty('--hue', info.color)
     $('#archetype').textContent = info.title
+    $('#branches').innerHTML = branchPreview(role)
     $('#identity').textContent = info.text
     $('#bars').innerHTML = info.stats
       .map(

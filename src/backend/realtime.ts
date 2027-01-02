@@ -1,3 +1,4 @@
+import { jobFor } from '../advancement.ts'
 import type { Packet } from '../socialPlay.ts'
 import { customize, readStyle, duelTitle } from '../cosmetics.ts'
 import { isPet } from '../pets.ts'
@@ -420,6 +421,7 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
     h.room = room
     h.level = Number.isInteger(meta.level) ? Math.min(100, Math.max(1, meta.level)) : 1
     const load = meta.visualLoadout
+    h.advancedJobId = h.level >= 30 ? jobFor(role, load?.advancedJobId)?.id : undefined
     h.activePetId = isPet(load?.activePetId) ? load.activePetId : null
     if (
       load &&
@@ -941,6 +943,7 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
         patrols = h.patrols,
         awaitingTrail = h.awaitingTrail,
         straps = h.straps,
+        trialKills = h.trialKills,
         quest = h.quest,
         room = this.realm.encounters.room(h),
         won = room?.won,
@@ -961,6 +964,7 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
         h.quest !== quest ||
         h.patrols !== patrols ||
         (h.awaitingTrail && !awaitingTrail) ||
+        (h.trialKills === 5 && trialKills !== 5) ||
         (h.straps === 3 && straps !== 3)
       ) {
         h.validatingQuest = true
@@ -1119,6 +1123,9 @@ export class SupabaseRealtimeTransport implements RealtimeTransport {
       h.patrols,
       h.patrolActive,
       h.claimedQuestIds,
+      h.trialKills,
+      h.metCaretaker,
+      h.advancedJobId,
       h.journal?.stage,
       h.journal?.count,
       h.journal?.accepted,

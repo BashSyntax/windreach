@@ -151,11 +151,14 @@ export class Link {
       // Cache confirmed choices only. Solo play already restores the complete profile.
       const talentKey = 'windreach.talents:' + (this.cloud ? this.id : hero.name)
       const selectedTalents = hero.selectedTalents ?? []
-      const signature = talentKey + ':' + selectedTalents.join()
+      const signature = talentKey + ':' + selectedTalents.join() + ':' + hero.advancedJobId
       if (signature !== this.talentCache) {
         this.talentCache = signature
         try {
-          localStorage.setItem(talentKey, JSON.stringify({ selectedTalents }))
+          localStorage.setItem(
+            talentKey,
+            JSON.stringify({ selectedTalents, advancedJobId: hero.advancedJobId }),
+          )
         } catch {
           // Private browsing can disable local storage.
         }

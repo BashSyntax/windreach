@@ -1,8 +1,9 @@
+import { levelQuests } from '../advancement.ts'
 import { questFor, type Hero } from '../game.ts'
 import { stories } from '../journal.ts'
 import { campaignIds, claimed } from '../questState.ts'
 
-type Choice = { key: string; name: string }
+type Choice = { key: string; name: string; id?: string }
 const mainKeys = new Set(['campaign', 'story', 'bridle'])
 
 // First Bridle can be started during Forge if the upcoming riding lesson still needs a mount.
@@ -56,17 +57,31 @@ export function tracker(select: HTMLSelectElement, frame: HTMLElement, reduced: 
   }
   select.onkeydown = (e) => e.stopPropagation()
   return {
-    focus(key: 'campaign' | 'story') {
+    focus(key: 'campaign' | 'story' | 'companion' | 'ascension') {
       selected = key
     },
     update(h: Hero, modal: boolean) {
       const j = h.journal
       const current = campaignIds[h.quest] ? questFor(h).name : ''
       const stage = j && h.level >= stories[j.stage]?.level ? stories[j.stage].name : ''
-      const key = [current, stage, bridleAvailable(h)].join('|')
+      const key = [
+        current,
+        stage,
+        bridleAvailable(h),
+        h.level >= 4,
+        h.level >= 30,
+        h.metCaretaker,
+        h.trialKills,
+        h.advancedJobId,
+        h.claimedQuestIds?.length,
+      ].join('|')
       if (key !== signature) {
         // Manual patrols remain playable in the journal, never as a fallback HUD pin.
-        choices = objectives(h).filter((c) => mainKeys.has(c.key))
+        const available = objectives(h)
+        for (const q of levelQuests(h)) available.push({ key: 'campaign', id: q.id, name: q.name })
+        choices = available
+          .filter((c) => mainKeys.has(c.key))
+          .map((c) => ({ key: c.id ?? c.key, name: c.name }))
         if (signature && current && campaign !== current) selected = 'campaign'
         else if (signature && stage && chapter !== stage) selected = 'story'
         campaign = current

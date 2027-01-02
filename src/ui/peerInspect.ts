@@ -1,3 +1,4 @@
+import { jobName } from '../advancement.ts'
 import { readStyle, titleFor } from '../cosmetics.ts'
 import type { Hero } from '../game.ts'
 import type { Link } from '../link.ts'
@@ -38,7 +39,7 @@ export function peerInspect(link: Link, signal: AbortSignal) {
     const title = titleFor(h.activeTitleId)
     const s = c.stats,
       set = activeSet(h.role, c.gear)
-    dialog.innerHTML = `<header><section><small>INSPECT PLAYER</small><h2></h2>${title ? '<span class="peerTitle">&lt;' + title.name + '&gt;</span>' : ''}</section><b>Lv ${h.level} · ${h.role}</b>${closeButton('Close player inspection')}</header>
+    dialog.innerHTML = `<header><section><small>INSPECT PLAYER</small><h2></h2>${title ? '<span class="peerTitle">&lt;' + title.name + '&gt;</span>' : ''}</section><b>Lv ${h.level} · ${jobName(h)}</b>${closeButton('Close player inspection')}</header>
  <article><div class="peerDoll"></div><section>
  <div class="peerGear">${slots
    .map((slot, i) => {

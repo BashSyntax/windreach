@@ -37,7 +37,7 @@ const glyphs: Record<Talent, string> = {
   bleed: 'M14 2L24 6L13 22L7 27L6 20ZM17 23L23 13L28 23Q28 30 23 30Q17 30 17 23Z',
 }
 
-function emblem(id: Talent) {
+export function emblem(id: Talent) {
   return `<svg class="talentSeal" aria-hidden="true" viewBox="0 0 64 64">
     <path fill="none" stroke="currentColor" d="M32 1L63 32L32 63L1 32Z"/>
     <circle cx="32" cy="32" r="25" fill="#100d0a" stroke="currentColor"/>

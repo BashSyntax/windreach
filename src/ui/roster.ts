@@ -1,3 +1,4 @@
+import { jobName } from '../advancement.ts'
 import { closeButton } from './close.ts'
 import { roleIcon } from './icons.ts'
 import { distance } from '../world/land.ts'
@@ -195,7 +196,13 @@ export function rosterUI(
     }
     const members = link.roster.party.map((p) => {
       const h = live.get(p.name)
-      return { ...p, hp: h?.hp ?? 0, level: h?.level ?? p.level, maxHealth: h?.remoteMaxHP ?? p.maxHealth }
+      return {
+        ...p,
+        expert: h?.advancedJobId ? jobName(h) : undefined,
+        hp: h?.hp ?? 0,
+        level: h?.level ?? p.level,
+        maxHealth: h?.remoteMaxHP ?? p.maxHealth,
+      }
     })
     for (const { request: r, reply } of link.notices.splice(0)) {
       const other = me === r.from ? r.to : r.from
@@ -225,13 +232,13 @@ export function rosterUI(
 
     const key = JSON.stringify([
       link.roster,
-      members.map((m) => [m.name, m.level, Math.ceil(m.hp), m.maxHealth]),
+      members.map((m) => [m.name, m.expert, m.level, Math.ceil(m.hp), m.maxHealth]),
       tab,
       panel.hidden,
       riders.map((h) => [
         h.id,
         h.name,
-        h.role,
+        jobName(h),
         h.room,
         h.level,
         panel.hidden ? 0 : Math.round(distance(h, link.hero)),
@@ -271,6 +278,7 @@ export function rosterUI(
             (role ? roleIcon(0, role) : '') +
             '<span>' +
             esc(p.name) +
+            (p.expert ? '<small class="partyJob">' + p.expert + '</small>' : '') +
             (live.has(p.name) ? '' : ' · Offline') +
             '</span>' +
             control +
@@ -298,7 +306,7 @@ export function rosterUI(
                     '<div class="onlineRow"><strong>' +
                     esc(h.name) +
                     ' · ' +
-                    h.role +
+                    jobName(h) +
                     '</strong><small>' +
                     status(h.name) +
                     ' · ' +
@@ -323,6 +331,7 @@ export function rosterUI(
                     (p) =>
                       '<div class="row">' +
                       esc(p.name) +
+                      (p.expert ? ' · ' + p.expert : '') +
                       status(p.name) +
                       (leader && p.name !== me ? action('kick', 'Kick', p.name) : '') +
                       '<progress value="' +

@@ -3,7 +3,27 @@ import type { Role } from '../classes.ts'
 import { Batch } from './mesh.ts'
 
 export const auraBand = (n: number) => (n < 3 ? 0 : n < 5 ? 1 : n < 7 ? 2 : n < 9 ? 3 : n === 9 ? 4 : 5)
-export const tones = [0xffffff, 0x9beaff, 0x0bcfff, 0xb744ff, 0xff3210, 0xffc434]
+// The six power bands still control coarse extrusion. All lighting and
+// ornamentation use the exact enhancement level, independently of item rarity.
+export const auras = [
+  // primary, outer, opacity, motes, rings
+  [0, 0, 0, 0, 0],
+  [0xffda9b, 0xbb7840, 0.18, 0, 0],
+  [0xd5e7ff, 0xffffff, 0.28, 0, 0],
+  [0x55baff, 0x9cdfff, 0.38, 0, 0],
+  [0x08f585, 0x00c868, 0.48, 4, 0],
+  [0x00dfff, 0x1882ff, 0.58, 8, 0],
+  [0x702bff, 0xe72bfc, 0.68, 10, 0],
+  [0xffbb15, 0xff7306, 0.74, 14, 0],
+  [0xff1838, 0xffb321, 0.8, 16, 1],
+  [0xae43ff, 0xff1243, 0.86, 20, 1],
+  [0xfff7cd, 0x933eff, 0.94, 32, 2],
+].map(([color, outer, opacity, motes, rings]) => ({ color, outer, opacity, motes, rings }))
+export const auraTier = (n: number) => auras[n] ?? auras[0]
+export function trailColor(n: number, index: number) {
+  const aura = auraTier(n)
+  return n === 10 && index % 4 === 0 ? 0xffbb29 : n >= 8 && index % 3 === 0 ? aura.outer : aura.color
+}
 export const lengths = [18.55, 20, 21, 22, 24]
 export function forgeShape(b: Batch, role: Role, t: number) {
   const box = b.box.bind(b),
@@ -118,79 +138,225 @@ export function forgeShape(b: Batch, role: Role, t: number) {
       box(short ? 0.45 * width : 0, y, z, short ? 1.35 : width * 0.61, 0.41, 1.45, t === 1 ? trim : jewel)
   }
 }
-// Shared by both hands and scabbards of one hero. All animation is uniform-driven.
+// One immutable ornament buffer per rider. XY is the plane of a seal, with
+// twelve diamond marks around its rim. The storm tier exposes only the marks.
+function sealGeometry() {
+  const vertices: number[] = []
+  const point = (a: number, r: number) => vertices.push(Math.sin(a) * r, Math.cos(a) * r, 0)
+  for (let i = 0; i < 12; i++) {
+    const a = (i * Math.PI) / 6
+    point(a, 1.3)
+    point(a - 0.09, 1.08)
+    point(a, 0.96)
+    point(a, 1.3)
+    point(a, 0.96)
+    point(a + 0.09, 1.08)
+  }
+  for (let i = 0; i < 64; i++) {
+    const a = (i * Math.PI) / 32,
+      b = ((i + 1) * Math.PI) / 32
+    point(a, 0.94)
+    point(a, 1)
+    point(b, 0.94)
+    point(b, 0.94)
+    point(a, 1)
+    point(b, 1)
+  }
+  return new T.BufferGeometry().setAttribute('position', new T.Float32BufferAttribute(vertices, 3))
+}
+
 export function weaponAura(weapons: T.Mesh[], role: Role) {
-  const uniforms = { time: { value: 0 }, power: { value: 0 }, hue: { value: new T.Color() } }
+  const low = role === 'Archer' ? -15 : role === 'Mage' ? -11 : 2
+  const high = role === 'Archer' ? 15 : role === 'Mage' ? 21 : role === 'Assassin' ? 15 : 22
+  const focal = role === 'Mage' ? 18 : (low + high) / 2
+  const uniforms = {
+    time: { value: 0 },
+    power: { value: 0 },
+    tier: { value: 0 },
+    opacity: { value: 0 },
+    hue: { value: new T.Color() },
+    accent: { value: new T.Color() },
+    span: { value: new T.Vector2(low, high - low) },
+  }
+  const additive = { transparent: true, depthWrite: false, blending: T.AdditiveBlending }
   const material = new T.ShaderMaterial({
     uniforms,
     transparent: true,
     depthWrite: false,
-    blending: T.AdditiveBlending,
-    side: T.BackSide,
-    vertexShader: `uniform float time,power;varying vec3 p;void main(){
- p=position;float f=sin(2.*p.y-time*8.+p.x)*.5+.5;
- vec3 q=p+normal*(.08+power*.085+f*.021*power*power);
- q.xz*=1.+.018*power*power;gl_Position=projectionMatrix*modelViewMatrix*vec4(q,1.);}`,
-    fragmentShader: `varying vec3 p;uniform float time,power;uniform vec3 hue;
- void main(){float f=.5+.5*sin(p.y*1.7-time*9.+sin(p.x*4.+time*3.));
- vec3 c=hue;if(power>2.5)c=mix(c,vec3(1.,.39,.04),pow(f,4.));
- if(power>4.5)c+=.36*(1.+cos(vec3(0.,2.,4.)+p.y-time*5.));
- gl_FragColor=vec4(c*(.6+f*1.4),(.047+power*.026)*(.7+.3*sin(time*5.)+.4*f));}`,
+    vertexShader: `uniform float tier,time,power;
+    varying vec3 p; varying float rim;
+    void main(){
+      p=position;
+      rim=1.-abs(normalize(normalMatrix*normal).z);
+      float swell=.04*tier+.035*power*sin(time*3.-p.y);
+      vec3 q=p+normal*swell;
+      q.xz*=1.+.027*tier;
+      gl_Position=projectionMatrix*modelViewMatrix*vec4(q,1.);
+    }`,
+    fragmentShader: `uniform vec3 hue,accent; uniform float tier,time,opacity;
+    varying vec3 p; varying float rim;
+    void main(){
+      float wave=.5+.5*sin(p.y*1.3-time*(tier<4.?1.7:5.)+p.x);
+      float pulse=.5+.5*cos(4.*time);
+      float light=.92+.42*rim;
+      if(tier==2.) light+=3.*pow(max(0.,cos(.14*p.y-2.7*time)),95.)*pow(max(0.,sin(2.7*time)),6.);
+      if(tier==3.) light+=.24*wave;
+      if(tier>=4.) light+=.2+wave*.46;
+      if(tier>=6.) light+=pulse*.44;
+      vec3 c=mix(hue,accent,tier>=4.?pow(wave,3.)*.36:rim*.32);
+      if(tier==6.)c=mix(hue,accent,.28*rim);
+      if(tier==9.) c=mix(c,vec3(1.),pow(wave,6.));
+      if(tier==10.) {
+        c=mix(hue,vec3(1.,.47,.035),.52*wave);
+        light=.82+.22*pulse+.22*rim;
+      }
+      gl_FragColor=vec4(c*light,opacity*(.76+.24*rim));
+      #include <colorspace_fragment>
+    }`,
   })
-  const geo = new T.BufferGeometry()
-  geo.setAttribute(
+  const mantle = new T.ShaderMaterial({
+    ...additive,
+    uniforms,
+    side: T.BackSide,
+    vertexShader: `uniform float tier,time;varying float fire;
+    void main(){
+      fire=.5+.5*sin(position.y*1.4-time*6.+position.x);
+      vec3 q=position+normal*(.25+.095*tier+fire*.38);
+      q.xz*=1.+tier*.056;
+      gl_Position=projectionMatrix*modelViewMatrix*vec4(q,1.);
+    }`,
+    fragmentShader: `uniform vec3 hue,accent; uniform float tier,time; varying float fire;
+    void main(){
+      vec3 c=mix(hue,accent,fire);
+      if(tier==6.)c=mix(hue,accent,pow(fire,5.));
+      if(tier==10.)c=mix(accent,vec3(1.,.49,.03),pow(fire,2.));
+      gl_FragColor=vec4(c*(1.1+fire),.14+.023*tier);
+    }`,
+  })
+  const sparks = new T.BufferGeometry().setAttribute(
     'position',
     new T.Float32BufferAttribute(
-      Array.from({ length: 48 }, (_, i) => [i / 48, Math.sin(i * 65), Math.cos(i * 65)]).flat(),
+      Array.from({ length: 32 }, (_, i) => [i, (i * 0.618) % 1, i % 2]).flat(),
       3,
     ),
   )
   const glitter = new T.ShaderMaterial({
+    ...additive,
     uniforms,
-    blending: T.AdditiveBlending,
-    transparent: true,
-    depthWrite: false,
-    vertexShader: `uniform float power,time;varying float fade;void main(){
- float a=position.x*299.+time*(power*.75);
- float u=fract(position.x*13.+time*.48);
- float r=1.+power*.49;
- vec3 p=vec3(r*cos(a),${role === 'Archer' ? '-12.+26.' : role === 'Mage' ? '8.+15.' : role === 'Assassin' ? '1.+14.' : '2.+20.'}*u,r*sin(a));
- fade=sin(u*3.14159);
- if(power>4.5&&position.x>.65){a=position.x*18.85+time*2.;p=vec3(4.*cos(a),${role === 'Mage' ? '18.' : role === 'Archer' ? '0.' : '9.'}+sin(a)*2.,4.*sin(a));fade=.9;}
- gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);gl_PointSize=(1.3+power*.74)*fade;}`,
-    fragmentShader: `uniform vec3 hue;varying float fade;void main(){vec2 d=abs(gl_PointCoord-.5);
- gl_FragColor=vec4(hue+vec3(.45),fade*(1.-smoothstep(.05,.48,d.x+d.y)));}`,
+    vertexShader: `uniform vec2 span;uniform float tier,time;varying float fade,side;
+    void main(){
+      side=position.z;
+      float u=fract(position.y+time*(tier==10.?-.52:tier==5.?.8:.45));
+      float a=position.x*1.77+time*1.8;
+      if(tier==6.)a=side*3.14159+time*1.7+u*2.4;
+      float r=3.1+.42*tier+sin(a*4.)*1.15;
+      vec3 p=vec3(r*cos(a),span.x+span.y*u,r*sin(a));
+      fade=smoothstep(0.,.2,min(u,1.-u));
+      vec4 v=modelViewMatrix*vec4(p,1.);
+      gl_Position=projectionMatrix*v;
+      float size=projectionMatrix[3][3]>0.?1.55:clamp(6./max(.1,-v.z),.22,1.);
+      gl_PointSize=(6.+tier)*(.8+.2*sin(time*6.+a))*size;
+    }`,
+    fragmentShader: `uniform vec3 hue,accent;uniform float tier;varying float fade,side;
+    void main(){
+      vec2 d=abs(gl_PointCoord-.5);
+      float f=1.-smoothstep(.05,.49,d.x+d.y+min(d.x,d.y)*1.6);
+      f+=.28*(1.-smoothstep(.0,.48,length(d)));
+      vec3 c=mix(hue,accent,side);
+      if(tier==10. && side<.5)c=vec3(1.,.68,.18);
+      gl_FragColor=vec4(c*2.+.38,min(1.,f*fade));
+    }`,
   })
-  const orbit = new T.TorusGeometry(3.75, 0.094, 4, 36)
+  const seal = sealGeometry()
+  const ring = new T.MeshBasicMaterial({ ...additive, side: T.DoubleSide, forceSinglePass: true })
+  const bolts = new T.PlaneGeometry(1, 1, 1, 21)
+  const storm = new T.ShaderMaterial({
+    ...additive,
+    uniforms,
+    side: T.DoubleSide,
+    forceSinglePass: true,
+    vertexShader: `uniform float time;uniform vec2 span;varying float u;
+    void main(){
+      u=uv.y;
+      float seed=floor(time*13.);
+      float phi=seed*2.4;
+      float noise=fract(sin(u*357.+seed)*43758.);
+      vec3 q=vec3(cos(phi)*4.+noise*4.-2.,span.x+u*span.y,sin(phi)*4.+sin(u*48.));
+      vec4 v=modelViewMatrix*vec4(q,1.);
+      v.xy+=normalize(vec2(modelViewMatrix[1].y,-modelViewMatrix[1].x)+.00001)*position.x*.32;
+      gl_Position=projectionMatrix*v;
+    }`,
+    fragmentShader: `varying float u;uniform float tier,time;uniform vec3 accent;
+    void main(){
+      vec3 c=mix(vec3(1.,.93,.72),accent,.5+.5*cos(u*25.));
+      gl_FragColor=vec4(3.*c,.88*sin(3.14*u));
+    }`,
+  })
+  material.addEventListener('dispose', () => {
+    ring.dispose()
+    storm.dispose()
+    mantle.dispose()
+  })
   const layers = weapons.map((w) => {
     const shell = new T.Mesh(w.geometry, material),
-      motes = new T.Points(geo, glitter)
-    const outer = new T.Mesh(w.geometry, material),
-      corona = new T.Mesh(orbit, material)
-    outer.scale.set(1.22, 1.05, 1.38)
-    corona.position.y = role === 'Mage' ? 18 : role === 'Archer' ? 0 : role === 'Assassin' ? 7.5 : 10
-    corona.scale.setScalar(0.75)
-    shell.visible = motes.visible = outer.visible = corona.visible = false
-    motes.frustumCulled = false
-    w.add(shell, motes, outer, corona)
-    return { shell, motes, outer, corona }
+      outer = new T.Mesh(w.geometry, mantle)
+    const motes = new T.Points(sparks, glitter),
+      arcs = new T.Mesh(bolts, storm)
+    const halos = [new T.Mesh(seal, ring), new T.Mesh(seal, ring)]
+    for (const [i, halo] of halos.entries()) {
+      halo.scale.setScalar((role === 'Assassin' ? 4.3 : 6.2) + i * 0.7)
+      halo.name = 'Runic halo'
+    }
+    shell.name = 'Tempering shell'
+    for (const obj of [shell, outer, motes, arcs, ...halos]) {
+      obj.visible = false
+      obj.frustumCulled = false
+      obj.raycast = () => {}
+      w.add(obj)
+    }
+    return { shell, outer, motes, arcs, halos }
   })
+  let last = -1,
+    lastBudget = -1
   return {
     material,
     glitter,
-    update(t: number, n: number) {
-      const band = auraBand(n)
+    layers,
+    update(t: number, n: number, budget = 1) {
       uniforms.time.value = t
-      uniforms.power.value = band
-      uniforms.hue.value.setHex(tones[band])
-      geo.setDrawRange(0, [0, 4, 12, 22, 30, 48][band])
-      for (const l of layers) {
-        l.shell.visible = n > 0
-        l.motes.visible = band > 0
-        l.outer.visible = band >= 4
-        l.corona.visible = band === 5
-        if (l.corona.visible) l.corona.rotation.set(1.08 + 0.26 * Math.sin(t * 2.5), t * 1.4, t * 0.66)
+      if (last !== n || lastBudget !== budget) {
+        last = n
+        lastBudget = budget
+        const spec = auraTier(n)
+        ring.blending = n === 10 ? T.NormalBlending : T.AdditiveBlending
+        ring.opacity = n === 10 ? 0.93 : 0.8
+        uniforms.power.value = auraBand(n)
+        uniforms.tier.value = n
+        uniforms.hue.value.setHex(spec.color)
+        uniforms.accent.value.setHex(spec.outer)
+        uniforms.opacity.value = spec.opacity
+        sparks.setDrawRange(0, Math.ceil(spec.motes * budget))
+        seal.setDrawRange(0, n === 9 ? 72 : Infinity)
+        ring.color.setHex(n === 9 ? 0xff64fc : 0xffb032).multiplyScalar(1.35)
+        for (const layer of layers) {
+          layer.shell.visible = spec.opacity > 0
+          layer.outer.visible = n >= 4
+          layer.motes.visible = n >= 3
+          layer.halos[0].visible = spec.rings > 0
+          layer.halos[1].visible = spec.rings > 1
+          const offset = role === 'Assassin' ? 2.6 : 4
+          layer.halos[0].position.y = n === 10 ? focal - offset : focal
+          layer.halos[1].position.y = role === 'Mage' ? focal : focal + offset
+          layer.arcs.visible = false
+        }
       }
+      if (n >= 8)
+        for (const { arcs, halos } of layers) {
+          halos[0].rotation.set(1.05 + 0.13 * Math.sin(t * 2), 0.36 + 0.16 * Math.cos(t), t * 1.45)
+          if (n === 10)
+            halos[1].rotation.set(-0.93 + 0.15 * Math.cos(t), 0.28 + 0.18 * Math.sin(t), -t * 1.84)
+          arcs.visible = n >= 9 && Math.sin(t * 11) > (n === 10 ? -0.34 : 0.52)
+        }
     },
     replace(g: T.BufferGeometry) {
       const old = new Set(weapons.map((w) => w.geometry))

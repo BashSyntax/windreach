@@ -31,6 +31,7 @@ type Hooks = {
 
 export const route = gateRoute
 export class QuestNavigator {
+  onArrival?: () => void
   travelingZone = false
   mode?: Mode
   destination?: Point
@@ -63,6 +64,9 @@ export class QuestNavigator {
   }
   get active() {
     return !!this.mode
+  }
+  isHunting(target: Hunt) {
+    return this.hunt === target
   }
   start(p: Hero, choice: 'default' | 'shop' | 'objective' | 'stable' | 'bridle' | 'slay' = 'default') {
     const manual = this.resumeManual || this.auto.autoBattleSource === 'manual'
@@ -194,6 +198,7 @@ export class QuestNavigator {
     if (completed && this.resumeManual) this.auto.toggle(p)
     this.resumeManual = false
     this.engaged = false
+    this.onArrival = undefined
     this.hunt = undefined
     this.phase = undefined
     this.hooks.select('')
@@ -378,8 +383,11 @@ export class QuestNavigator {
       mount()
     }
     if (mode === 'travel' && !crossesBoundary(p, goal) && d < 2.6 && !p.flying && p.riding < 0) {
-      this.hooks.announce('Arrived · ' + this.label)
-      return this.cancel(p, true)
+      const arrived = this.onArrival
+      this.cancel(p, true)
+      if (arrived) arrived()
+      else this.hooks.announce('Arrived · ' + this.label)
+      return
     }
     m.pitch = 0
     if (mode !== 'trail' && p.riding >= 0 && !p.flying && (mode === 'scout' || d < 10)) {

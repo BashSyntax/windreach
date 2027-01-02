@@ -62,7 +62,8 @@ export async function verifyPets(page, db, name) {
   await page.click('#petAction')
   await page.waitForFunction(
     () =>
-      companionScene.local === 'ember' && document.querySelector('#petAction').textContent === 'Dismiss',
+      companionScene.local === 'ember' &&
+      document.querySelector('#petAction').textContent === 'Dismiss Pet [U]',
   )
   const stored = async () =>
     (await db.query('select progress from characters where nickname=$1', [name])).rows[0].progress
@@ -70,14 +71,17 @@ export async function verifyPets(page, db, name) {
   assert.equal((await stored()).petAutoLootEnabled, false)
   await page.click('#petAction')
   await page.waitForFunction(
-    () => companionScene.local === null && document.querySelector('#petAction').textContent === 'Summon',
+    () =>
+      companionScene.local === null &&
+      document.querySelector('#petAction').textContent === 'Summon Pet [U]',
   )
   await page.click('#petLoot')
   await page.waitForSelector('#petLoot[aria-checked=true]')
   await page.click('#petAction')
   await page.waitForFunction(
     () =>
-      companionScene.local === 'ember' && document.querySelector('#petAction').textContent === 'Dismiss',
+      companionScene.local === 'ember' &&
+      document.querySelector('#petAction').textContent === 'Dismiss Pet [U]',
   )
   assert.deepEqual(
     await page.evaluate(() => JSON.parse(localStorage['windreach.pets:' + fixtureHero().id])),
