@@ -145,7 +145,7 @@ function frame() {
   }
   timer.update()
   const dt = clamp(timer.getDelta(), 0, 0.1)
-  const controls = !ui.modal()
+  const controls = !ui.modal() && !document.activeElement?.matches('input,textarea,[contenteditable=true]')
   camera.hunting = false
   if (controls) {
     camera.pitch = clamp(camera.pitch + axis('ArrowDown', 'ArrowUp') * dt, -0.3, 1.04)
@@ -155,12 +155,16 @@ function frame() {
     z: controls ? axis('KeyW', 'KeyS') + stickY : 0,
     lift: controls ? (performance.now() < jumpUntil ? 1 : axis('Space', 'KeyC')) : 0,
     pitch: clamp((camera.pitch - 0.158) * 1.55, -1, 1),
-    fast: controls && (down('ShiftLeft') || held.has('ShiftRight') || Math.hypot(stickX, stickY) > 0.98),
+    fast:
+      controls &&
+      (down('ShiftLeft') ||
+        held.has('ShiftRight') ||
+        (link.hero.riding < 0 && Math.hypot(stickX, stickY) > 0.98)),
     yaw: camera.yaw,
   }
-  if (controls) {
+  if (!ui.blocksAutomation()) {
     // Accumulate the short tap interval, then ease it into a held orbit.
-    const tapping = interactAt > 0 && performance.now() - interactAt < 155
+    const tapping = controls && interactAt > 0 && performance.now() - interactAt < 155
     if (tapping) delayedTurn += dt * 2.32
     else if (delayedTurn) {
       const extra = delayedTurn * (1 - Math.exp(-dt * 11))
@@ -178,7 +182,7 @@ function frame() {
       link.motion,
       link.hero,
       dt,
-      clamp((tapping ? 0 : axis('KeyE', 'KeyQ')) + axis('ArrowRight', 'ArrowLeft'), -1, 1),
+      controls ? clamp((tapping ? 0 : axis('KeyE', 'KeyQ')) + axis('ArrowRight', 'ArrowLeft'), -1, 1) : 0,
     )
     quest.tick(dt, link.hero, link.state.foes, link.motion)
     const waypoint = quest.nodes[0] ?? quest.destination
@@ -221,6 +225,13 @@ window.addEventListener(
   'keydown',
   (e) => {
     if (link.needsReload) return
+    if (e.target instanceof Element && e.target.closest('input,textarea,[contenteditable=true]')) {
+      if (e.target.id === 'entry' && (e.code === 'Enter' || e.code === 'Escape') && !e.repeat) {
+        e.preventDefault()
+        ui.key(e.code)
+      }
+      return
+    }
     if (
       (e.altKey && e.code === 'KeyH' && !e.ctrlKey && !e.metaKey) ||
       (e.code === 'Escape' && ui.movie.active())
@@ -256,7 +267,6 @@ window.addEventListener(
         'KeyZ',
         'Tab',
         'Space',
-        'KeyC',
         'KeyR',
         'KeyG',
         'KeyT',

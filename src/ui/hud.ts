@@ -1,3 +1,5 @@
+import { pets } from '../pets.ts'
+import { available, broth, elixir, lifeQuests } from '../lifeSkills.ts'
 import { jobFor, jobName, levelQuests, trial, mentors, companion, ascension } from '../advancement.ts'
 import { mentorPanel } from './advancement.ts'
 import { showInstall } from '../pwa.ts'
@@ -148,7 +150,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
      <div id="target" hidden></div>
      <button id="routePill" aria-label="Cancel navigation" hidden></button>
      <aside id="arrival" role="status" hidden></aside>
-     <small id="loanBadge" hidden>Trial Flying Mount Active</small><span id="grit"></span>
+     <span id="grit"></span>
      <aside id="enterFull" hidden><button>⛶　Enter Fullscreen</button>${closeButton('Dismiss fullscreen suggestion')}</aside>
   <aside id="fullTip" role="status" hidden>Tip: Share → Add to Home Screen for full edge-to-edge fullscreen on iOS</aside>
      <div id="notifications" aria-live="polite"></div>
@@ -242,7 +244,6 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     last = '',
     elapsed = 1,
     prevName = '',
-    previousQuest = -1,
     previousStatus = ''
   const audio = new AudioEngine(signal),
     prefs = audio.prefs
@@ -361,6 +362,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
       $('notifications').querySelector(':scope > div:not([data-level])')?.remove()
     item.addEventListener('animationend', () => item.remove(), { once: true })
   }
+  let lastPet = link.hero.activePetId
   const petUI = petPanel($('content'), signal, (command) => link.act('pet', command))
   let preferredPet = link.hero.activePetId ?? 'ember'
   function togglePet() {
@@ -424,7 +426,6 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
       h.quest,
       h.gold,
       h.bridle,
-      h.sky,
       h.trail,
       h.straps,
       h.boxes,
@@ -466,12 +467,12 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
       $('statusKey').focus({ preventScroll: true })
     } else trigger.focus({ preventScroll: true })
   }
-  function travel(goal: { x: number; z: number }, name: string, zone = false) {
+  function travel(goal: { x: number; z: number }, name: string, zone = false, radius = 2.6) {
     if (link.hero.room) return notify('Return to the overworld first')
     if (tab) toggle()
     $('elder').hidden = true
     view.world.nav.cancel()
-    navigator.travel(link.hero, goal, name, zone)
+    navigator.travel(link.hero, goal, name, zone, radius)
   }
   function hunt(target: Hunt) {
     if (link.hero.room) return notify('Return to the overworld first')
@@ -483,6 +484,12 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
   // Contract navigation belongs to the route pill, never to the pinned quest.
   let contractRoute = false
   function guide(id: string) {
+    const task = lifeQuests.find((q) => q.id === id)
+    if (task) {
+      if (!('site' in task)) return toggle('bag')
+      contractRoute = true
+      return travel(task.site, task.event === 'fish' ? 'Haven Lily Pool' : 'Sanctuary Hearth', false, 1.05)
+    }
     if (id === companion.id || id === ascension.id) {
       const h = link.hero
       const q = levelQuests(h).find((row) => row.id === id)
@@ -543,6 +550,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     const objective = contractHunt(link.hero, k, i)
     if (objective) return hunt(objective)
     const target = recurringTarget(j, k, i)
+    if (event === 'fish' || event === 'cook') return travel(target, target.zoneId, false, 1.05)
     if (target.targetType === 'gather') {
       const node = link.state.nodes
         .filter((v) => !v.wait)
@@ -926,6 +934,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
         }
         if (action === 'summon') {
           navigator.cancel(link.hero)
+          view.world.nav.cancel()
           if (assist.auto.enabled) assist.key('KeyZ')
           toggle()
         }
@@ -1003,6 +1012,16 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     { signal },
   )
   const social = socialUI(link, view, (name) => (name ? chat.whisper(name) : talk()), signal, travel, audio)
+  // Browsing blocks manual world input, not simulation or automated movement.
+  const blocksAutomation = () =>
+    link.needsReload ||
+    link.hero.downed ||
+    !!link.hero.activity ||
+    life.kitchen.open ||
+    payouts.visible() ||
+    expeditions.visible() ||
+    !!social.play.duel.match ||
+    !!document.querySelector('#merchant[open]')
   const modal = () =>
     link.needsReload ||
     life.kitchen.open ||
@@ -1018,7 +1037,9 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     if (link.needsReload) return true
     if (movie.active())
       return (
-        ['Enter', 'KeyB', 'KeyI', 'KeyJ', 'KeyM', 'KeyV', 'KeyY', 'KeyU', 'KeyO', 'KeyK'].includes(code) ||
+        ['Enter', 'KeyB', 'KeyI', 'KeyJ', 'KeyM', 'KeyV', 'KeyY', 'KeyU', 'KeyO', 'KeyP', 'KeyK'].includes(
+          code,
+        ) ||
         (code === 'KeyC' && !link.hero.flying)
       )
     if (expeditions.visible()) {
@@ -1052,7 +1073,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     if (!tab && !social.inspecting()) {
       if (!modal() && !social.play.duel.match && life.key(code)) return true
       if (assist.key(code)) return true
-      if (code === 'KeyO') {
+      if (code === 'KeyO' || code === 'KeyP') {
         social.network.toggle()
         return true
       }
@@ -1079,7 +1100,10 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
       toggle('bag')
       return true
     }
-    if (code === 'KeyK' || (code === 'KeyC' && (!link.hero.flying || tab))) {
+    if (
+      code === 'KeyK' ||
+      (code === 'KeyC' && (!link.hero.flying || tab || navigator.active || assist.auto.enabled))
+    ) {
       toggle(code === 'KeyK' ? 'skills' : 'status')
       return true
     }
@@ -1118,6 +1142,10 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     const yaw = view.input.yaw
     if (tab === 'caretaker' && h.metCaretaker) toggle('pets')
     if (h.activePetId) preferredPet = h.activePetId
+    if (lastPet !== h.activePetId) {
+      lastPet = h.activePetId
+      if (lastPet) audio.play('coin')
+    }
     hide('petQuick', !h.ownedPets?.length)
     const petButton = $('petQuick')
     if (petButton.getAttribute('aria-pressed') !== String(!!h.activePetId) || !petButton.title) {
@@ -1138,6 +1166,12 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     for (const e of link.events) {
       if (e.questReward) {
         if (e.actor === h.id) {
+          const side = lifeQuests.find((q) => q.id === e.questReward?.id)
+          if (side) {
+            audio.play('quest')
+            notify(side.name + ' · Unlocked ' + pets[side.pet].name)
+            continue
+          }
           $('notifications').replaceChildren()
           if (e.questReward.id === companion.id) {
             if (tab === 'pets') toggle()
@@ -1281,14 +1315,6 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     if (tab === 'settings') updateNetwork()
     stream()
     const q = questFor(h)
-    if (!h.validatingQuest) {
-      if (previousQuest === 4 && h.quest > 4 && !h.growth.legacy) {
-        navigator.report = h.quest
-        navigator.reportNpc = 2
-      }
-      previousQuest = h.quest
-    }
-    const reporting = !patrolComplete(h) && !lesson(h) && navigator.report === h.quest
     const objective = tracked.update(h, payouts.visible())
     const routing = !!objective && navigator.active && !contractRoute
     const campaign =
@@ -1310,9 +1336,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
             ? h.bridle === 1
               ? meadow
               : town[2]
-            : reporting
-              ? town[navigator.reportNpc]
-              : goalFor(h))
+            : goalFor(h))
     const route = navigator.destination ? [...navigator.nodes, navigator.destination] : undefined
     const at = zone(h.x, h.z)
     view.ambience.zone = at
@@ -1408,6 +1432,11 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     if (tab === 'pets') petUI.update(h)
     else if (tab) refresh(h)
     social.update()
+    $('boost').setAttribute('aria-pressed', String(!!h.boosting))
+    $('boost').style.setProperty(
+      '--thrust',
+      (h.boosting ? (h.flying ? Math.min(1, h.energy / 0.8) : 1) : 0) * 100 + '%',
+    )
     set(
       'grit',
       h.radiance
@@ -1428,7 +1457,6 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
       !link.state.nodes.some((n) => !n.wait && distance(n, h) < 4 && Math.abs(h.y - crystalsAt(n)) < 5),
     )
     trigger.classList.toggle('guiding', !h.quest && !!h.progress && !h.growth.legacy)
-    hide('loanBadge', lesson(h) !== 'fly' || h.mounts.some((i) => i >= 6))
     set('qname', objective?.name ?? '')
     const training = lesson(h)
     const steps =
@@ -1443,11 +1471,9 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
           ? ['Smith']
           : training === 'ride'
             ? ['Mount']
-            : training === 'fly'
-              ? ['Pilot']
-              : training === 'straps'
-                ? ['Stable']
-                : [])
+            : training === 'straps'
+              ? ['Stable']
+              : [])
     const checks = steps
       ? steps
           .filter(Boolean)
@@ -1473,14 +1499,20 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
                   (q.count > 1 || (h.quest === 6 && !lesson(h)) ? '　' + h.progress + '/' + q.count : ''),
     )
     assist.update()
-    set('quantity', String(h.potions + h.greater))
+    const soup = available(h, broth),
+      astral = available(h, elixir)
+    set('quantity', String(h.potions + h.greater + soup + astral))
     label(
       document.querySelector('.a5 .tip small')!,
       h.potions +
         ' regular · ' +
         h.greater +
         ' greater · ' +
-        (h.potions + h.greater < 4 ? 'Buy in Haven · 5 gold' : '4s cooldown'),
+        soup +
+        ' broth · ' +
+        astral +
+        ' astral · ' +
+        (h.potions + h.greater + soup + astral < 4 ? 'Buy in Haven · 5 gold' : '4s cooldown'),
     )
     hide('quest', !objective)
     hide('foldQuest', !objective)
@@ -1516,14 +1548,10 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
                     ? (h.straps ?? 0) + '/3'
                     : training === 'titanLevel'
                       ? h.level + '/7'
-                      : training === 'level'
-                        ? h.level + '/5'
-                        : h.progress + '/' + q.count) +
+                      : h.progress + '/' + q.count) +
                   ')'
                 : 'Navigating → ' + navigator.label + ' · ' + meters
-              : reporting
-                ? '✓ Flight complete' + ' · Visit ' + town[navigator.reportNpc].name
-                : '➤ Auto-Navigate',
+              : '➤ Auto-Navigate',
     )
     if (dest) {
       const dir = Math.atan2(dest.x - h.x, h.z - dest.z) - yaw
@@ -1570,13 +1598,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
       if (i === 0)
         label(
           b.querySelector('.tip strong')!,
-          h.flying
-            ? h.riding === 6 && !h.mounts.includes(6)
-              ? 'Scouting only'
-              : h.riding < 8 || h.riding === 10
-                ? 'Aerial strike'
-                : 'Dragon breath'
-            : skills[0].name,
+          h.flying ? (h.riding < 8 || h.riding === 10 ? 'Aerial strike' : 'Dragon breath') : skills[0].name,
         )
       if (i === 6) {
         const id = rideChoice(h),
@@ -1589,7 +1611,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
             : 'Equip a mount in Stables · V'
           : h.riding >= 0
             ? 'Dismount'
-            : (h.mounts.includes(id) ? '' : 'Trial ') + mounts[id].name
+            : mounts[id].name
         if (b.title !== title) {
           b.title = title
           b.setAttribute('aria-label', title)
@@ -1618,6 +1640,7 @@ export function hud(link: Link, view: ReturnType<typeof createView>, signal: Abo
     assist,
     navigator,
     modal,
+    blocksAutomation,
     togglePet,
     update,
     dispose: () => {},

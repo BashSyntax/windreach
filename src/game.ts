@@ -23,6 +23,13 @@ import {
 import { activeSet } from './equipment.ts'
 import {
   lifeAction,
+  lifeQuests,
+  available,
+  broth,
+  elixir,
+  mealGold,
+  mealStats,
+  type LifeEvent,
   lifeSave,
   mealXP,
   tickLife,
@@ -65,7 +72,6 @@ import {
   stableAction,
   lesson,
   trail,
-  skyRings,
   rideChoice,
   mountLoot,
   unlock,
@@ -80,7 +86,6 @@ import {
   clamp,
   distance,
   floorAt,
-  arch,
   arenaRadius,
   excluded,
   huntingGround,
@@ -147,7 +152,7 @@ export const skills = [
     cd: 4,
     range: 0,
     power: 60,
-    text: 'Restore 60 HP or 130 with a greater potion.',
+    text: 'Uses Vitality Fish Broth first, then health potions or an Astral Elixir.',
   },
   { key: 'F', name: 'Mount', cost: 0, cd: 0.6, range: 0, power: 0, text: 'Mount or dismount anywhere.' },
   {
@@ -189,8 +194,11 @@ export function kit(role: Role) {
   })
 }
 export const kits = { Assassin: kit('Assassin'), Warrior: skills, Archer: kit('Archer'), Mage: kit('Mage') }
-export const quests = [
-  {
+export const quests: Record<
+  number,
+  { name: string; task: string; count: number; xp: number; goal: { x: number; z: number }; reward: string }
+> = {
+  0: {
     name: 'Adventurer’s Readiness',
     task: 'Meet Elder Kael, then the Quartermaster',
     count: 2,
@@ -198,7 +206,7 @@ export const quests = [
     goal: town[0],
     reward: '10 potions · 35 gold',
   },
-  {
+  1: {
     name: 'Clearing Verdant Meadow',
     task: 'Defeat meadow beasts · Lv 1–2',
     count: 5,
@@ -206,7 +214,7 @@ export const quests = [
     goal: meadow,
     reward: '5 potions · Uncommon weapon',
   },
-  {
+  2: {
     name: 'Steel Mastery',
     task: 'Use class attacks on Lv 2–3 beasts',
     count: 6,
@@ -214,23 +222,15 @@ export const quests = [
     goal: meadow,
     reward: '5 potions · Defense charm',
   },
-  {
+  3: {
     name: 'Frontier of Ironwood Plains',
     task: 'Defeat Ironwood hunters · Lv 4–5',
     count: 6,
-    xp: 310,
+    xp: 770,
     goal: ironwood,
-    reward: '6 greater potions · Rare weapon',
+    reward: '11 greater potions · Rare weapon',
   },
-  {
-    name: 'Wings Over Windreach',
-    task: 'Fly above the Sanctum arch · 12 m up',
-    count: 1,
-    xp: 460,
-    goal: arch,
-    reward: '5 greater potions',
-  },
-  {
+  5: {
     name: 'War Preparations',
     task: 'Defeat Ironhide elites or stock 6 potions',
     count: 6,
@@ -238,7 +238,7 @@ export const quests = [
     goal: ironwood,
     reward: '8 greater potions · Epic cloak · Obsidian War-Bear · Royal Seal',
   },
-  {
+  6: {
     name: 'Trial of Titan’s Sanctum',
     task: 'Defeat the Titan · Lv 7+',
     count: 1,
@@ -246,7 +246,7 @@ export const quests = [
     goal: nest,
     reward: '3 crystals · 80 gold',
   },
-  {
+  7: {
     name: 'Frontier Patrol',
     task: 'Defeat any foes',
     count: 6,
@@ -254,7 +254,7 @@ export const quests = [
     goal: ironwood,
     reward: '15 gold',
   },
-]
+}
 export function questFor(p: Profile, index = p.quest) {
   const q = quests[index]
   if (!p.growth.legacy) {
@@ -298,22 +298,6 @@ export function questFor(p: Profile, index = p.quest) {
           ironwood,
           'Titan’s Sanctum',
         )
-      if (mode === 'level')
-        return step('Prepare for flight', 'Reach Lv 5 in Ironwood', ironwood, 'Aerial training')
-      if (mode === 'pilot' || mode === 'fly')
-        return step(
-          'Wings Over Windreach · Aerial Flight Trial',
-          mode === 'pilot'
-            ? 'Meet the Stable Master'
-            : 'F · Space ↑ C ↓ · Ring ' +
-                Math.min((p.sky ?? 0) + 1, skyRings.length) +
-                '/' +
-                skyRings.length +
-                ' · Y 64',
-          mode === 'pilot' ? town[2] : (skyRings[p.sky ?? 0] ?? arch),
-          q.reward,
-          q.xp,
-        )
     }
     if (index === 0)
       return {
@@ -328,7 +312,7 @@ export function questFor(p: Profile, index = p.quest) {
       }
     if (index === 1)
       return { ...q, name: 'Verdant Meadow Hunt', xp: 65, reward: '5 potions · Meadow weapon · 3 stones' }
-    // Offset the replaced Steel Mastery kills and deferred meadow XP before scouting.
+    // Offset the replaced Steel Mastery kills and deferred meadow XP before War Preparations.
     if (index === 3) return { ...q, xp: q.xp + 6 * 24 + 55 }
     if (index === 2)
       return {
@@ -374,6 +358,8 @@ export type Profile = Advancement &
     straps?: number
     trail?: number
     sky?: number
+    activeQuests?: unknown[]
+    trackedQuests?: unknown[]
     bagCapacity: number
     growth: RPG.Growth
     selectedTalents?: Talent[]
@@ -516,6 +502,7 @@ import {
   claimed,
   completeOnce,
   reconcileClaims,
+  retireFlight,
   reconcileLevels,
   milestones,
   storyId,
@@ -670,7 +657,7 @@ export function migrate(data: Partial<Profile>): Profile {
   }
   if (data.story !== 2) {
     // Old objectives have no equivalent counters. Keep inventory and map to a safe tier.
-    p.quest = p.quest === 0 ? 0 : p.level >= 5 ? 4 : p.level >= 4 ? 3 : p.level >= 3 ? 2 : 1
+    p.quest = p.quest === 0 ? 0 : p.level >= 5 ? 5 : p.level >= 4 ? 3 : p.level >= 3 ? 2 : 1
     p.progress = 0
     p.story = 2
     if (p.quest) p.potions = Math.max(p.potions, 10)
@@ -682,6 +669,7 @@ export function migrate(data: Partial<Profile>): Profile {
   if (data.life) p.life = lifeSave(data.life)
   restoreAdvancement(p)
   restoreCosmetics(p)
+  retireFlight(p)
   p.bagCapacity = Math.min(
     100,
     5 *
@@ -711,6 +699,8 @@ const optionalKeys = [
   'petFractions',
   'groundLoot',
   'claimedQuestIds',
+  'activeQuests',
+  'trackedQuests',
   'straps',
   'trail',
   'sky',
@@ -733,6 +723,8 @@ export function replaceProfile(h: Hero, save: Profile) {
   Object.assign(h, save, petState(save), record)
   restoreAdvancement(h)
   restoreCosmetics(h)
+  retireFlight(h)
+  if (save.life) h.life = lifeSave(save.life)
   if (save.selectedTalents !== undefined) h.selectedTalents = selected
   if (before) {
     if (previous.some((id) => !selected.includes(id))) clearTalentEffects(h)
@@ -802,7 +794,7 @@ export function move(p: Hero, input: Motion, dt: number) {
   if ((len || input.face !== undefined) && !dash && !p.facingLock)
     p.yaw += clamp(error, -rate * dt, rate * dt)
   p.facingLock = Math.max(0, p.facingLock - dt)
-  p.boosting = p.flying && fast
+  p.boosting = (p.flying || p.riding >= 0) && fast && len > 0.001
   const floor = floorAt(p.x, p.z)
   const grounded = p.y <= floor + 0.02
   p.jumpGrace = Math.max(0, p.jumpGrace - dt)
@@ -814,7 +806,8 @@ export function move(p: Hero, input: Motion, dt: number) {
   p.crouch = Math.max(0, p.crouch - dt)
   const pitch = z > 0 && Number.isFinite(input.pitch) ? input.pitch! : 0
   const climb = surge && p.castMount === 3 ? 0.8 : surge && p.castMount === 13 ? -0.68 : lift || -pitch
-  const charge = p.flying ? clamp((fast ? 0.8 : 0) + Math.max(0, -climb) * 0.72) : 0
+  if (p.flying && lift > 0 && p.vy === 0 && p.y <= floor + 2.01) p.vy = 14 * lift
+  const charge = p.flying ? clamp((p.boosting ? 0.8 : 0) + Math.max(0, -climb) * 0.72) : 0
   p.energy += (charge - p.energy) * (1 - Math.exp(-dt * (charge > p.energy ? 2.9 : climb > 0 ? 2.2 : 1.35)))
   const multiplier = p.riding < 0 ? 1 : 1 + mounts[p.riding].speed / 100
   const walkingFlyer = (p.riding === 6 || p.riding === 11) && p.y <= floor + 1.93 && !fast && climb <= 0
@@ -837,7 +830,7 @@ export function move(p: Hero, input: Motion, dt: number) {
   const target =
     speed *
     (p.riding < 0 ? moveFactor(p) : 1) *
-    (p.meal?.index === 2 ? 1.05 : 1) *
+    (p.meal ? mealStats(p.meal.index).move : 1) *
     (p.activePetId ? 1 + pets[p.activePetId].speed / 100 : 1) *
     (surge ? 1.65 : 1) *
     (p.radiance > 0 ? 1.25 : 1) *
@@ -846,7 +839,7 @@ export function move(p: Hero, input: Motion, dt: number) {
     alignment
   const gain = 1 - Math.exp(-dt * (p.flying ? (len ? 5.8 : 9) : grounded ? 14 : 3))
   p.speed = dash ? speed : p.speed + (target - p.speed) * gain
-  if (p.speed < 0.001) p.speed = 0
+  if (p.speed < 0.001 || (p.riding >= 0 && !len && !dash)) p.speed = 0
   const travel = independent ? desired : p.yaw
   p.vx = Math.sin(travel) * p.speed
   p.vz = -Math.cos(travel) * p.speed
@@ -1045,7 +1038,7 @@ export class Realm {
     }
   }
   award(p: Hero, xp: number, gold: number) {
-    gold = petGain(p, 'gold', gold)
+    gold = mealGold(p, petGain(p, 'gold', gold))
     xp = mealXP(p, petGain(p, 'xp', xp))
     p.gold += gold
     p.xp += xp
@@ -1058,8 +1051,6 @@ export class Realm {
       this.message(p, 'Level ' + p.level + ' reached! +5 stat points · Status [C]')
       reconcileLevels(p)
       this.unlockChapter(p)
-      if (gate === 'level' && p.level === 5)
-        this.completed(p, beginReward(p)('prepare-flight', 'Prepare for flight', 0, 'Aerial training'))
       if (gate === 'titanLevel' && p.level === 7)
         this.completed(
           p,
@@ -1093,7 +1084,6 @@ export class Realm {
       p.progress = 1
       this.advance(p, 2)
     }
-    if (p.quest === 4 && lesson(p) === 'fly' && p.sky === skyRings.length) this.advance(p, 4)
     if (p.quest === 5 && p.potions >= 6) {
       p.progress = 5
       this.advance(p, 5)
@@ -1102,7 +1092,7 @@ export class Realm {
   }
   advance(p: Hero, index: number) {
     if (p.quest !== index || patrolComplete(p)) return
-    if (lesson(p) && !(index === 4 && lesson(p) === 'fly' && p.sky === skyRings.length)) return
+    if (!quests[index] || lesson(p)) return
     const id = campaignIds[index]
     if (id && claimed(p, id)) return
     const q = questFor(p)
@@ -1114,9 +1104,9 @@ export class Realm {
       p.patrols = (p.patrols ?? 0) + 1
       p.patrolActive = false
     }
-    p.quest = Math.min(p.quest + 1, quests.length - 1)
+    p.quest = index === 3 ? 5 : Math.min(index + 1, 7)
     if (index || p.growth.legacy) p.potions += [10, 5, 5, 0, 0, 0, 0, 0][index]
-    p.greater += [0, 0, 0, 6, 5, 8, 0, 0][index]
+    p.greater += [0, 0, 0, 11, 0, 8, 0, 0][index]
     if (index === 1 || index === 3) p.blade = Math.max(p.blade, index === 1 ? 2 : 4)
     if (index === 3) RPG.addGear(p, 0, 5, 2)
     if (index === 1) {
@@ -1133,15 +1123,6 @@ export class Realm {
       p.seals[1]++
       this.message(p, unlock(p, 5))
     }
-    if (p.growth.legacy && index === 3 && !p.mounts.some((i) => i >= 6))
-      this.message(p, 'Trial Stormwing Griffin lent for scouting · F')
-    if (index === 4 && p.riding === 6 && !p.mounts.includes(6)) {
-      p.flying = false
-      p.riding = -1
-      p.vy = 0
-      p.speed = 0
-      this.message(p, 'Scouting complete · Trial griffin returned')
-    }
     this.award(p, q.xp, index === 0 ? (p.growth.legacy ? 35 : 0) : 15)
     reconcileLevels(p)
     if (!index && !p.growth.legacy) this.message(p, '✦ Awakening complete · Active and Passive unlocked!')
@@ -1152,11 +1133,10 @@ export class Realm {
       reward.gold += 35
     }
     this.completed(p, reward)
-    if (index === 1 || index === 4) this.reconcile(p)
-    if (index === 4 && !p.growth.legacy) this.message(p, 'Aerial Trial Complete! Return to Stable Master')
+    if (index === 1 || index === 3) this.reconcile(p)
   }
   collect(p: Hero, drop?: Drop) {
-    const gold = petGain(p, 'gold', drop?.gold ?? p.lootGold)
+    const gold = mealGold(p, petGain(p, 'gold', drop?.gold ?? p.lootGold))
     const potions = drop?.potions ?? p.lootPotions
     const armor = drop?.armor ?? p.lootArmor
     const crystals = drop?.crystals ?? p.lootGear
@@ -1241,6 +1221,10 @@ export class Realm {
       RPG.sanitizeEquipment(h)
       restoreAdvancement(h)
       restoreCosmetics(h)
+      retireFlight(h)
+      if (h.life) h.life = lifeSave(h.life)
+      if (h.riding === 6 && !h.mounts.includes(6))
+        Object.assign(h, { riding: -1, flying: false, speed: 0, vy: 0 })
       if (h.selectedTalents !== undefined) h.selectedTalents = readTalents(h)
       if (!h.ownedPets) Object.assign(h, petState())
       h.orbs ??= 0
@@ -1567,6 +1551,10 @@ export class Realm {
             ? unlockPet(ally, 'kitsune')
             : undefined
         if (unlocked) this.message(ally, unlocked)
+        if (wild?.elite && (m.level === 24 || m.level === 30)) {
+          const special = unlockPet(ally, m.level === 24 ? 'wolf' : 'drake')
+          if (special) this.message(ally, special)
+        }
         const before = ally.activePetId || !ally.collect ? lootTotals(ally) : undefined
         RPG.spoils(ally, m.boss ? 7 : m.level)
         const bridle = ally.bridle === 1 && !claimed(ally, 'bridle') ? beginReward(ally) : undefined
@@ -1606,6 +1594,29 @@ export class Realm {
     }
     return dealt
   }
+  private lifeProgress(p: Hero, event: Parameters<LifeEvent>[0], stack: number) {
+    if (event !== 'use') record(p, event)
+    const extra =
+      event === 'fish' && p.life!.fishing >= 2
+        ? 'otter'
+        : event === 'cook'
+          ? stack === 20
+            ? 'moth'
+            : stack === 21
+              ? 'griffin'
+              : undefined
+          : undefined
+    if (extra) {
+      const notice = unlockPet(p, extra)
+      if (notice) this.message(p, notice)
+    }
+    const q = lifeQuests.find((q) => !claimed(p, q.id))
+    if (!q || q.event !== event || (event === 'cook' && stack !== broth && stack !== 18)) return
+    if (!completeOnce(p, q.id)) return
+    const receipt = beginReward(p)
+    unlockPet(p, q.pet)
+    this.completed(p, receipt(q.id, q.name, 0, pets[q.pet].name))
+  }
   act(id: string, k: Action, lock = '') {
     const p = this.heroes.get(id)
     if (!p) return
@@ -1615,9 +1626,15 @@ export class Realm {
     }
     // Use the existing timed gather input journal, including on cloud replay.
     if (k === 'gather' && lock?.startsWith('life:')) {
-      const hadStew = p.meal?.index === 1
-      const message = lifeAction(p, lock.slice(5), this.inputs.get(id))
-      if (hadStew && p.meal?.index !== 1) p.hp = Math.min(p.hp, RPG.derived(p).hp)
+      if (lock === 'life:use:' + broth || lock === 'life:use:' + elixir) {
+        if (!p.activity) this.act(id, 5, lock.endsWith(String(broth)) ? 'broth' : 'elixir')
+        return
+      }
+      const prior = p.meal
+      const message = lifeAction(p, lock.slice(5), this.inputs.get(id), (event, i) =>
+        this.lifeProgress(p, event, i),
+      )
+      if (prior && p.meal !== prior) p.hp = Math.min(p.hp, RPG.derived(p).hp)
       if (message) this.message(p, message)
       return
     }
@@ -1921,8 +1938,6 @@ export class Realm {
     if (typeof k !== 'number') return
     const rank = RPG.abilityRank(p, k)
     if (RPG.active.includes(k) && !rank) return this.message(p, 'Unlock in Skills [K]')
-    if (k === 0 && p.riding === 6 && !p.mounts.includes(6))
-      return this.message(p, 'Trial Stormwing Griffin · Scouting only')
     if (k === 6 && p.riding < 0 && !p.flying && rideChoice(p) < 0)
       return this.message(
         p,
@@ -1943,10 +1958,23 @@ export class Realm {
     if (p.cds[k] > 0) return this.message(p, skill.name + ' · ' + p.cds[k].toFixed(1) + 's cooldown')
     if (k !== 5 && k !== 0) p.queued = false
     if (p.mp < RPG.fee(p, k, skill.cost)) return this.message(p, 'Not enough mana')
-    if (k === 5 && ((lock === 'potion1' && !p.potions) || (lock === 'potion2' && !p.greater)))
-      return this.message(p, 'Potion unavailable')
-    if (k === 5 && !p.potions && !p.greater) return this.message(p, 'Brew a potion in your bag')
-    if (k === 5 && p.hp === RPG.derived(p).hp) return this.message(p, 'Health is full')
+    if (k === 5) {
+      if (lock !== 'potion1' && lock !== 'potion2' && lock !== 'broth' && lock !== 'elixir') {
+        if (available(p, broth)) lock = 'broth'
+        else if (!p.potions && !p.greater && available(p, elixir)) lock = 'elixir'
+        else if (!p.potions && !p.greater) return this.message(p, 'Brew a potion in your bag')
+      }
+      if (
+        (lock === 'broth' && !available(p, broth)) ||
+        (lock === 'elixir' && !available(p, elixir)) ||
+        (lock === 'potion1' && !p.potions) ||
+        (lock === 'potion2' && !p.greater)
+      )
+        return this.message(p, 'Potion unavailable')
+      const limits = RPG.derived(p)
+      if (p.hp >= limits.hp && (lock !== 'elixir' || p.mp >= limits.mana))
+        return this.message(p, 'Health is full')
+    }
     if (p.flying && [1, 2, 3, 4, 7].includes(k)) return this.message(p, 'Dismount to use class skills')
     // A new action ends scripted Eclipse movement without resetting the damage cooldown.
     if (p.role === 'Assassin' && k !== 5)
@@ -2099,19 +2127,31 @@ export class Realm {
       if (p.flying) refreshCosmetics(p)
       p.jumpGrace = p.leap = p.charge = p.dash = 0
       p.queued = false
-      p.vy = p.flying ? 14 : Math.max(-6, p.vy * 0.4)
+      p.speed = p.vx = p.vz = p.energy = 0
+      p.vy = p.flying ? 0 : Math.max(-6, p.vy * 0.4)
       if (p.flying) {
         p.speed = 0
         p.y = Math.max(p.y + 1.9, floorAt(p.x, p.z) + 2)
       }
     } else if (k === 5) {
-      const greater =
-        p.greater > 0 &&
-        (lock === 'potion2' || !p.potions || (lock !== 'potion1' && RPG.derived(p).hp - p.hp > 60))
-      if (greater) p.greater--
-      else p.potions--
-      const before = p.hp
-      p.hp = Math.min(RPG.derived(p).hp, p.hp + (greater ? 130 : 60))
+      const before = p.hp,
+        limits = RPG.derived(p)
+      if (lock === 'broth' || lock === 'elixir') {
+        const i = lock === 'broth' ? broth : elixir
+        p.life!.stacks[i]--
+        p.life!.serial++
+        p.hp = Math.min(limits.hp, p.hp + limits.hp * (i === broth ? 0.45 : 0.7))
+        if (i === broth) p.brothRegen = 10
+        else p.mp = Math.min(limits.mana, p.mp + limits.mana * 0.6)
+        this.lifeProgress(p, 'use', i)
+      } else {
+        const greater =
+          p.greater > 0 &&
+          (lock === 'potion2' || !p.potions || (lock !== 'potion1' && limits.hp - p.hp > 60))
+        if (greater) p.greater--
+        else p.potions--
+        p.hp = Math.min(limits.hp, p.hp + (greater ? 130 : 60))
+      }
       this.events.push({ actor: id, skill: k, target: id, amount: Math.ceil(p.hp - before), heal: true })
       return
     } else if (k === 4) p.roar = 8 + Math.max(0, rank - 1) * 0.5
@@ -2380,7 +2420,12 @@ export class Realm {
         p.cds[0] = 0
         this.act(p.id, 0, p.locked)
       }
-      p.mp = Math.min(limits.mana, p.mp + 4 * dt)
+      const regen = p.activePetId ? pets[p.activePetId].regen : 0
+      p.mp = Math.min(limits.mana, p.mp + 4 * dt * (1 + regen / 100))
+      if (p.brothRegen) {
+        p.hp = Math.min(limits.hp, p.hp + limits.hp * 0.01 * Math.min(dt, p.brothRegen))
+        if ((p.brothRegen -= dt) <= 1e-8) delete p.brothRegen
+      }
       if (p.travelCombat) p.travelCombat = Math.max(0, p.travelCombat - dt)
       if (p.growth.travelWait) {
         p.growth.travelWait -= dt
@@ -2406,16 +2451,6 @@ export class Realm {
           }
         }
       }
-      if (
-        !p.room &&
-        lesson(p) === 'fly' &&
-        p.flying &&
-        p.sky !== undefined &&
-        p.sky < skyRings.length &&
-        Math.hypot(p.y - skyRings[p.sky].y, distance(p, skyRings[p.sky])) <= 8.5
-      ) {
-        if (++p.sky === skyRings.length) this.advance(p, 4)
-      } else if (p.growth.legacy && p.flying && p.y >= 35.75 && distance(p, arch) < 18) this.advance(p, 4)
     }
     this.resolve(dt, actor)
     if (advanceRoom) this.encounters.step(dt)
@@ -2710,18 +2745,21 @@ export const crystalsAt = (n: Point) => Math.max(0, terrain(n.x, n.z))
 
 export function questRegistry() {
   return [
-    ...quests.map((_, index) => ({
-      id: index === 7 ? 'patrol' : campaignIds[index],
-      name: questFor(starter(), index).name,
-      index,
-      cadence: index === 7 ? ('repeatable_manual' as const) : ('one_time' as const),
-      kind: 'campaign' as const,
-    })),
+    ...Object.keys(quests)
+      .map(Number)
+      .map((index) => ({
+        id: index === 7 ? 'patrol' : campaignIds[index]!,
+        name: questFor(starter(), index).name,
+        index,
+        cadence: index === 7 ? ('repeatable_manual' as const) : ('one_time' as const),
+        kind: 'campaign' as const,
+      })),
     ...[companion, ascension].map((q) => ({
       ...q,
       kind: 'levelCampaign' as const,
       cadence: 'one_time' as const,
     })),
+    ...lifeQuests.map((q, index) => ({ ...q, index, kind: 'life' as const, cadence: 'one_time' as const })),
     ...milestones.map((m) => ({ ...m, kind: 'milestone' as const, cadence: 'one_time' as const })),
     ...stories.map((s, index) => ({
       id: storyId(index),

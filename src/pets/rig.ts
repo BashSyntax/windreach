@@ -167,7 +167,7 @@ export function petRig(id: PetId) {
       b.box(0, 1, 6.6, 2.3, 2.5, 2.4, gold)
       b.box(0, -0.4, 6.3, 1.45, 1.6, 2, brass)
     })
-  } else {
+  } else if (id === 'golem') {
     const rock = 0x394266,
       edge = 0x8591b9
     head.position.set(0, 4.5, 0)
@@ -233,6 +233,183 @@ export function petRig(id: PetId) {
       orbit.rotation.z = 0.37
       orbit.rotation.y = t * 1.75
     })
+  } else {
+    const sprout = id === 'sprout',
+      turtle = id === 'tortoise',
+      otter = id === 'otter',
+      pup = id === 'pup',
+      wolf = id === 'wolf',
+      moth = id === 'moth',
+      griffin = id === 'griffin',
+      drake = id === 'drake'
+    const [coat, trim, bib] = {
+      sprout: [0x568342, 0xa4e251, 0xffdf9d],
+      pup: [0xa5572b, 0x5a3023, 0xffc57b],
+      tortoise: [0x699843, 0x965719, 0xd0e881],
+      otter: [0x834531, 0x4be1db, 0xffdaa1],
+      griffin: [0x4b587c, 0xf6b436, ivory],
+      moth: [0x472568, 0xac47ff, 0xffb2ff],
+      wolf: [0x547cbd, 0x68e6ff, 0xdffcff],
+      drake: [0x087e9e, 0x5efcff, gold],
+    }[id]
+    const flying = moth || griffin || drake
+    body.scale.setScalar(flying ? 0.054 : 0.058)
+    head.position.set(0, sprout ? 0 : turtle ? -1 : moth ? 3 : 3.4, sprout ? 0 : turtle ? 7 : moth ? 2 : 4)
+    cluster(body, (b) => {
+      b.box(0, 0, 0, sprout ? 9 : moth ? 4 : 8, 7, sprout ? 6 : moth ? 5 : 12, coat)
+      if (turtle) {
+        b.box(0, 0.8, 0, 14, 3, 14, gold)
+        b.box(0, 3, 0, 12, 3, 12, trim)
+        for (const x of [-1, 0, 1])
+          for (const z of [-1, 0, 1]) {
+            b.box(
+              x * 3.8,
+              4.6 + (x === 0 && z === 0 ? 1 : 0),
+              z * 3.8,
+              3.4,
+              2,
+              3.4,
+              (x + z) % 2 ? brass : gold,
+            )
+          }
+      } else if (moth) {
+        for (let i = 0; i < 3; i++)
+          b.box(0, -3 - i * 1.5, -1, 4 - i * 0.5, 1.55, 4 - i * 0.5, i % 2 ? trim : bib)
+      } else if (!sprout) {
+        b.box(0, 0, 4, 8.6, 7, 5, bib)
+        b.box(0, 2.3, 3.5, 9, 2.1, 6, otter ? trim : pup ? 0xda3e27 : brass)
+        b.box(0, 0.7, 6.9, 2, 2, 1, otter ? ivory : gold)
+        if (wolf || drake)
+          for (let i = 0; i < 4; i++) {
+            b.box(0, 4.1, 1 - i * 2.1, 1.7, 5 - i * 0.63, 2, trim)
+            for (const sign of sides)
+              b.box(sign * 4.2, 1 + i * 0.5, 3.4 - i * 1.6, 2.2, 5 - i * 0.65, 2, bib)
+          }
+      }
+    })
+    cluster(head, (b) => {
+      const w = turtle ? 8 : sprout ? 12 : 10
+      b.box(0, 1, 1, w, turtle ? 6 : 8, 7, sprout ? bib : griffin ? ivory : coat)
+      if (!sprout && !moth && !turtle) {
+        b.box(0, -0.65, 5, griffin ? 3 : 5, 3, griffin ? 5 : 4, griffin ? trim : bib)
+        b.box(0, 0.2, 7, 2, 1.5, 1.2, griffin ? brass : ink)
+      }
+      if (sprout) {
+        b.box(0, 5, 0, 13, 2.4, 8, coat)
+        b.box(0, 7, 0, 1.4, 5, 1.4, coat)
+        b.box(0, 9.5, 0, 2, 2, 2, gold)
+      }
+      for (const sign of sides) {
+        const x = sign * w * 0.29
+        b.box(x, 1, 4.65, 2, 3, 0.8, ink)
+        b.box(x - 0.36, 1.65, 5.15, 0.86, 1, 0.38, ivory)
+        b.box(x, 0.2, 5.1, 1.4, 0.78, 0.32, flying || wolf ? trim : brass)
+        if (sprout) {
+          b.box(sign * 4, -0.8, 4.6, 2, 1, 0.45, 0xfd9875)
+          b.box(sign * 2.9, 8.2, 0, 5, 2.3, 4, trim)
+          b.box(sign * 5.6, 9.5, 0, 3, 1.9, 3, 0x88b338)
+        } else if (moth || drake) {
+          for (let i = 0; i < 3; i++)
+            b.box(sign * (2.5 + i), 5 + i * 1.7, -i, drake ? 2 : 1.1, 2.8, 1.8, i === 2 ? bib : brass)
+        } else if (pup || otter) {
+          b.box(
+            sign * (pup ? 5.1 : 4.1),
+            pup ? 2 : 5,
+            1.2,
+            pup ? 3.1 : 2.5,
+            pup ? 7 : 2.3,
+            3,
+            pup ? trim : coat,
+          )
+          if (otter) for (const y of [-0.4, -1.6]) b.box(sign * 3.6, y, 6.4, 4, 0.35, 0.4, bib)
+        } else if (!turtle)
+          for (let j = 0; j < 3; j++)
+            b.box(sign * 3.6, 5 + j * 1.4, -j, 4 - j, 2.4, 3, j === 2 ? trim : coat)
+      }
+    })
+    if (!moth)
+      for (const sign of sides)
+        for (const end of sides) {
+          const leg = part(body, sign * (turtle ? 4.5 : 2.8), -2.1, end * (sprout ? 1.4 : 3.8))
+          cluster(leg, (b) => {
+            b.box(0, -1, 0, 2.6, 4, 2.6, coat)
+            b.box(0, -3, 0.4, 2.9, 2.3, 3.4, griffin || drake ? gold : bib)
+          })
+          motion.push(
+            (t, pace) =>
+              (leg.rotation.x =
+                sign * end * Math.sin(t * (turtle ? 7 : otter ? 13 : 16)) * pace * (flying ? 0.22 : 0.57)),
+          )
+        }
+    if (!sprout && !turtle && !moth) {
+      const tail = part(body, 0, 1, -5)
+      cluster(tail, (b) => {
+        for (let j = 0; j < (drake ? 7 : 4); j++) {
+          const radius = drake ? 3 - j * 0.26 : wolf ? 4.3 : otter ? 3.6 - j * 0.5 : 2.6
+          b.box(
+            0,
+            j * (otter ? -0.57 : drake ? 0.2 : 1.35),
+            -1.6 * j,
+            radius,
+            radius,
+            2.5,
+            j < 3 ? coat : bib,
+          )
+        }
+      })
+      motion.push((t) => {
+        tail.rotation.y = Math.sin(t * (pup ? 10 : otter ? 5 : 3)) * (pup ? 0.68 : 0.37)
+        tail.rotation.x = 0.23 * Math.sin(t * 4)
+      })
+    }
+    if (flying) {
+      for (const side of sides) {
+        const wing = part(body, side * 2, 2, -1)
+        cluster(
+          wing,
+          (b) => {
+            for (let i = 0; i < 6; i++) {
+              const x = side * (1.6 + i * 2.15)
+              if (moth) {
+                b.box(x, 1 + i, -1, 2.4, 7 + i, 0.95, i % 2 ? trim : coat)
+                b.box(x, -3 - i * 0.44, -1, 2.2, 4 + i * 0.52, 1, trim)
+                b.box(x, 3 + i, 0, 1.4, 1.8, 1.4, i % 2 ? bib : gold)
+              } else {
+                b.box(x, 2 + i * 0.85, -2, 2.45, 2.1, 4, drake ? gold : trim)
+                b.box(x, i * 0.89, -4, 2.28, 1.6, 11 - i * 0.74, drake ? trim : ivory)
+                b.box(x, i * 0.89, -9 + i * 0.35, 2.14, 1.75, 2, drake ? ivory : coat)
+              }
+            }
+          },
+          moth || drake,
+        )
+        motion.push((t, pace) => {
+          wing.rotation[moth ? 'y' : 'z'] =
+            side * (0.38 + 0.64 * Math.sin(t * (moth ? 12 : griffin ? 7 : 9)) * (1 - 0.4 * pace))
+        })
+      }
+      halo(body, 0, 0, -2, trim, 27)
+      if (drake) {
+        const stars = cluster(
+          body,
+          (b) => {
+            for (let i = 0; i < 14; i++)
+              b.box(3 * Math.sin(i * 3), 2 * Math.cos(i * 2), -8 - i, 0.7, 1.45, 0.7, i % 2 ? gold : trim)
+          },
+          true,
+        )
+        motion.push((t) => {
+          stars.position.y = Math.sin(5 * t) * 1.6
+          stars.rotation.z = t * 1.8
+        })
+      }
+    } else
+      motion.push((t, pace) => {
+        body.position.y = sprout
+          ? 0.3 * Math.abs(Math.sin(t * (4 + pace * 4)))
+          : 0.048 * pace * Math.abs(Math.sin(t * (turtle ? 7 : 14)))
+        body.rotation.z = (otter ? 0.14 : 0.05) * Math.sin(t * (turtle ? 3 : 6))
+      })
   }
   if (id === 'ember' || id === 'owl')
     for (const s of sides) {

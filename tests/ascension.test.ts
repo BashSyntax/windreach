@@ -154,7 +154,7 @@ test('20 distinct weapon profiles, animated glow thresholds, correct replacement
         const band = [0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 5][n]
         assert.equal(auraBand(n), band)
         assert.equal(hero.auraMaterial.uniforms.power.value, band)
-        assert.equal(hero.tip.parent!.children.find((c) => c instanceof T.Points)!.visible, n >= 3)
+        assert.equal(hero.tip.parent!.children.find((c) => c instanceof T.Points)!.visible, n >= 6)
       }
     }
     disposeTree(hero.root, true)

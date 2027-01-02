@@ -42,7 +42,7 @@ test('Legacy heroes get a dormant starter, reject unknown and unowned pets, and 
   r.act('a', 'pet', 'dismiss')
   assert.equal(p.activePetId, null)
 })
-test('Mount rewards, frontier elites and the Titan permanently unlock the three remaining pets', () => {
+test('Mount rewards, frontier elites and the Titan permanently unlock the original three unlockable pets', () => {
   const r = new Realm(),
     p = r.join('hero', { ...starter(), level: 12, quest: 6, boxes: 1 })
   r.act(p.id, 'pet', 'owl')
@@ -57,14 +57,14 @@ test('Mount rewards, frontier elites and the Titan permanently unlock the three 
     r.hit(p, m, 0)
     assert.equal(m.hp, 0)
   }
-  assert.deepEqual(migrate(save(p)).ownedPets, petIds)
+  assert.deepEqual(migrate(save(p)).ownedPets, ['ember', 'kitsune', 'owl', 'golem'])
 })
 test('Passives affect earned gold and XP only while summoned, with exact small-drop accumulation', () => {
   for (const [id, xp, gold] of [
     ['ember', 100, 105],
     ['kitsune', 105, 100],
     ['owl', 100, 100],
-    ['golem', 106, 106],
+    ['golem', 108, 108],
   ] as const) {
     const { hero, realm } = setup(id)
     realm.award(hero, 100, 100)

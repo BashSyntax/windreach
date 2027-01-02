@@ -1,3 +1,5 @@
+import { lifeSave, lifeQuests, hearth, piers, reelTime } from '../src/lifeSkills.ts'
+import { floorAt } from '../src/world/land.ts'
 import { mentors } from '../src/advancement.ts'
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
@@ -23,7 +25,7 @@ import {
   claim,
 } from '../src/journal.ts'
 import { claimed } from '../src/questState.ts'
-import { lesson, mountLoot, skyRings, trail } from '../src/mounts.ts'
+import { lesson, mountLoot, trail } from '../src/mounts.ts'
 import { town, meadow } from '../src/world/land.ts'
 import type { Saved } from '../src/backend/protocol.ts'
 import { database } from './postgres.ts'
@@ -74,20 +76,40 @@ for (const [i, q] of registry.entries())
       if (q.index === 7) p.patrols = 1
     } else if (q.kind === 'zone') reconcileJournal(p).stage = q.index
     else if (q.kind === 'milestone') {
-      p.quest = q.id === 'prepare-flight' ? 4 : q.id === 'prepare-titan' ? 6 : 3
+      p.quest = q.id === 'prepare-titan' ? 6 : 3
       if (q.id === 'bridle') {
         p.mounts = []
         p.equipped = -1
       }
       if (p.quest > 3) {
         p.trail = 3
-        p.level = p.quest === 4 ? 4 : 6
+        p.level = 6
       }
     }
+    if (q.kind === 'life') p.claimedQuestIds = lifeQuests.slice(0, q.index).map((s) => s.id)
     const h = r.join(save.id, p)
     let retry = (world: Realm, hero: Hero) => world.reconcile(hero)
     let expectedXP = 0
-    if (q.kind === 'zone') {
+    if (q.kind === 'life') {
+      retry = (world, hero) => {
+        if (claimed(hero, q.id))
+          return world.act(hero.id, 'gather', 'life:' + ['reel', 'brew:0', 'use:4'][q.index])
+        const site = q.index ? hearth : piers[0]
+        Object.assign(hero, { x: site.x, z: site.z, y: floorAt(site.x, site.z) })
+        hero.life = lifeSave()
+        if (!q.index) {
+          world.act(hero.id, 'gather', 'life:fish')
+          const a = hero.activity
+          assert.ok(a?.kind === 'fish')
+          for (let j = 0; j < Math.round((a.wait + a.center * reelTime) * 40); j++) world.step(0.025)
+          world.act(hero.id, 'gather', 'life:reel')
+        } else {
+          for (const n of [0, 11, 15, 4]) hero.life.stacks[n] = 1
+          world.act(hero.id, 'gather', q.index === 1 ? 'life:brew:0' : 'life:use:4')
+        }
+        assert.ok(hero.ownedPets.includes(q.pet))
+      }
+    } else if (q.kind === 'zone') {
       const s = stories[q.index]
       r.act(h.id, 'journal', 'accept:' + q.index)
       Object.assign(h, { x: s.region.x, z: s.region.z })
@@ -117,15 +139,7 @@ for (const [i, q] of registry.entries())
         r.act(h.id, 'elder')
         h.growth.ranks[0] = h.growth.ranks[5] = 1
       } else if (q.index === 2) h.growth.gear[0].plus = 1
-      else if (q.index === 4) {
-        Object.assign(h, town[2])
-        r.act(h.id, 'stable')
-        r.act(h.id, 6)
-        for (const point of skyRings) {
-          Object.assign(h, point)
-          r.step(0.025)
-        }
-      } else {
+      else {
         retry = (world, hero) => world.advance(hero, q.index)
         for (let n = 1; n < questFor(h).count; n++) retry(r, h)
       }
@@ -183,6 +197,7 @@ for (const [i, q] of registry.entries())
       assert.deepEqual(rewards(hero), paid)
       if (q.cadence === 'one_time') {
         assert.ok(claimed(hero, q.id))
+        if (q.kind === 'life') assert.ok(hero.ownedPets.includes(q.pet))
         if (q.id === 'ascension') assert.equal(hero.advancedJobId, 'vanguard')
         if (q.id === 'companion') assert.equal(hero.activePetId, 'owl')
         assert.notEqual(questFor(hero).name, q.name)
@@ -295,4 +310,43 @@ test('paid bridle and campaign and zone cursors repair once without repeat gifts
   assert.deepEqual(h.mounts, [0])
   assert.equal(h.shards, 0)
   assert.deepEqual([h.gold, h.xp, h.orbs], [0, 0, 0])
+})
+
+test('SQL hydration moves a retired active quest to War Preparations without replaying a reward', async () => {
+  const uid = crypto.randomUUID()
+  await db.query('insert into auth.users values($1,false)', [uid])
+  await db.query("select set_config('request.jwt.claim.sub',$1,false)", [uid])
+  const initial = (await db.query<{ s: Saved }>("select rpc_create_character('OldRider','warrior') s"))
+    .rows[0].s
+  const load = async () =>
+    (await db.query<{ s: Saved }>('select wind_private.hydrate($1) s', [initial.id])).rows[0].s
+  const stale = {
+    ...initial.profile,
+    quest: 4,
+    progress: 1,
+    sky: 2,
+    potions: 0,
+    claimedQuestIds: ['prepare-flight'],
+    activeQuests: ['flight', 'war'],
+    trackedQuests: ['prepare-flight', 'companion'],
+  }
+  await db.query('select wind_private.persist($1,$2,$3,$4,0)', [
+    initial.id,
+    initial.version,
+    stale,
+    town[0],
+  ])
+  const old = await load()
+  assert.equal(old.profile.quest, 4)
+  const r = new Realm(),
+    h = r.join(old.id, old.profile)
+  assert.equal(h.quest, 5)
+  assert.ok(!r.events.some((e) => e.questReward))
+  await db.query('select wind_private.persist($1,$2,$3,$4,0)', [old.id, old.version, profile(h), town[0]])
+  const saved = (await load()).profile
+  assert.equal(saved.quest, 5)
+  assert.equal(saved.progress, 0)
+  assert.deepEqual(saved.activeQuests, ['war'])
+  assert.deepEqual(saved.trackedQuests, ['companion'])
+  assert.ok(saved.claimedQuestIds?.includes('prepare-flight'))
 })

@@ -288,6 +288,7 @@ export function progressionUI(
       ],
       h.life?.stacks,
       h.meal?.index,
+      h.activePetId,
       h.bagCapacity,
       h.cores,
       h.shards,

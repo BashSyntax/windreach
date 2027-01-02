@@ -1,3 +1,4 @@
+import { available, broth, elixir } from './lifeSkills.ts'
 import { crossesBoundary } from './world/gateRoute.ts'
 import { derived, abilityRank, fee } from './progression.ts'
 import { route } from './questNavigator.ts'
@@ -77,7 +78,7 @@ export class Assist {
     const guided = this.autoBattleSource === 'auto_quest'
     const cfg = this.settings
     const low = cfg.potion && p.hp * 100 < derived(p).hp * cfg.threshold
-    const empty = low && !p.potions && !p.greater
+    const empty = low && !p.potions && !p.greater && !available(p, broth) && !available(p, elixir)
     const fire = (i: number, delay: number) => {
       if (this.wait > 0) return
       this.wait = delay
@@ -102,7 +103,7 @@ export class Assist {
       fire(6, 0.65)
       return
     }
-    const training = !p.growth.legacy && ((p.quest === 4 && p.level < 5) || (p.quest === 6 && p.level < 7))
+    const training = !p.growth.legacy && p.quest === 6 && p.level < 7
     const quest = training || [1, 3, 5].includes(p.quest) || (p.quest === 2 && p.growth.legacy)
     // The navigator owns the lock. Never fall back to another campaign target.
     const valid = guided

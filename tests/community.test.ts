@@ -24,7 +24,7 @@ test('Elder funds skill one and the first passive, both required', () => {
   realm.act(p.id, 'train', '5,0')
   assert.equal(p.quest, 1)
 })
-test('First Bridle, auto-ride the road, then pilot and auto-fly without keeping loan', (t) => {
+test('First Bridle, auto-ride the road, then skip the retired flight lesson', (t) => {
   const r = new Realm(),
     p = r.join('a', { ...starter(), quest: 3, level: 3 })
   const nav = new QuestNavigator(new Assist(), {
@@ -59,14 +59,11 @@ test('First Bridle, auto-ride the road, then pilot and auto-fly without keeping 
   assert.equal(p.trail, 3)
   assert.equal(p.seals[0], seals + 1)
   p.quest = 4
-  assert.equal(lesson(p), 'level')
-  p.level = 5
-  assert.equal(lesson(p), 'pilot')
-  run()
-  assert.equal(rideChoice(p), 6)
-  run()
+  p.potions = 0
+  r.reconcile(p)
+  assert.equal(lesson(p), undefined)
+  assert.equal(rideChoice(p), 0)
   assert.equal(p.quest, 5)
-  assert.equal(p.riding, -1)
   assert.deepEqual(p.mounts, [0])
 })
 test('LAN negotiation rejects stale confirmations, locked items, overdraw and expired requests', () => {

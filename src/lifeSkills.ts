@@ -1,3 +1,4 @@
+import { pets } from './pets.ts'
 import type { Hero, Motion } from './game.ts'
 import { distance, floorAt, random, type Point } from './world/land.ts'
 
@@ -30,6 +31,48 @@ export const recipes = [
   { fish: 'Frostfin Salmon', meal: 'Frostfin Sashimi', effect: '+8% Crit Rate & +5% Move Speed' },
   { fish: 'Astral Koi', meal: 'Astral Feast', effect: '+12% Attack, +10% Defense & +10% XP Gain' },
 ]
+export const lifeQuests = [
+  {
+    id: 'waters',
+    name: 'Waters of Sanctuary',
+    task: 'Catch a fish at Haven Lily Pool or any pier.',
+    pet: 'sprout',
+    event: 'fish',
+    site: piers[0],
+  },
+  {
+    id: 'alchemy',
+    name: "Alchemist's Hearth",
+    task: 'Brew Vitality Fish Broth or Ember-Spiced Attack Tonic at the Sanctuary Hearth.',
+    pet: 'pup',
+    event: 'cook',
+    site: hearth,
+  },
+  {
+    id: 'taste',
+    name: 'Taste of Power',
+    task: 'Use a crafted meal or potion from Inventory.',
+    pet: 'tortoise',
+    event: 'use',
+  },
+] as const
+// Item offsets are persisted. Keep the original eleven stacks in place.
+export const broth = 16,
+  elixir = 17
+export const brews = [
+  { meal: 'Vitality Fish Broth', tier: 0, effect: 'Heal 45% HP + 1%/s for 10s', needs: [-1, 11, 15] },
+  { meal: 'Greater Astral Elixir', tier: 3, effect: 'Restore 70% HP & 60% MP', needs: [3, 12, 15] },
+  { meal: 'Ember-Spiced Attack Tonic', tier: 1, effect: '+15% Attack', needs: [1, 14, 15] },
+  { meal: 'Ironscale Guard Elixir', tier: 1, effect: '+15% Defense & +120 Max HP', needs: [0, 11, 13] },
+  { meal: 'Gale-Fin Swiftness Draught', tier: 2, effect: '+10% Crit & +8% Move Speed', needs: [2, 13, 15] },
+  {
+    meal: 'Astral Sovereign Feast',
+    tier: 3,
+    effect: '+12% Attack & Defense, +10% XP & Gold',
+    needs: [3, 12, 14, 13],
+  },
+]
+export const dishes = [...recipes, ...brews]
 export const firstStack = 15
 export const lifeItems = [
   ...recipes.map(({ fish, meal }, tier) => ({
@@ -52,7 +95,25 @@ export const lifeItems = [
     type: 7,
     description: 'Three shards automatically form a Starlight Crystal.',
   },
+  ...['River Kelp', 'Luminous Roe', 'Wild Mint', 'Ember Pepper', 'Pure Spring Water'].map((name, i) => ({
+    name,
+    type: 13,
+    tier: [0, 3, 1, 1, 0][i],
+    description: 'From fishing. Use at the Sanctuary Hearth.',
+  })),
+  ...brews.map(({ meal, effect, tier }, i) => ({
+    name: meal,
+    tier,
+    type: i === 5 ? 10 : 14,
+    description: effect + (i < 2 ? ' · Quick Potion [H]' : ' for 10m. Replaces your active meal or tonic.'),
+  })),
 ]
+export const available = (p: Hero, i: number) =>
+  p.growth.stackLocks?.includes(firstStack + i) ? 0 : (p.life?.stacks[i] ?? 0)
+export function ingredients(p: Hero, index: number) {
+  return brews[index].needs.map((i) => (i < 0 ? recipes.findIndex((_, j) => available(p, j) > 0) : i))
+}
+export type LifeEvent = (event: 'cook' | 'fish' | 'use', stack: number) => void
 export type Life = {
   fishing: number
   mining: number
@@ -60,6 +121,7 @@ export type Life = {
   strikes: number
   stacks: number[]
   serial: number
+  goldCarry: number
   xpCarry: number
 }
 export function lifeSave(data?: Life): Life {
@@ -71,6 +133,7 @@ export function lifeSave(data?: Life): Life {
     catches: count(data?.catches),
     strikes: count(data?.strikes),
     serial: count(data?.serial),
+    goldCarry: count(data?.goldCarry) % 10,
     xpCarry: count(data?.xpCarry) % 10,
     stacks: lifeItems.map((_, i) => count(data?.stacks?.[i])),
   }
@@ -91,19 +154,26 @@ export type Meal = { index: number; remaining: number }
 export type LifeRuntime = {
   activity?: Activity
   meal?: Meal
+  brothRegen?: number
   depleted?: Record<number, number>
 }
 export function mealStats(i: number) {
   return {
-    attack: i === 0 ? 1.08 : i === 3 ? 1.12 : 1,
-    defense: i === 1 || i === 3 ? 1.1 : 1,
-    health: i === 1 ? 80 : 0,
-    crit: i === 2 ? 8 : 0,
-    move: i === 2 ? 1.05 : 1,
+    attack: i === 0 ? 1.08 : i === 6 ? 1.15 : i === 3 || i === 9 ? 1.12 : 1,
+    defense: i === 7 ? 1.15 : i === 9 ? 1.12 : i === 1 || i === 3 ? 1.1 : 1,
+    health: i === 7 ? 120 : i === 1 ? 80 : 0,
+    crit: i === 8 ? 10 : i === 2 ? 8 : 0,
+    move: i === 8 ? 1.08 : i === 2 ? 1.05 : 1,
   }
 }
+export function mealGold(p: Hero, gold: number) {
+  if (p.meal?.index !== 9 || !p.life) return gold
+  const sum = gold + p.life.goldCarry
+  p.life.goldCarry = sum % 10
+  return gold + Math.floor(sum / 10)
+}
 export function mealXP(p: Hero, xp: number) {
-  if (p.meal?.index !== 3 || !p.life) return xp
+  if ((p.meal?.index !== 3 && p.meal?.index !== 9) || !p.life) return xp
   const sum = xp + p.life.xpCarry
   p.life.xpCarry = sum % 10
   return xp + Math.floor(sum / 10)
@@ -163,7 +233,7 @@ function valid(p: Hero, a: Activity, m?: Motion) {
   const site = nearbySite(p)
   return site?.kind === a.kind && site.index === a.index
 }
-function reel(p: Hero, m?: Motion) {
+function reel(p: Hero, m?: Motion, done?: LifeEvent) {
   const a = p.activity
   if (a?.kind !== 'fish') return
   delete p.activity
@@ -172,12 +242,29 @@ function reel(p: Hero, m?: Motion) {
   if (Math.abs(marker(a) - a.center) > a.width / 2) return 'Missed · The fish slipped away'
   const life = p.life!,
     r = rolls(p, ++life.serial)
-  const roll = r(),
+  const luck = p.activePetId ? pets[p.activePetId].luck : 0
+  const roll = luck && r() < luck / 100 ? Math.max(r(), r()) : r(),
     fish = roll < 0.52 ? 0 : roll < 0.81 ? 1 : roll < 0.96 ? 2 : 3
   life.stacks[fish]++
   const extra = r() < 0.09
   if (extra) life.stacks[8]++
-  return 'Caught ' + recipes[fish].fish + (extra ? ' · Sunken Gold Pouch' : '') + advance(life, 'fishing')
+  const herb = r() < 0.5 ? 13 : 14
+  life.stacks[11]++
+  life.stacks[15]++
+  life.stacks[herb]++
+  const roe = fish === 3 || r() < 0.12
+  if (roe) life.stacks[12]++
+  const progress = advance(life, 'fishing')
+  done?.('fish', fish)
+  return (
+    'Caught ' +
+    recipes[fish].fish +
+    (extra ? ' · Sunken Gold Pouch' : '') +
+    progress +
+    ' · ' +
+    lifeItems[herb].name +
+    (roe ? ' · Luminous Roe' : '')
+  )
 }
 function mine(p: Hero, index: number) {
   const life = p.life!,
@@ -208,12 +295,12 @@ function mine(p: Hero, index: number) {
   return result + advance(life, 'mining')
 }
 
-export function lifeAction(p: Hero, command: string, motion?: Motion) {
+export function lifeAction(p: Hero, command: string, motion?: Motion, done?: LifeEvent) {
   if (command === 'cancel') {
     delete p.activity
     return
   }
-  if (command === 'reel') return reel(p, motion)
+  if (command === 'reel') return reel(p, motion, done)
   if (p.activity || p.downed) return
   if (command === 'fish' || command === 'mine') {
     const site = nearbySite(p)
@@ -236,10 +323,21 @@ export function lifeAction(p: Hero, command: string, motion?: Motion) {
         : { ...site, kind: command, time: 0 }
     return
   }
-  const match = /^(cook:[0-3]|use:[4-9])$/.exec(command)
-  if (!match || !p.life) return
-  const i = Number(command.at(-1)),
-    life = p.life
+  if (!p.life) return
+  const life = p.life
+  if (/^brew:[0-5]$/.test(command)) {
+    if (nearbySite(p)?.kind !== 'cook') return 'Visit the Sanctuary Hearth'
+    const index = Number(command.slice(5)),
+      needs = ingredients(p, index)
+    if (needs.some((n) => !available(p, n))) return 'Missing or locked ingredient'
+    for (const n of needs) life.stacks[n]--
+    life.stacks[broth + index]++
+    life.serial++
+    done?.('cook', broth + index)
+    return 'Prepared ' + brews[index].meal
+  }
+  if (!/^(cook:[0-3]|use:([4-9]|1[89]|2[01]))$/.test(command)) return
+  const i = Number(command.split(':')[1])
   if (!life.stacks[i]) return 'No ' + lifeItems[i].name + ' left'
   if (p.growth.stackLocks?.includes(firstStack + i)) return 'Unlock this stack first'
   if (i < 4 && nearbySite(p)?.kind !== 'cook') return 'Visit the Sanctuary Hearth'
@@ -247,15 +345,18 @@ export function lifeAction(p: Hero, command: string, motion?: Motion) {
   life.serial++
   if (i < 4) {
     life.stacks[i + 4]++
+    done?.('cook', i + 4)
     return 'Cooked ' + recipes[i].meal
   }
-  if (i >= 8) {
+  if (i === 8 || i === 9) {
     const gold = i === 8 ? 50 : 25
     p.gold += gold
     return '+' + gold + ' Gold'
   }
-  p.meal = { index: i - 4, remaining: 600 }
-  return recipes[i - 4].meal + ' · ' + recipes[i - 4].effect + ' for 10m'
+  const index = i < 8 ? i - 4 : recipes.length + i - broth
+  p.meal = { index, remaining: 600 }
+  done?.('use', i)
+  return dishes[index].meal + ' · 10m'
 }
 export function tickLifeTimers(p: Hero, dt: number) {
   if (p.meal && (p.meal.remaining -= dt) <= 1e-8) delete p.meal

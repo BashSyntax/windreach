@@ -326,8 +326,8 @@
 }
 @media (max-height: 550px) and (min-width: 631px) {
   #hearth {
-    margin: max(68px, calc(env(safe-area-inset-top) + 64px)) auto auto;
-    max-height: calc(100dvh - 76px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    margin: max(76px, calc(env(safe-area-inset-top) + 76px)) auto auto;
+    max-height: calc(100dvh - 80px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
   }
   #hearth header {
     padding: 4px 16px;
@@ -337,5 +337,113 @@
   }
   #hearth footer {
     padding: 6px;
+  }
+}
+
+#hearth nav {
+  display: flex;
+  position: absolute;
+  right: 80px;
+  top: 18px;
+  gap: 4px;
+}
+#hearth nav button {
+  font: 700 13px var(--sans);
+  padding: 8px 13px;
+  border: 1px solid var(--bronze);
+  border-radius: 4px;
+  background: var(--button);
+  color: var(--sand);
+}
+#hearth nav button[aria-pressed='true'] {
+  color: var(--ink);
+  background: var(--gilded);
+}
+#hearth article .needs {
+  display: grid;
+  gap: 2px;
+  line-height: 1.2;
+}
+#hearth .needs span {
+  display: flex;
+  justify-content: space-between;
+  gap: 5px;
+}
+#hearth .needs b {
+  color: var(--jade-light);
+}
+#hearth .needs b.short {
+  color: #ffac88;
+}
+#hud #mealBuff {
+  position: relative;
+}
+#hud #mealBuff small {
+  position: absolute;
+  bottom: -2px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #201108;
+  color: var(--gold);
+  font: 700 9px/1.1 var(--sans);
+  padding-inline: 2px;
+  border-radius: 4px;
+}
+@media (max-width: 960px), (max-height: 550px) {
+  #hearth nav {
+    top: 9px;
+    right: 70px;
+  }
+  #hearth nav button {
+    font-size: 12px;
+    padding: 7px 10px;
+  }
+}
+@media (max-width: 630px) {
+  #hearth nav {
+    position: static;
+    justify-content: center;
+    margin-top: 10px;
+  }
+  #hearth nav button {
+    flex: 0 0 28%;
+    min-height: 36px;
+  }
+}
+@media (max-height: 415px) {
+  #hearth section {
+    padding-block: 0;
+  }
+  #hearth footer {
+    padding: 3px;
+  }
+  #hearth article .needs {
+    font-size: 11px;
+    gap: 1px;
+  }
+  #hearth article {
+    padding: 3px 0;
+  }
+}
+
+#hud #vitals:has(#mealBuff:not([hidden])) #stats {
+  margin-left: 3px;
+}
+#hud #vitals:has(#mealBuff:not([hidden])) #name {
+  padding-left: 2px;
+}
+#hud #content .activeDish {
+  display: block;
+  color: var(--jade-light);
+  font: 600 12px/1.4 var(--sans);
+  margin-bottom: 5px;
+}
+
+@media (min-width: 631px) and (max-height: 370px) {
+  #hearth article {
+    padding: 1px 0;
+  }
+  #hearth section {
+    padding-inline: 16px;
   }
 }

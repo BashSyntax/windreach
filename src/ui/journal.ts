@@ -1,3 +1,5 @@
+import { lifeQuests } from '../lifeSkills.ts'
+import { pets } from '../pets.ts'
 import { levelQuests, ascension, companion } from '../advancement.ts'
 import { town } from '../world/land.ts'
 import type { QuestNavigator } from '../questNavigator.ts'
@@ -6,6 +8,8 @@ import { quests, questFor, patrolComplete, type Hero } from '../game.ts'
 
 import { milestones, claimed } from '../questState.ts'
 const verbs = {
+  fish: 'Fish caught',
+  cook: 'Meals or potions made',
   kills: 'Foes defeated',
   gold: 'Gold looted',
   pickup: 'Loot pickups',
@@ -64,7 +68,6 @@ export function book(host: HTMLElement, nav: QuestNavigator) {
       h.advancedJobId,
       h.claimedQuestIds,
       h.trail,
-      h.sky,
       h.straps,
       h.patrolActive,
       j.stage,
@@ -93,8 +96,11 @@ export function book(host: HTMLElement, nav: QuestNavigator) {
  ${nav.report === h.quest ? '<button data-route="default">Return to ' + town[nav.reportNpc].name + '</button>' : ''}
  <button data-tab="map">View world map</button></article>`
       history.innerHTML = [
-        ...quests.slice(0, h.quest + Number(done)).map((_, i) => questFor(h, i)),
-        ...[...milestones, companion, ascension].filter((m) => claimed(h, m.id)),
+        ...Object.keys(quests)
+          .map(Number)
+          .filter((i) => i < h.quest + Number(done))
+          .map((i) => questFor(h, i)),
+        ...[...milestones, ...lifeQuests, companion, ascension].filter((m) => claimed(h, m.id)),
         ...stories.slice(0, j.stage),
       ]
         .map(
@@ -116,7 +122,21 @@ export function book(host: HTMLElement, nav: QuestNavigator) {
             `<article data-priority="1"><strong>${q.name}</strong><p>${q.task}</p><button data-go="${q.id}">${q.action}</button></article>`,
         )
         .join('')
-      cards.innerHTML = campaigns + (report || j.accepted ? dispatch + journey : journey + dispatch)
+      const side = lifeQuests.find((q) => !claimed(h, q.id))
+      const life = side
+        ? '<h3>Fishing & Cooking</h3><article data-priority="1"><strong>' +
+          side.name +
+          '</strong><p>' +
+          side.task +
+          '</p><small>Unlock ' +
+          pets[side.pet].name +
+          '</small><button data-go="' +
+          side.id +
+          '">' +
+          (side.event === 'use' ? 'Inventory' : 'Auto-Quest') +
+          '</button></article>'
+        : ''
+      cards.innerHTML = campaigns + life + (report || j.accepted ? dispatch + journey : journey + dispatch)
     } else {
       const k = tab,
         c = j[k],

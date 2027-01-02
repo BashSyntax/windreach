@@ -176,28 +176,19 @@ export function rollSeal(tier: number, roll = Math.random(), choice = Math.rando
   return ids[Math.floor(choice * ids.length)]
 }
 export const trail = [30, 43, 56].map((x) => ({ x, z: 0 }))
-export const skyRings = [62, 89, 116, 143].map((x) => ({ x, y: 64, z: 0 }))
 export function lesson(p: Profile) {
   if (!p.growth.legacy && p.quest === 6 && p.level < 7 && !claimed(p, 'prepare-titan')) return 'titanLevel'
-  if (p.growth.legacy || p.quest < 3 || p.quest > 4) return
+  if (p.growth.legacy || p.quest !== 3) return
+  // An orb or seal can grant a mount between the final strap and the hand-in.
+  if (p.bridle === 1 && (p.straps ?? 0) >= 3 && !claimed(p, 'bridle')) return 'stable'
   if (!p.mounts.length && !claimed(p, 'saddle-up'))
     return p.boxes ? 'box' : p.bridle === 1 && (p.straps ?? 0) < 3 ? 'straps' : 'stable'
   if ((p.trail ?? 0) < 3 && !claimed(p, 'saddle-up')) return 'ride'
-  if (p.quest === 4 && !claimed(p, 'flight'))
-    return p.level < 5 && !claimed(p, 'prepare-flight') ? 'level' : p.sky === undefined ? 'pilot' : 'fly'
 }
 export const flyingMount = (p: Profile) =>
-  p.equipped >= 6
-    ? p.equipped
-    : (p.mounts.find((i) => i >= 6) ?? (p.quest === 4 && (p.growth.legacy || lesson(p) === 'fly') ? 6 : -1))
+  p.equipped >= 6 ? p.equipped : (p.mounts.find((i) => i >= 6) ?? -1)
 export const rideChoice = (p: Profile) =>
-  lesson(p) === 'ride'
-    ? p.mounts.includes(p.equipped)
-      ? p.equipped
-      : p.mounts[0]
-    : p.quest === 4 && (p.growth.legacy || lesson(p) === 'fly')
-      ? flyingMount(p)
-      : p.equipped
+  lesson(p) === 'ride' ? (p.mounts.includes(p.equipped) ? p.equipped : p.mounts[0]) : p.equipped
 export const shardCost = (i: number) => [12, 30, 65, 0][ranks.indexOf(mounts[i].rank)]
 export const atStable = (p: Hero) => !p.flying && distance(p, town[2]) < 5.6
 export function unlock(p: Profile, i: number) {
@@ -248,17 +239,8 @@ export function stableAction(p: Hero, action: StableAction, index: number) {
   }
   if (!atStable(p)) return 'Visit the Stable Master in Haven'
   if (action === 'stable') {
-    if (lesson(p) === 'pilot') {
-      p.sky = 0
-      p.cds[6] = 0
-      if (!p.flying) p.riding = -1
-      return (
-        (p.mounts.some((i) => i >= 6) ? 'Flying mount ready' : 'Trial Stormwing Griffin equipped') +
-        ' · F then Space'
-      )
-    }
     if (claimed(p, 'bridle')) return 'Welcome to the stables'
-    if (lesson(p) === 'stable' && (p.straps ?? 0) >= 3) {
+    if ((p.bridle === 1 || lesson(p) === 'stable') && (p.straps ?? 0) >= 3) {
       completeOnce(p, 'bridle')
       p.bridle = 2
       return unlock(p, 0)

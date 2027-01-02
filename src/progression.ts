@@ -1,7 +1,7 @@
 import { jobFor } from './advancement.ts'
 import { collectAppearance } from './cosmetics.ts'
 import { firstStack, lifeItems, mealStats, type LifeRuntime } from './lifeSkills.ts'
-import type { Drop } from './pets.ts'
+import { pets, type Drop } from './pets.ts'
 import type { Profile, Hero } from './game.ts'
 import { activeSet, armorNames, classRestriction, exclusive, gearSet } from './equipment.ts'
 import type { Role } from './classes.ts'
@@ -290,18 +290,19 @@ export function derived(
       (passive ? p.growth.ranks.slice(0, 5).reduce((a, b) => a + b, 0) * 4 : 0),
   )
   // Meals are temporary. Keep permanent combat power and gear comparisons stable.
-  if (meal) {
+  const pet = p.activePetId ? pets[p.activePetId] : undefined
+  if (meal || pet) {
     return {
-      atk: hundredths(atk * meal.attack),
-      def: hundredths(def * meal.defense),
-      hp: hp + meal.health,
-      crit: Math.min(65, hundredths(crit + meal.crit)),
-      move: move * meal.move,
+      atk: hundredths(atk * (meal?.attack ?? 1) * (1 + (pet?.attack ?? 0) / 100)),
+      def: hundredths(def * (meal?.defense ?? 1) * (1 + (pet?.defense ?? 0) / 100)),
+      hp: hp + (meal?.health ?? 0),
+      crit: Math.min(65, hundredths(crit + (meal?.crit ?? 0) + (pet?.crit ?? 0))),
+      move: move * (meal?.move ?? 1) * (1 + (pet?.speed ?? 0) / 100),
       mana,
       damage,
       speed,
       evade,
-      lifesteal,
+      lifesteal: lifesteal + (pet?.leech ?? 0),
       cp,
     }
   }

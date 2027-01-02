@@ -7,7 +7,7 @@ import { duelRing, gesture, emoteOrnaments } from './socialStage.ts'
 import type { Pose } from '../socialPlay.ts'
 import { TelegraphManager } from './telegraphs.ts'
 import { species } from './frontier.ts'
-import { lesson, trail, skyRings } from '../mounts.ts'
+import { lesson, trail } from '../mounts.ts'
 import { arenas } from './arenas.ts'
 import { portals } from '../encounters.ts'
 import { ascensionLight } from './ascension.ts'
@@ -384,10 +384,8 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
       blending: T.AdditiveBlending,
     }),
   )
-  const signs = skyRings.map((_, i) => label('Ring ' + (i + 1) + '/' + skyRings.length, '#92ffff'))
-  const arrow = new T.ArrowHelper(new T.Vector3(1, 0, 0), new T.Vector3(), 3, 0xffda66, 1, 0.65)
-  for (const hint of [marker, beam, arrow]) hint.traverse((o) => o.layers.set(1))
-  scene.add(marker, beam, arrow, ...signs)
+  for (const hint of [marker, beam]) hint.traverse((o) => o.layers.set(1))
+  scene.add(marker, beam)
   const companion = follower(scene, true)
   const companions = new Map<string, ReturnType<typeof follower>>()
   const others = new Map<string, ReturnType<typeof rider>>()
@@ -757,31 +755,20 @@ export function createView(link: Link, prepared: Awaited<ReturnType<typeof prepa
   function draw(dt: number) {
     const p = link.presentation()
     const mode = lesson(p)
-    const gate = mode === 'ride' ? trail[p.trail ?? 0] : mode === 'fly' ? skyRings[p.sky ?? 0] : undefined
+    const gate = mode === 'ride' ? trail[p.trail ?? 0] : undefined
     marker.visible = beam.visible = !!gate && !p.room
-    arrow.visible = marker.visible && mode === 'fly'
-    for (let i = 0; i < signs.length; i++) signs[i].visible = arrow.visible && i === p.sky
     if (gate) {
-      const air = mode === 'fly'
-      marker.position.set(gate.x, air ? skyRings[p.sky ?? 0].y : floorAt(gate.x, gate.z) + 0.16, gate.z)
-      marker.rotation.set(air ? 0 : -Math.PI / 2, air ? Math.PI / 2 : 0, 0)
-      marker.scale.setScalar(air ? 6 : 5.5)
+      marker.position.set(gate.x, floorAt(gate.x, gate.z) + 0.16, gate.z)
+      marker.rotation.set(-Math.PI / 2, 0, 0)
+      marker.scale.setScalar(5.5)
       halo.material.opacity = vfx.options.reduced ? 0.8 : 0.75 + 0.24 * Math.sin(performance.now() * 0.004)
       beam.material.opacity = halo.material.opacity * 0.36
       beam.position.copy(marker.position)
-      beam.position.y += air ? -20 : 14
-      if (air) {
-        const sign = signs[p.sky ?? 0]
-        sign.position.copy(marker.position)
-        sign.position.y += 8
-        sign.scale.set(14, 2.33, 1)
-        arrow.position.set(p.x, p.y + 4, p.z)
-        arrow.setDirection(marker.position.clone().sub(arrow.position).normalize())
-      }
+      beam.position.y += 14
     }
     const reduced = vfx.options.reduced
     const pose = local.state.pose
-    rush = Math.max(pose.boost, pose.dive * 0.77)
+    rush = Math.max(pose.boost, pose.dive * 0.77, !p.flying && p.boosting ? 0.72 : 0)
     vfx.update(dt, p.id, rush, p.charge > 0 || local.phantom(), local.phantom(), phantomOrigin)
     phantomOrigin = undefined
 

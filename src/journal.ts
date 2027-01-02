@@ -1,10 +1,12 @@
 import type { Profile, Hero } from './game.ts'
 import { regions, species, regionAt, frontierPacks } from './world/frontier.ts'
 
+import { piers, hearth } from './lifeSkills.ts'
 import { claimed, completeOnce, storyId } from './questState.ts'
 export const periods = ['Daily', 'Weekly', 'Monthly'] as const
 export type Period = (typeof periods)[number]
-type Counter = 'kills' | 'gold' | 'elites' | 'pickup' | 'gather' | 'daily' | 'weekly' | 'archon'
+type Counter =
+  'fish' | 'cook' | 'kills' | 'gold' | 'elites' | 'pickup' | 'gather' | 'daily' | 'weekly' | 'archon'
 type Cycle = { key: string; counts: Partial<Record<Counter, number>>; claimed: number[]; level: number }
 export type Journal = Record<Period, Cycle> & { stage: number; count: number; accepted: boolean }
 const day = 86400000
@@ -48,6 +50,8 @@ export function tasks(period: Period, level: number): Task[] {
         ['Salvage run', 'pickup', 3 + scale],
         ['Crystal survey', 'gather', 1 + Math.floor(scale / 3)],
         ['Coin purse', 'gold', 25 + scale * 10],
+        ['Lily Pool Angler', 'fish', 3],
+        ['Hearthkeeper', 'cook', 2],
       ]
     case 'Weekly':
       return [
@@ -160,6 +164,12 @@ function objectiveTarget(region: (typeof regions)[number], level: number): Objec
 export function recurringTarget(j: Journal, k: Period, i: number): ObjectiveTarget {
   const event = tasks(k, j[k].level)[i][1]
   if (k === 'Monthly' && i === 3 && !j.Monthly.counts.archon) return objectiveTarget(regions[2], 30)
+  if (event === 'fish' || event === 'cook')
+    return {
+      zoneId: event === 'fish' ? 'Haven Lily Pool' : 'Sanctuary Hearth',
+      ...(event === 'fish' ? piers[0] : hearth),
+      targetType: 'zone',
+    }
   if (event === 'elites') return objectiveTarget(regions[0], 16)
   if (event === 'gather') return { zoneId: 'Verdant Meadow', x: 60, z: 37, targetType: 'gather' }
   if (event === 'daily' || event === 'weekly') {

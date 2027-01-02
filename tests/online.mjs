@@ -1239,7 +1239,7 @@ try {
           [name],
         )
         await db.query(
-          "update character_quests set quest_id=4 where character_id=(select id from characters where nickname=$1) and status='active'",
+          "update character_quests set quest_id=3 where character_id=(select id from characters where nickname=$1) and status='active'",
           [name],
         )
         await page.keyboard.press('Enter')
@@ -1257,22 +1257,13 @@ try {
         await click('#close')
         await click('#quest')
         await snap('pony')
-        await quest('Wings Over')
         await closeReward(page, /Saddle Up/)
-        await page.waitForTimeout(300)
-        await click('#quest')
-        await page.waitForSelector('#loanBadge:not([hidden])')
-        await click('#close')
-        await click('#quest')
-        await page.waitForTimeout(3600)
-        await snap('fly')
-        await quest('War Preparations')
-        await closeReward(page, /Wings Over/)
-        assert.ok(await page.isHidden('#loanBadge'))
+        await quest('Frontier of Ironwood')
+        assert.equal(await page.locator('#loanBadge').count(), 0)
         await page.keyboard.press('Enter')
         await page.fill('#entry', '/unstuck')
         await page.keyboard.press('Enter')
-        console.log('Pony, trail and flight verified')
+        console.log('Pony and trail verified')
       }
       assert.deepEqual(errors, [])
     } catch (e) {

@@ -1,50 +1,74 @@
 import type { Hero, Profile } from './game.ts'
 import type { Point } from './world/land.ts'
 
+export const rarities = {
+  Common: '#d8d9cf',
+  Uncommon: '#8fe6ad',
+  Rare: '#77c2ff',
+  Epic: '#d4a1ff',
+  Legendary: '#ffc359',
+}
+const base = { gold: 0, xp: 0, speed: 0, attack: 0, defense: 0, crit: 0, leech: 0, regen: 0, luck: 0 }
+function pet(
+  name: string,
+  rarity: keyof typeof rarities,
+  source: string,
+  buff: string,
+  stats: Partial<typeof base>,
+) {
+  return { name, rarity, source, buff, color: rarities[rarity], ...base, ...stats }
+}
 export const pets = {
-  ember: {
-    name: 'Ember Wyrmling',
-    rarity: 'Rare',
-    color: '#77c2ff',
-    source: 'Starter companion',
-    buff: '+5% Gold Gain',
+  ember: pet('Ember Wyrmling', 'Rare', 'Starter companion', '+5% Gold · +3% Attack', {
     gold: 5,
-    xp: 0,
-    speed: 0,
-  },
-  kitsune: {
-    name: 'Aether Kitsune',
-    rarity: 'Epic',
-    color: '#d4a1ff',
-    source: 'Defeat a frontier elite',
-    buff: '+5% XP Gain',
-    gold: 0,
+    attack: 3,
+  }),
+  kitsune: pet('Aether Kitsune', 'Rare', 'Defeat a frontier elite', '+5% XP · +4% Crit', {
     xp: 5,
-    speed: 0,
-  },
-  owl: {
-    name: 'Frostveil Owl',
-    rarity: 'Uncommon',
-    color: '#8fe6ad',
-    source: 'Haven Caretaker · Lv 4 or mount box',
-    buff: '+4% Move Speed',
-    gold: 0,
-    xp: 0,
+    crit: 4,
+  }),
+  owl: pet('Frostveil Owl', 'Uncommon', 'Haven Caretaker · Lv 4 or mount box', '+4% Move Speed', {
     speed: 4,
-  },
-  golem: {
-    name: 'Starlight Golem Cub',
-    rarity: 'Legendary',
-    color: '#ffc359',
-    source: 'Defeat the Titan',
-    buff: '+6% Gold & +6% XP',
-    gold: 6,
-    xp: 6,
-    speed: 0,
-  },
-} as const
+  }),
+  golem: pet('Starlight Golem Cub', 'Legendary', 'Defeat the Titan', '+8% Gold & XP · +5% Defense', {
+    gold: 8,
+    xp: 8,
+    defense: 5,
+  }),
+  sprout: pet('Mossy Sproutling', 'Common', 'Waters of Sanctuary', '+3% Gold Gain', { gold: 3 }),
+  pup: pet('Timber Pup', 'Common', "Alchemist's Hearth", '+3% XP Gain', { xp: 3 }),
+  tortoise: pet('Pebble Tortoise', 'Uncommon', 'Taste of Power', '+4% Defense', { defense: 4 }),
+  otter: pet('River Otter Cub', 'Rare', 'Reach Fishing Lv 2', '+10% Fishing Luck · +5% Gold', {
+    luck: 10,
+    gold: 5,
+  }),
+  griffin: pet('Stormhawk Griffin', 'Epic', 'Cook Astral Sovereign Feast', '+6% Attack · +5% Move Speed', {
+    attack: 6,
+    speed: 5,
+  }),
+  moth: pet(
+    'Void Moth Familiar',
+    'Epic',
+    'Brew Gale-Fin Swiftness Draught',
+    '+6% Lifesteal, MP Regen & XP',
+    { leech: 6, regen: 6, xp: 6 },
+  ),
+  wolf: pet('Glacier Wolf Pup', 'Epic', 'Defeat the Pyroclast Warden', '+6% Crit & Defense', {
+    crit: 6,
+    defense: 6,
+  }),
+  drake: pet(
+    'Celestial Astral Drake',
+    'Legendary',
+    'Defeat the Starforged Archon',
+    '+8% Attack & Gold · +6% Crit & Speed',
+    { attack: 8, gold: 8, crit: 6, speed: 6 },
+  ),
+}
 export type PetId = keyof typeof pets
 export const petIds = Object.keys(pets) as PetId[]
+export const groundedPet = (id: PetId) =>
+  ['kitsune', 'sprout', 'pup', 'tortoise', 'otter', 'wolf'].includes(id)
 export const isPet = (id: unknown): id is PetId => typeof id === 'string' && Object.hasOwn(pets, id)
 export type PetState = {
   ownedPets: PetId[]

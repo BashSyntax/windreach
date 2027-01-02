@@ -8,17 +8,19 @@ export const auraBand = (n: number) => (n < 3 ? 0 : n < 5 ? 1 : n < 7 ? 2 : n < 
 export const auras = [
   // primary, outer, opacity, motes, rings
   [0, 0, 0, 0, 0],
-  [0xffda9b, 0xbb7840, 0.18, 0, 0],
-  [0xd5e7ff, 0xffffff, 0.28, 0, 0],
-  [0x55baff, 0x9cdfff, 0.38, 0, 0],
-  [0x08f585, 0x00c868, 0.48, 4, 0],
-  [0x00dfff, 0x1882ff, 0.58, 8, 0],
-  [0x702bff, 0xe72bfc, 0.68, 10, 0],
-  [0xffbb15, 0xff7306, 0.74, 14, 0],
-  [0xff1838, 0xffb321, 0.8, 16, 1],
-  [0xae43ff, 0xff1243, 0.86, 20, 1],
-  [0xfff7cd, 0x933eff, 0.94, 32, 2],
+  [0xffda9b, 0xbb7840, 0.09, 0, 0],
+  [0x85d7ff, 0xfff6e0, 0.53, 0, 0],
+  [0x4bbaff, 0xa2efff, 0.55, 0, 0],
+  [0x0aff99, 0x0adcff, 0.62, 0, 0],
+  [0x396cff, 0xba5aff, 0.66, 0, 0],
+  [0x8636ff, 0xde5aff, 0.71, 12, 0],
+  [0xffbb15, 0xff7306, 0.76, 16, 0],
+  [0xff1433, 0xffb321, 0.82, 26, 1],
+  [0xae43ff, 0xffefb3, 0.88, 34, 1],
+  [0xfff7cd, 0x933eff, 0.96, 48, 2],
 ].map(([color, outer, opacity, motes, rings]) => ({ color, outer, opacity, motes, rings }))
+// Keep every preset inside its milestone's particle range.
+const lowMotes = [0, 0, 0, 0, 0, 0, 10, 14, 22, 30, 40]
 export const auraTier = (n: number) => auras[n] ?? auras[0]
 export function trailColor(n: number, index: number) {
   const aura = auraTier(n)
@@ -188,9 +190,9 @@ export function weaponAura(weapons: T.Mesh[], role: Role) {
     void main(){
       p=position;
       rim=1.-abs(normalize(normalMatrix*normal).z);
-      float swell=.04*tier+.035*power*sin(time*3.-p.y);
+      float swell=tier==1.?.008:.12+.062*tier+(.06+.016*power)*sin(time*3.-p.y);
       vec3 q=p+normal*swell;
-      q.xz*=1.+.027*tier;
+      q.xz*=1.+(tier<2.?0.:.044*tier);
       gl_Position=projectionMatrix*modelViewMatrix*vec4(q,1.);
     }`,
     fragmentShader: `uniform vec3 hue,accent; uniform float tier,time,opacity;
@@ -199,6 +201,11 @@ export function weaponAura(weapons: T.Mesh[], role: Role) {
       float wave=.5+.5*sin(p.y*1.3-time*(tier<4.?1.7:5.)+p.x);
       float pulse=.5+.5*cos(4.*time);
       float light=.92+.42*rim;
+      if(tier==1.){
+        float band=pow(max(0.,cos(.21*p.y-time*2.2)),32.);
+        gl_FragColor=vec4(hue,band*opacity*(.6+rim));return;
+      }
+      if(tier==2.)light+=.28*pulse;
       if(tier==2.) light+=3.*pow(max(0.,cos(.14*p.y-2.7*time)),95.)*pow(max(0.,sin(2.7*time)),6.);
       if(tier==3.) light+=.24*wave;
       if(tier>=4.) light+=.2+wave*.46;
@@ -221,8 +228,8 @@ export function weaponAura(weapons: T.Mesh[], role: Role) {
     vertexShader: `uniform float tier,time;varying float fire;
     void main(){
       fire=.5+.5*sin(position.y*1.4-time*6.+position.x);
-      vec3 q=position+normal*(.25+.095*tier+fire*.38);
-      q.xz*=1.+tier*.056;
+      vec3 q=position+normal*(.24+.135*tier+fire*(.64+.07*tier)+(tier==10.?.66:0.));
+      q.xz*=1.+tier*.082;
       gl_Position=projectionMatrix*modelViewMatrix*vec4(q,1.);
     }`,
     fragmentShader: `uniform vec3 hue,accent; uniform float tier,time; varying float fire;
@@ -230,13 +237,13 @@ export function weaponAura(weapons: T.Mesh[], role: Role) {
       vec3 c=mix(hue,accent,fire);
       if(tier==6.)c=mix(hue,accent,pow(fire,5.));
       if(tier==10.)c=mix(accent,vec3(1.,.49,.03),pow(fire,2.));
-      gl_FragColor=vec4(c*(1.1+fire),.14+.023*tier);
+      gl_FragColor=vec4(c*(1.1+fire),.18+.027*tier);
     }`,
   })
   const sparks = new T.BufferGeometry().setAttribute(
     'position',
     new T.Float32BufferAttribute(
-      Array.from({ length: 32 }, (_, i) => [i, (i * 0.618) % 1, i % 2]).flat(),
+      Array.from({ length: 48 }, (_, i) => [i, (i * 0.618) % 1, i % 2]).flat(),
       3,
     ),
   )
@@ -248,13 +255,13 @@ export function weaponAura(weapons: T.Mesh[], role: Role) {
       side=position.z;
       float u=fract(position.y+time*(tier==10.?-.52:tier==5.?.8:.45));
       float a=position.x*1.77+time*1.8;
-      if(tier==6.)a=side*3.14159+time*1.7+u*2.4;
-      float r=3.1+.42*tier+sin(a*4.)*1.15;
+      if(tier>=8.)a+=u*5.+time*1.65;
+      float r=4.9+.46*tier+sin(a*4.)*1.9;
       vec3 p=vec3(r*cos(a),span.x+span.y*u,r*sin(a));
       fade=smoothstep(0.,.2,min(u,1.-u));
       vec4 v=modelViewMatrix*vec4(p,1.);
       gl_Position=projectionMatrix*v;
-      float size=projectionMatrix[3][3]>0.?1.55:clamp(6./max(.1,-v.z),.22,1.);
+      float size=projectionMatrix[3][3]>0.?1.85:clamp(4.5/max(.1,-v.z),.2,.8);
       gl_PointSize=(6.+tier)*(.8+.2*sin(time*6.+a))*size;
     }`,
     fragmentShader: `uniform vec3 hue,accent;uniform float tier;varying float fade,side;
@@ -269,27 +276,49 @@ export function weaponAura(weapons: T.Mesh[], role: Role) {
   })
   const seal = sealGeometry()
   const ring = new T.MeshBasicMaterial({ ...additive, side: T.DoubleSide, forceSinglePass: true })
-  const bolts = new T.PlaneGeometry(1, 1, 1, 21)
+  // Three ribbon strips share the same pool. The vertex shader re-jags them
+  // every 77 ms without reallocating or uploading buffers.
+  const bolts = new T.PlaneGeometry(1, 1, 1, 65)
+  for (let row = 0; row < 66; row++) {
+    const strand = Math.floor(row / 22)
+    for (let edge = 0; edge < 2; edge++) bolts.attributes.uv.setXY(2 * row + edge, strand, (row % 22) / 21)
+  }
+  const indices = []
+  for (let row = 0; row < 65; row++) {
+    if (row % 22 === 21) continue
+    const i = row * 2
+    indices.push(i, i + 1, i + 2, i + 2, i + 1, i + 3)
+  }
+  bolts.setIndex(indices)
   const storm = new T.ShaderMaterial({
     ...additive,
     uniforms,
+    blending: T.NormalBlending,
     side: T.DoubleSide,
     forceSinglePass: true,
-    vertexShader: `uniform float time;uniform vec2 span;varying float u;
+    vertexShader: `uniform float time,tier;uniform vec2 span;varying float u,arc,edge;
     void main(){
       u=uv.y;
+      arc=uv.x;
+      edge=position.x*2.;
       float seed=floor(time*13.);
-      float phi=seed*2.4;
-      float noise=fract(sin(u*357.+seed)*43758.);
-      vec3 q=vec3(cos(phi)*4.+noise*4.-2.,span.x+u*span.y,sin(phi)*4.+sin(u*48.));
+      float phi=seed*.65+arc*2.094+3.8*u;
+      vec2 noise=fract(sin(vec2(357.,617.)*u+seed+arc*44.)*43758.)-.5;
+      float envelope=sin(3.14159*u);
+      vec2 path=envelope*((6.9+arc)*vec2(cos(phi),sin(phi))+noise*6.8);
+      vec3 q=vec3(path.x,span.x+u*span.y,path.y);
+      ${role === 'Archer' ? 'q.z+=3.7*abs(2.*u-1.);' : role === 'Assassin' ? 'q.z+=2.*u*u;' : ''}
       vec4 v=modelViewMatrix*vec4(q,1.);
-      v.xy+=normalize(vec2(modelViewMatrix[1].y,-modelViewMatrix[1].x)+.00001)*position.x*.32;
+      v.xy+=normalize(vec2(modelViewMatrix[1].y,-modelViewMatrix[1].x)+.00001)*length(modelViewMatrix[0].xyz)*edge*(tier==10.?.9:.34);
       gl_Position=projectionMatrix*v;
     }`,
-    fragmentShader: `varying float u;uniform float tier,time;uniform vec3 accent;
+    fragmentShader: `varying float u,arc,edge;uniform float tier,time;
     void main(){
-      vec3 c=mix(vec3(1.,.93,.72),accent,.5+.5*cos(u*25.));
-      gl_FragColor=vec4(3.*c,.88*sin(3.14*u));
+      if(tier<10. && arc>0.)discard;
+      vec3 c=arc<1.?vec3(.03,.85,1.):arc<2.?vec3(.63,.2,1.):vec3(1.,.66,.13);
+      float core=1.-smoothstep(.08,.48,abs(edge));
+      float flicker=.86+.14*sin(time*56.+arc*5.+u*14.);
+      gl_FragColor=vec4(c*1.45+vec3(core),flicker*(1.-smoothstep(.3,1.,abs(edge))));
     }`,
   })
   material.addEventListener('dispose', () => {
@@ -298,7 +327,8 @@ export function weaponAura(weapons: T.Mesh[], role: Role) {
     mantle.dispose()
   })
   const layers = weapons.map((w) => {
-    const shell = new T.Mesh(w.geometry, material),
+    const glint = new T.Mesh(w.geometry, material),
+      shell = new T.Mesh(w.geometry, material),
       outer = new T.Mesh(w.geometry, mantle)
     const motes = new T.Points(sparks, glitter),
       arcs = new T.Mesh(bolts, storm)
@@ -307,14 +337,17 @@ export function weaponAura(weapons: T.Mesh[], role: Role) {
       halo.scale.setScalar((role === 'Assassin' ? 4.3 : 6.2) + i * 0.7)
       halo.name = 'Runic halo'
     }
+    glint.name = 'Polished edge'
+    arcs.name = 'Storm lightning'
+    arcs.renderOrder = 4
     shell.name = 'Tempering shell'
-    for (const obj of [shell, outer, motes, arcs, ...halos]) {
+    for (const obj of [glint, shell, outer, motes, arcs, ...halos]) {
       obj.visible = false
       obj.frustumCulled = false
       obj.raycast = () => {}
       w.add(obj)
     }
-    return { shell, outer, motes, arcs, halos }
+    return { glint, shell, outer, motes, arcs, halos }
   })
   let last = -1,
     lastBudget = -1
@@ -335,13 +368,15 @@ export function weaponAura(weapons: T.Mesh[], role: Role) {
         uniforms.hue.value.setHex(spec.color)
         uniforms.accent.value.setHex(spec.outer)
         uniforms.opacity.value = spec.opacity
-        sparks.setDrawRange(0, Math.ceil(spec.motes * budget))
+        const blend = T.MathUtils.clamp((budget - 0.35) / 0.65, 0, 1)
+        sparks.setDrawRange(0, Math.round(T.MathUtils.lerp(lowMotes[n] ?? 0, spec.motes, blend)))
         seal.setDrawRange(0, n === 9 ? 72 : Infinity)
         ring.color.setHex(n === 9 ? 0xff64fc : 0xffb032).multiplyScalar(1.35)
         for (const layer of layers) {
-          layer.shell.visible = spec.opacity > 0
+          layer.glint.visible = n === 1
+          layer.shell.visible = n >= 2
           layer.outer.visible = n >= 4
-          layer.motes.visible = n >= 3
+          layer.motes.visible = n >= 6
           layer.halos[0].visible = spec.rings > 0
           layer.halos[1].visible = spec.rings > 1
           const offset = role === 'Assassin' ? 2.6 : 4
@@ -355,13 +390,13 @@ export function weaponAura(weapons: T.Mesh[], role: Role) {
           halos[0].rotation.set(1.05 + 0.13 * Math.sin(t * 2), 0.36 + 0.16 * Math.cos(t), t * 1.45)
           if (n === 10)
             halos[1].rotation.set(-0.93 + 0.15 * Math.cos(t), 0.28 + 0.18 * Math.sin(t), -t * 1.84)
-          arcs.visible = n >= 9 && Math.sin(t * 11) > (n === 10 ? -0.34 : 0.52)
+          arcs.visible = n === 10 || (n === 9 && Math.sin(t * 11) > 0.52)
         }
     },
     replace(g: T.BufferGeometry) {
       const old = new Set(weapons.map((w) => w.geometry))
       for (const w of weapons) w.geometry = g
-      for (const l of layers) l.shell.geometry = l.outer.geometry = g
+      for (const l of layers) l.glint.geometry = l.shell.geometry = l.outer.geometry = g
       for (const previous of old) previous.dispose()
     },
   }

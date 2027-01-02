@@ -2,7 +2,7 @@ import { verticalLimit } from './world/gateCollision.ts'
 import { gateRoute, crossesBoundary } from './world/gateRoute.ts'
 import type { Hunt } from './questHunt.ts'
 import { getDesiredCombatRange } from './classes.ts'
-import { rideChoice, lesson, trail, skyRings } from './mounts.ts'
+import { rideChoice, lesson, trail } from './mounts.ts'
 import { patrolComplete, matchesQuest, quests, type Hero, type Motion, type Foe } from './game.ts'
 import {
   arch,
@@ -21,7 +21,7 @@ import type { Assist } from './assist.ts'
 export const staging = { x: arch.x + 4, z: arch.z }
 const heading = (a: Point, b: Point) => Math.atan2(b.x - a.x, a.z - b.z)
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
-type Mode = 'travel' | 'trail' | 'npc' | 'boss' | 'hunt' | 'scout'
+type Mode = 'travel' | 'trail' | 'npc' | 'boss' | 'hunt'
 type Hooks = {
   mount: () => void
   select: (id: string) => void
@@ -77,8 +77,8 @@ export class QuestNavigator {
     if (this.auto.enabled) this.auto.toggle(p)
     this.hooks.select('')
     const training = lesson(p)
-    this.training = training === 'level' || training === 'titanLevel'
-    if (training === 'stable' || training === 'pilot') choice = 'stable'
+    this.training = training === 'titanLevel'
+    if (training === 'stable') choice = 'stable'
     if (training === 'straps') choice = 'bridle'
     const returnTrip = choice === 'default' && this.report === p.quest
     this.report = -1
@@ -91,9 +91,7 @@ export class QuestNavigator {
         ? 'npc'
         : p.quest === 6
           ? 'boss'
-          : p.quest === 4
-            ? 'scout'
-            : 'hunt'
+          : 'hunt'
     this.npc = choice === 'stable' ? 2 : returnTrip ? this.reportNpc : p.quest === 5 ? 1 : p.progress
     if (!p.growth.legacy && !this.bridle && choice !== 'stable' && (p.quest === 2 || !p.quest)) {
       this.mode = 'npc'
@@ -118,12 +116,10 @@ export class QuestNavigator {
         ? npc.name
         : this.mode === 'boss'
           ? 'Sanctum entrance'
-          : this.mode === 'scout'
-            ? 'Scout the arch'
-            : this.bridle || p.quest < 3
-              ? 'Verdant Meadow'
-              : 'Ironwood Plains'
-    if (training === 'level' || training === 'titanLevel') {
+          : this.bridle || p.quest < 3
+            ? 'Verdant Meadow'
+            : 'Ironwood Plains'
+    if (training === 'titanLevel') {
       this.mode = 'hunt'
       this.label = 'Ironwood Plains'
       this.destination = ironwood
@@ -139,8 +135,7 @@ export class QuestNavigator {
       this.destination = trail[p.trail ?? 0]
     }
     if (this.mode === 'hunt') this.phase = 'traveling'
-    if (training === 'fly' && this.mode === 'scout') this.destination = skyRings[p.sky ?? 0]
-    this.nodes = this.mode === 'scout' ? [] : route(p, this.destination)
+    this.nodes = route(p, this.destination)
     // From behind the Sanctum, travel around the perimeter on Skywing.
     this.detour = this.mode === 'boss' && p.x < staging.x
     if (this.detour) {
@@ -155,8 +150,7 @@ export class QuestNavigator {
     }
     this.loot = this.wait = this.stalled = 0
     this.last = undefined
-    this.airborne =
-      this.detour || this.mode === 'scout' || Math.abs(p.z) > 42 || p.x < arch.x - 2 || p.x > 194
+    this.airborne = this.detour || Math.abs(p.z) > 42 || p.x < arch.x - 2 || p.x > 194
   }
   startHunt(p: Hero, hunt: Hunt) {
     const manual = this.resumeManual || (this.auto.enabled && this.auto.autoBattleSource === 'manual')
@@ -172,13 +166,14 @@ export class QuestNavigator {
     if (this.phase === 'waiting') return 'Waiting for respawn · ' + this.label
     if (this.phase === 'traveling') return 'Traveling to ' + this.label
     if (this.phase === 'engaging') return 'Engaging ' + this.label
-    if (!this.hunt && this.training)
-      return 'Fighting ' + this.label + ' (Lv ' + p.level + '/' + (this.quest === 4 ? 5 : 7) + ')'
+    if (!this.hunt && this.training) return 'Fighting ' + this.label + ' (Lv ' + p.level + '/' + 7 + ')'
     const count = this.hunt?.count(p) ?? (this.bridle ? (p.straps ?? 0) : p.progress)
     const total = this.hunt?.total ?? (this.bridle ? 3 : quests[this.quest]?.count)
     return 'Fighting ' + this.label + ' (' + Math.max(0, count) + '/' + total + ')'
   }
-  travel(p: Hero, goal: Point, label: string, zone = false) {
+  private arrivalRadius = 2.6
+  travel(p: Hero, goal: Point, label: string, zone = false, radius = 2.6) {
+    this.arrivalRadius = radius
     this.cancel(p)
     if (this.auto.enabled) this.auto.toggle(p)
     this.hooks.select('')
@@ -240,10 +235,7 @@ export class QuestNavigator {
       mode !== 'travel' &&
       ((this.bridle && (p.bridle !== 1 || p.straps === 3)) ||
         p.quest !== this.quest ||
-        (mode === 'hunt' &&
-          !this.bridle &&
-          ((p.quest === 4 && lesson(p) !== 'level') ||
-            (p.quest === 6 && this.training && lesson(p) !== 'titanLevel'))) ||
+        (mode === 'hunt' && !this.bridle && p.quest === 6 && this.training && lesson(p) !== 'titanLevel') ||
         (!p.quest && this.progress !== p.progress))
     ) {
       this.cancel(p, mode !== 'hunt')
@@ -275,10 +267,6 @@ export class QuestNavigator {
         this.destination = target
         this.nodes = route(p, target)
       }
-    }
-    if (mode === 'scout' && lesson(p) === 'fly') {
-      this.destination = skyRings[p.sky ?? 0]
-      this.label = 'Ring ' + ((p.sky ?? 0) + 1) + '/' + skyRings.length
     }
     if (mode === 'hunt') {
       if (this.target && foes.some((f) => f.id === this.target && !f.hp)) {
@@ -375,14 +363,19 @@ export class QuestNavigator {
       p.level >= 3 &&
       p.mounts.includes(rideChoice(p)) &&
       d > (mode === 'hunt' ? 24 : 42) &&
-      mode !== 'scout' &&
       mode !== 'trail' &&
       !this.detour &&
       (!this.auto.enabled || this.auto.guidedWait)
     ) {
       mount()
     }
-    if (mode === 'travel' && !crossesBoundary(p, goal) && d < 2.6 && !p.flying && p.riding < 0) {
+    if (
+      mode === 'travel' &&
+      !crossesBoundary(p, goal) &&
+      d < this.arrivalRadius &&
+      !p.flying &&
+      p.riding < 0
+    ) {
       const arrived = this.onArrival
       this.cancel(p, true)
       if (arrived) arrived()
@@ -390,48 +383,35 @@ export class QuestNavigator {
       return
     }
     m.pitch = 0
-    if (mode !== 'trail' && p.riding >= 0 && !p.flying && (mode === 'scout' || d < 10)) {
+    if (mode !== 'trail' && p.riding >= 0 && !p.flying && d < 10) {
       mount()
       return
     }
-    if (mode === 'scout') {
-      if (!p.flying) {
-        mount()
-        return
-      }
-      const altitude = Math.max(floorAt(p.x, p.z) + 18, p.growth.legacy ? 64 : skyRings[p.sky ?? 0].y)
-      m.lift = clamp((altitude - p.y) * 0.4, -1, 1)
-      if (p.y < altitude - 0.25) {
-        m.face = heading(p, goal)
-        return
-      }
-    } else {
-      if (this.airborne && mode !== 'hunt' && rideChoice(p) >= 6 && !p.flying && (this.detour || d > 12)) {
-        mount()
-        return
-      }
-      if (p.flying && mode !== 'trail') {
-        const ground = floorAt(p.x, p.z)
-        m.lift = clamp((ground + (d < 22 ? 2 : this.detour ? 18 : 6) - p.y) * 0.26, -1, 1)
-        // Finish crossing before stopping to descend, including a flight directly over the roof.
-        if (
-          d < 12 &&
-          !crossesBoundary(p, goal) &&
-          verticalLimit(p, ground) <= ground &&
-          !this.detour &&
-          (mode !== 'boss' || p.x >= staging.x)
-        ) {
-          if (p.y - ground < 5) {
-            this.airborne = false
-            mount()
-          }
-          return
-        }
-      }
-      if (!p.flying && p.y > floorAt(p.x, p.z) + 0.3) return
+    if (this.airborne && mode !== 'hunt' && rideChoice(p) >= 6 && !p.flying && (this.detour || d > 12)) {
+      mount()
+      return
     }
+    if (p.flying && mode !== 'trail') {
+      const ground = floorAt(p.x, p.z)
+      m.lift = clamp((ground + (d < 22 ? 2 : this.detour ? 18 : 6) - p.y) * 0.26, -1, 1)
+      // Finish crossing before stopping to descend, including a flight directly over the roof.
+      if (
+        d < 12 &&
+        !crossesBoundary(p, goal) &&
+        verticalLimit(p, ground) <= ground &&
+        !this.detour &&
+        (mode !== 'boss' || p.x >= staging.x)
+      ) {
+        if (p.y - ground < 5) {
+          this.airborne = false
+          mount()
+        }
+        return
+      }
+    }
+    if (!p.flying && p.y > floorAt(p.x, p.z) + 0.3) return
     while (this.nodes.length && distance(p, this.nodes[0]) < 2.2) this.nodes.shift()
-    if (!this.detour && mode !== 'scout' && d < 0.24) {
+    if (!this.detour && d < 0.24) {
       this.nodes = []
       if (mode === 'hunt' || mode === 'trail') return
       const face = heading(p, mode === 'boss' ? nest : town[this.npc])

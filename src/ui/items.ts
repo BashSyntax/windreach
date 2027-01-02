@@ -5,7 +5,7 @@ import { closeButton } from './close.ts'
 import * as R from '../progression.ts'
 import { needed, type Hero } from '../game.ts'
 import { seals } from '../mounts.ts'
-import { firstStack, lifeItems } from '../lifeSkills.ts'
+import { dishes, firstStack, lifeItems } from '../lifeSkills.ts'
 import { lifeArt } from './lifeArt.ts'
 
 export const rarityInk = [
@@ -17,7 +17,18 @@ export const rarityInk = [
 ]
 const frame = ['#a99e91', 'var(--jade)', 'var(--sapphire)', 'var(--amethyst)', 'var(--amber)']
 const categories = ['All items', 'Consumables', 'Equipment', 'Materials', 'Mounts & Keys']
-const typeNames = [...R.slots, 'Potion', 'Mineral', 'Mount key', 'Fish', 'Meal', 'Pouch', 'Ore']
+const typeNames = [
+  ...R.slots,
+  'Potion',
+  'Mineral',
+  'Mount key',
+  'Fish',
+  'Meal',
+  'Pouch',
+  'Ore',
+  'Ingredient',
+  'Elixir',
+]
 const paths = [
   'M11 51L26 36L19 28L23 24L29 30L48 9L55 8L54 16L34 35L40 41L36 45L29 39L15 55Z',
   'M20 9L9 17L5 31L16 33L16 48L32 55L48 48L48 33L59 31L55 17L44 9L32 18Z M22 27L32 32L42 27L32 44Z',
@@ -176,7 +187,7 @@ export function inventory(h: Hero, allStacks = false) {
         ...item,
         qty,
         id: -firstStack - index,
-        category: item.type === 10 || item.type === 11 ? 1 : 3,
+        category: item.type === 10 || item.type === 11 || item.type === 14 ? 1 : 3,
       })
   })
   return items
@@ -307,8 +318,8 @@ function inspect(h: Hero, i: Entry) {
     current = g && R.worn(h, g.slot)
   const action =
     i.id <= -firstStack
-      ? i.type >= 10
-        ? `<button class="primary" data-life-use="${-i.id - firstStack}" ${lock ? 'disabled' : ''}>${i.type === 10 ? 'Eat meal' : i.type === 11 ? 'Open pouch' : 'Refine ore'}</button>`
+      ? i.type >= 10 && i.type !== 13
+        ? `<button class="primary" data-life-use="${-i.id - firstStack}" ${lock ? 'disabled' : ''}>${i.type === 14 ? 'Drink' : i.type === 10 ? 'Eat meal' : i.type === 11 ? 'Open pouch' : 'Refine ore'}</button>`
         : ''
       : i.type === 6
         ? `<button data-drink="${-i.id}">Use potion</button>`
@@ -381,7 +392,7 @@ export function sheet(h: Hero, slot: number, attributes: string) {
  <div class="readout"><span>HP ${stats.hp}</span><span>MP ${stats.mana}</span><span>Attack ${stats.atk} (+${Math.round((stats.atk - base.atk) * 100) / 100})</span><span>Defense ${stats.def} (+${Math.round((stats.def - base.def) * 100) / 100})</span><span>Crit ${stats.crit.toFixed(1)}%</span><span>SPD ${stats.speed.toFixed(1)}%</span></div>
  <small>✧ ${h.growth.ranks.slice(5).filter(Boolean).length} active passives　·　${h.xp} / ${needed(h.level)} XP</small>
  <div class="choices"><button data-best class="primary">✦ Auto-Equip Best</button><button data-strip>Unequip All</button></div></section>
- <section class="viewer">${summary(h)}${
+ <section class="viewer">${h.meal ? '<span class="activeDish">' + dishes[h.meal.index].meal + ' · ' + dishes[h.meal.index].effect + '</span>' : ''}${summary(h)}${
    slot < 0
      ? attributes
      : `<button data-attributes>Upgrade Stats · ${R.points(h)} pts</button>${equipped ? inspect(h, entry(h, equipped)) : ''}

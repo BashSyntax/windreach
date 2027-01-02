@@ -24,13 +24,10 @@ const action = (what: StableAction, label: string, i = 0) =>
 export function collection(h: Hero, filter: string, full: boolean, index = 8, confirm = 0, hub = false) {
   if (hub && index > 9) index = 8
   const near = atStable(h) && h.level >= 3
-  const loan = lesson(h) === 'fly' && !h.mounts.some((i) => i >= 6)
   const intro =
-    h.bridle === 2 && lesson(h) !== 'pilot' && !loan
+    h.bridle === 2
       ? ''
       : `<h3>First Bridle · ${h.level < 3 ? 'Level 3' : !h.bridle ? 'Talk to the Stable Master' : h.bridle === 1 ? (h.straps === 3 ? 'Return for your Strider' : 'Meadow straps ' + (h.straps ?? 0) + '/3') : 'Complete ✓'}</h3>
- ${lesson(h) === 'pilot' || loan ? '<p>Your Meadow Strider is a swift ground mount. Winged and levitating mounts can take to the skies. ' + (h.mounts.some((i) => i >= 6) ? 'Use your own flyer.' : 'Take this temporary Trial Stormwing Griffin to master aerial flight!') + '</p>' : ''}
- ${loan ? '<p>Trial Stormwing Griffin · F to fly until scouting ends</p>' : ''}
  ${lesson(h) === 'straps' ? '<button data-route="bridle">Gather bridle straps</button>' : ''}
  ${!near ? '<button data-route="stable">Navigate to Stable Master</button>' : !h.bridle ? action('stable', 'Accept First Bridle') : ''}
 `

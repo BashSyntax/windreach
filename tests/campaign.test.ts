@@ -7,13 +7,14 @@ import {
   starter,
   still,
   profile,
+  migrate,
   matchesQuest,
   type Action,
 } from '../src/game.ts'
 import { Assist } from '../src/assist.ts'
 import { QuestNavigator } from '../src/questNavigator.ts'
-import { skyRings, lesson, trail } from '../src/mounts.ts'
-import { town, arch, distance, floorAt, gate, arrival, meadow } from '../src/world/land.ts'
+import { lesson, trail } from '../src/mounts.ts'
+import { town, meadow } from '../src/world/land.ts'
 import { database, alice, bob } from './postgres.ts'
 import { advance } from '../server/online.ts'
 import { mail } from '../server/whispers.ts'
@@ -98,43 +99,36 @@ test('retroactive skill, forge, stock, mount and manual ring credit survive relo
   assert.equal(h.trail, 3)
   for (let i = 0; i < 100; i++) r.step(0.025)
   Object.assign(h, { quest: 4, sky: 0, riding: -1, potions: 6 })
-  r.act(h.id, 6)
-  assert.equal(h.riding, 6)
-  for (const point of skyRings) {
-    Object.assign(h, point, { z: 8 })
-    r.step(0.025)
-  }
+  r.reconcile(h)
   assert.equal(h.quest, 6)
   assert.equal(r.join('again', profile(h)).quest, 6)
 })
 
-test('plaza climb and four clear checkpoints with the temporary flyer', () => {
-  const r = new Realm(),
-    p = r.join('p', { ...starter(), level: 5, quest: 4, sky: 0, mounts: [0], equipped: 0, trail: 3 })
-  for (const point of skyRings) {
-    assert.ok(point.y >= Math.max(40, floorAt(point.x, point.z)) + 18)
-    assert.ok(point.x - 25 >= 25 && distance(point, arch) > 25 && distance(point, gate) > 25)
-    for (let x = -25; x <= 25; x += 5)
-      for (let z = -25; z <= 25; z += 5) assert.equal(floorAt(point.x + x, z), 23.75)
+test('Retired flight slots resume War Preparations without loan or duplicate rewards', () => {
+  for (const legacy of [false, true]) {
+    const save = starter()
+    save.growth.legacy = legacy
+    const old = {
+      ...save,
+      level: 5,
+      quest: 4,
+      progress: 1,
+      sky: 2,
+      mounts: [0],
+      equipped: 0,
+      trail: 3,
+      activeQuests: ['flight', 'ironwood'],
+      trackedQuests: [{ id: 'prepare-flight' }, { id: 'companion' }],
+    }
+    const loaded = migrate(old)
+    assert.deepEqual(loaded.activeQuests, ['ironwood'])
+    assert.deepEqual(loaded.trackedQuests, [{ id: 'companion' }])
+    const p = new Realm().join('p', loaded)
+    assert.deepEqual(
+      [p.quest, p.progress, p.sky, p.riding, p.mounts, p.gold, p.xp],
+      [5, 0, undefined, -1, [0], 0, 0],
+    )
   }
-  const nav = new QuestNavigator(new Assist(), {
-    mount: () => r.act(p.id, 6),
-    select() {},
-    interact() {},
-    announce() {},
-  })
-  nav.start(p)
-  for (let i = 0; i < 1200 && nav.active; i++) {
-    const m = still()
-    nav.tick(0.025, p, r.foes, m)
-    if (p.y < 63 && p.quest === 4) assert.equal(distance(p, arrival), 0)
-    r.inputs.set(p.id, m)
-    r.step(0.025)
-  }
-  assert.equal(p.sky, 4)
-  assert.equal(p.quest, 5)
-  assert.equal(p.riding, -1)
-  assert.ok(!p.mounts.includes(6))
 })
 
 test('single guided hunt waits for five kills across repeated empty spawns and a 25s restore', () => {
@@ -257,7 +251,7 @@ for (const online of [false, true])
         act('enhance', p.growth.smithGift + ',1,0')
         await sync()
         assert.equal(lesson(p), 'stable')
-        for (const step of ['straps', 'stable', 'ride', undefined, 'pilot', 'fly', undefined]) {
+        for (const step of ['straps', 'stable', 'ride', undefined, undefined]) {
           await route()
           assert.equal(lesson(p), step)
         }

@@ -1,3 +1,4 @@
+import { lifeSave, hearth } from '../src/lifeSkills.ts'
 // Run with node tests/mastery.mjs. Use the real Vite bundle and an isolated LAN realm.
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
@@ -35,6 +36,7 @@ const server = await preview({
 })
 const browser = await chromium.launch({ channel: 'chrome' })
 const report = [],
+  activity = [],
   layouts = [],
   errors = [],
   issues = []
@@ -179,7 +181,19 @@ try {
       assert.equal(await page.innerText('#petAction'), 'Summon Pet [U]')
       await shot('pets')
       await check('pets', '#panel,#content,#panel button,#title,#petStage,.petGuide,.petInfo,.petBuff')
-      for (const id of ['owl', 'golem', 'kitsune']) {
+      for (const id of [
+        'owl',
+        'golem',
+        'kitsune',
+        'drake',
+        'moth',
+        'griffin',
+        'tortoise',
+        'pup',
+        'sprout',
+        'wolf',
+        'otter',
+      ]) {
         await tap('[data-pet=' + id + ']')
         assert.ok(await page.isDisabled('#petAction'))
         await check(
@@ -225,6 +239,17 @@ try {
       await track('ascension')
       await page.waitForSelector('#routePill:not([hidden])')
       assert.match(await page.innerText('#routePill'), /Astral/)
+      for (const panel of ['j', 'k', 'm', 'b', 'c']) {
+        await key(panel)
+        await page.waitForSelector('#overlay:not([hidden])')
+        const before = { x: h.x, z: h.z }
+        await page.waitForTimeout(530)
+        if (panel === 'm') await shot('travel-map')
+        const distance = Math.hypot(h.x - before.x, h.z - before.z)
+        assert.ok(distance > 1, 'Navigation stopped in ' + panel)
+        activity.push({ width, panel, distance })
+        await close()
+      }
       await tap('#routePill')
       if (h.riding >= 0) {
         await wait(() => fixtureHero().cds[6] === 0)
@@ -265,7 +290,7 @@ try {
         await tap('#npc')
         await page.waitForSelector('#forgeWeapon canvas')
         const tiles = []
-        for (const n of [1, 4, 5, 6, 10]) {
+        for (const n of [2, 4, 6, 8, 10]) {
           h.growth.gear[0].plus = n
           await page.waitForSelector('#forgeWeapon canvas[aria-label$="+' + n + '"]')
           await page.waitForTimeout(250)
@@ -292,16 +317,94 @@ try {
         }
         await close()
       }
+      h.growth.gear[0].plus = 2
+      await place({ x: 5, z: 9 })
+      await key('u')
+      await wait(() => !fixtureHero().activePetId)
+      await page.evaluate(() =>
+        Object.assign(fixtureCamera, { yaw: fixtureHero().yaw + 0.48, pitch: 0.62, zoom: 1.12 }),
+      )
+      await page.waitForTimeout(680)
+      await tap('#petQuick')
+      await wait(() => fixtureHero().activePetId === 'owl')
+      await shot('summon')
+      h.growth.gear[0].plus = 10
+      h.life = lifeSave()
+      h.life.stacks.fill(4, 0, 16)
+      await place(hearth)
+      await tap('#lifePrompt')
+      await tap('#hearth nav button:nth-child(2)')
+      await shot('brewing')
+      await tap('[data-brew="0"]')
+      await tap('[data-brew="2"]')
+      await wait(() => fixtureHero().life.stacks[16] === 1 && fixtureHero().life.stacks[18] === 1)
+      for (const n of [2, 1, 3]) {
+        await tap('#hearth nav button:nth-child(' + n + ')')
+        await check(
+          'hearth-' + n,
+          '#hearth,#hearthName,#hearth button,#hearth strong,#hearth .needs,#hearth .dish,#hearth p,#hearth footer,#vitals',
+        )
+      }
+      await tap('#hearth header button')
+      h.hp = 100
+      await wait(() => fixtureHero().hp < 150)
+      await key('h')
+      await wait(() => fixtureHero().hp > 400 && fixtureHero().brothRegen > 0)
+      await key('b')
+      await tap('[data-stack="-33"]')
+      await tap('[data-life-use="18"]')
+      await wait(() => fixtureHero().meal?.index === 6 && fixtureHero().meal.remaining > 595)
+      await close()
+      await page.waitForSelector('#mealBuff:not([hidden])')
+      await check('active-tonic', '#mealBuff,#avatar,#stats,#mini,#north,#quest')
+      await key('c')
+      await page.waitForSelector('#content.status')
+      await page.waitForSelector('#notifications > div', { state: 'detached' })
+      assert.match(await page.innerText('.activeDish'), /Ember-Spiced Attack Tonic.*15% Attack/)
+      await shot('tonic')
+      await close()
       await place({ x: 1, z: 9 })
       await check('walking', hud)
       if (mobile) {
         const cdp = await page.context().newCDPSession(page)
+        const neutral = async () => {
+          await wait(() => fixtureHero().speed === 0 && !fixtureHero().boosting)
+          const before = [h.x, h.z]
+          await page.waitForTimeout(260)
+          assert.deepEqual([h.x, h.z, h.speed, Math.hypot(h.vx, h.vz)], [...before, 0, 0])
+        }
         const center = async (q, id) => {
           const b = await page.locator(q).boundingBox()
           assert.ok(b, q)
           return { id, x: b.x + b.width / 2, y: b.y + b.height / 2 }
         }
         const touch = (type, ...touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints })
+        for (const mount of [0, 11]) {
+          h.equipped = mount
+          h.mounts = [mount]
+          await page.waitForTimeout(200)
+          await tap('.a6')
+          await page.waitForFunction((n) => fixtureHero().riding === n, mount)
+          await neutral()
+          const pad = await center('#stick', 1),
+            boost = await center('#boost', 2)
+          await touch('touchStart', pad)
+          pad.y -= 40
+          await touch('touchMove', pad)
+          await page.waitForTimeout(540)
+          const speed = h.speed
+          assert.ok(speed > 3 && !h.boosting)
+          await touch('touchStart', pad, boost)
+          await page.waitForTimeout(470)
+          assert.ok(h.boosting && h.speed > speed * 1.15, 'Boost ' + mount + ' ' + speed + ' -> ' + h.speed)
+          await touch('touchEnd', pad)
+          await neutral()
+          await touch('touchEnd')
+          await wait(() => fixtureHero().cds[6] === 0)
+          await tap('#ride')
+          await wait(() => fixtureHero().riding === -1 && fixtureHero().cds[6] === 0)
+          await place({ x: 1, z: 9 })
+        }
         const left = await center('#stick', 1)
         let right
         const start = async (q) => {
@@ -445,6 +548,16 @@ try {
         })
         await tap('#auto')
         await wait(() => fixtureHero().cds[0] > 0)
+        for (const panel of ['j', 'k', 'm', 'b', 'c']) {
+          await key(panel)
+          await page.waitForSelector('#overlay:not([hidden])')
+          const hp = foe.hp
+          for (let tries = 0; tries < 24 && hp === foe.hp; tries++) await page.waitForTimeout(100)
+          assert.ok(foe.hp < hp, 'Combat stopped in ' + panel)
+          activity.push({ width, panel, damage: hp - foe.hp })
+          if (panel === 'j') await shot('battle-quests')
+          await close()
+        }
         const http = []
         const count = (r) => {
           if (/^https?:/.test(r.url())) http.push(r.url())
@@ -502,7 +615,10 @@ try {
   assert.deepEqual(errors, [])
   assert.deepEqual(issues, [])
 } finally {
-  writeFileSync(output + '/report.json', JSON.stringify({ report, errors, issues, layouts }, null, 2))
+  writeFileSync(
+    output + '/report.json',
+    JSON.stringify({ report, errors, issues, layouts, activity }, null, 2),
+  )
   await browser.close()
   await server.close()
   rmSync(dir, { recursive: true, force: true })

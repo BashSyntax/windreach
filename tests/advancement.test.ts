@@ -113,7 +113,13 @@ for (const role of roles) {
         hero.animate(0.12, 0.016, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 1, -1, n)
         const { hue, opacity } = hero.auraMaterial.uniforms
         const rings = blade.children.filter((o) => o.name === 'Runic halo' && o.visible)
-        assert.equal(shell.visible, n > 0)
+        assert.equal(shell.visible, n >= 2)
+        assert.equal(blade.getObjectByName('Polished edge')!.visible, n === 1)
+        assert.equal(points.visible, n >= 6)
+        assert.equal(auras[n].motes, [0, 0, 0, 0, 0, 0, 12, 16, 26, 34, 48][n])
+        assert.equal(auras[n].rings, n === 10 ? 2 : n >= 8 ? 1 : 0)
+        if (n > 0) assert.ok(auras[n].opacity > auras[n - 1].opacity)
+        if (n === 10) assert.ok(blade.getObjectByName('Storm lightning')!.visible)
         assert.equal(rings.length, auras[n].rings)
         assert.equal(points.geometry.drawRange.count, auras[n].motes)
         assert.equal(hue.value.getHex(), auras[n].color)
@@ -131,7 +137,20 @@ for (const role of roles) {
         const l = aura.layers[0]
         assert.equal(l.halos.filter((halo) => halo.visible).length, auras[n].rings)
         assert.equal(l.arcs.visible, n >= 9)
-        assert.equal(l.motes.geometry.drawRange.count, Math.ceil(auras[n].motes * budget))
+        assert.equal(l.outer.visible, n >= 4)
+        if (n === 10) {
+          const pool = l.arcs.geometry
+          for (const t of [0.28, 0.4, 0.7, 1.3]) {
+            aura.update(t, n, budget)
+            assert.equal(l.arcs.geometry, pool)
+            assert.ok(l.arcs.visible)
+          }
+        }
+        const counts = { 8: [22, 24, 26], 9: [30, 32, 34], 10: [40, 44, 48] } as const
+        assert.equal(
+          l.motes.geometry.drawRange.count,
+          counts[n as keyof typeof counts][[0.35, 0.7, 1].indexOf(budget)],
+        )
       }
     disposeTree(mesh, true)
     disposeTree(hero.root, true)

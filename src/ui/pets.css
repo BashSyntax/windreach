@@ -313,3 +313,46 @@
     padding-block: 6px;
   }
 }
+
+.petRoster {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 5px;
+}
+@media (max-height: 540px) {
+  .petHall {
+    grid-template-columns: 0.95fr 1.2fr;
+  }
+  .petRoster {
+    max-width: min(100%, 68dvh);
+    gap: 4px;
+    justify-self: center;
+    width: 100%;
+  }
+  .petDetails {
+    grid-template-columns: 1fr 1.2fr;
+  }
+  .petDetails :is(.petRoster, .petInfo, .petBuff) {
+    grid-column: 1/-1;
+  }
+  .petBuff {
+    font-size: 12px;
+  }
+  .petRoster button svg {
+    width: 11px;
+    height: 11px;
+  }
+}
+@media (max-width: 580px) and (orientation: portrait) {
+  .petRoster {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    max-width: min(100%, 29dvh);
+    width: 100%;
+    justify-self: center;
+  }
+  #petStage {
+    height: clamp(140px, 21dvh, 200px);
+  }
+  .petDetails {
+    gap: 7px;
+  }
+}

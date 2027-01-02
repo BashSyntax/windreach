@@ -1,10 +1,13 @@
+import { summoning, summonScale } from '../pets/follow.ts'
 import * as T from 'three'
 import type { Hero } from '../game.ts'
-import { petIds, pets, isPet, type PetId } from '../pets.ts'
+import { petIds, pets, isPet, rarities, groundedPet, type PetId } from '../pets.ts'
 import { petRig } from '../pets/rig.ts'
 import { disposeTree } from '../world/mesh.ts'
 import './pets.css'
 
+const order = Object.keys(rarities)
+const roster = [...petIds].sort((a, b) => order.indexOf(pets[a].rarity) - order.indexOf(pets[b].rarity))
 const lock =
   '<svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M6 9V6a4 4 0 0 1 8 0v3" stroke="currentColor" stroke-width="2" fill="none"/><rect x="3" y="8" width="14" height="11" rx="2" fill="currentColor"/><path d="M10 12v4" stroke="#201407" stroke-width="2"/></svg>'
 
@@ -76,8 +79,19 @@ function preview(signal: AbortSignal) {
       previous = e.clientX
     }
   }
+  let flash: ReturnType<typeof summoning> | undefined,
+    started = 0
+  function endFlash() {
+    if (!flash) return
+    flash.dispose()
+    flash = undefined
+    const rig = rigs.get(selected)!
+    rig.root.scale.setScalar(1)
+    rig.root.position.y = 0
+  }
   function draw(ms: number) {
     if (!canvas.isConnected) {
+      endFlash()
       raf = 0
       return
     }
@@ -88,6 +102,14 @@ function preview(signal: AbortSignal) {
     if (canvas.width !== w * 2 || canvas.height !== h * 2) frame(w * 2, h * 2, 1.19)
     const rig = rigs.get(selected)!
     rig.root.rotation.y = yaw + 0.17 * Math.sin(ms * 0.0016)
+    if (flash) {
+      const u = T.MathUtils.clamp((ms - started) / 650, 0, 1)
+      flash.tick(u, 0.7)
+      rig.root.scale.setScalar(summonScale(u))
+      rig.root.position.y = 0.21 * Math.sin(u * Math.PI)
+      rig.root.rotation.y += 2 * Math.PI * (1 - u) ** 2
+      if (u === 1) endFlash()
+    }
     rig.animate(ms * 0.001)
     renderer.render(scene, camera)
   }
@@ -95,6 +117,7 @@ function preview(signal: AbortSignal) {
     'abort',
     () => {
       cancelAnimationFrame(raf)
+      endFlash()
       for (const model of rigs.values()) model.dispose()
       disposeTree(scene, true)
       renderer.dispose()
@@ -104,13 +127,21 @@ function preview(signal: AbortSignal) {
   )
   return {
     portraits,
-    show(host: Element, id: PetId) {
+    show(host: Element, id: PetId, summoned: boolean) {
+      if (summoned || selected !== id) endFlash()
       rigs.get(selected)!.root.visible = false
       if (selected !== id) yaw = -0.64
       selected = id
       const model = rigs.get(id)!
       model.root.visible = true
-      plinth.position.y = id === 'kitsune' ? -0.45 : -0.71
+      plinth.position.y = groundedPet(id) ? -0.45 : -0.71
+      if (summoned) {
+        started = performance.now()
+        flash = summoning(pets[id].color, false)
+        flash.root.position.y = plinth.position.y + 0.02
+        flash.root.scale.setScalar(0.72)
+        scene.add(flash.root)
+      }
       host.append(canvas)
       if (!raf) raf = requestAnimationFrame(draw)
     },
@@ -119,6 +150,7 @@ function preview(signal: AbortSignal) {
 
 export function petPanel(host: HTMLElement, signal: AbortSignal, act: (command: string) => void) {
   let selected: PetId = 'ember',
+    activeId: Hero['activePetId'] = null,
     signature = '',
     stage: ReturnType<typeof preview> | undefined
   function update(h: Hero) {
@@ -132,7 +164,7 @@ export function petPanel(host: HTMLElement, signal: AbortSignal, act: (command: 
     host.innerHTML = `<div class="petGuide">Select a companion and choose <b>Summon Pet</b>. In the world, press <b>U</b> to summon or dismiss. Auto-Loot gathers nearby drops.</div><section class="petHall" style="--pet:${pet.color}">
       <div id="petStage"><small>✦　${pet.rarity}　✦</small><div></div><span>↔　Drag to rotate</span></div>
       <section class="petDetails">
-        <div class="petRoster">${petIds
+        <div class="petRoster">${roster
           .map((id) => {
             const info = pets[id],
               available = h.ownedPets.includes(id)
@@ -147,10 +179,12 @@ export function petPanel(host: HTMLElement, signal: AbortSignal, act: (command: 
         <button class="primary" id="petAction" ${owned ? '' : 'disabled'}>${owned ? (active ? 'Dismiss Pet [U]' : 'Summon Pet [U]') : 'Locked'}</button>
       </section>
     </section>`
-    stage!.show(host.querySelector('#petStage div')!, selected)
+    stage!.show(host.querySelector('#petStage div')!, selected, active && activeId !== selected)
+    activeId = h.activePetId
   }
   return {
     open(h: Hero) {
+      activeId = h.activePetId
       stage ??= preview(signal)
       selected =
         h.metCaretaker && !h.claimedQuestIds?.includes('companion')

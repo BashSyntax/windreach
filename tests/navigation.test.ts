@@ -61,12 +61,10 @@ test('legacy hunt stops in the field and a second click tracks the next hunt', (
   assert.equal(p.quest, 3)
   assert.equal(nav.report, -1)
 })
-test('flight scouts the arch, then shop route lands in Haven', () => {
+test('retired scouting route opens the next shop route in Haven', () => {
   const { p, nav, events, run } = harness(4)
   p.x = 154
-  nav.start(p)
-  run()
-  assert.ok(p.flying && distance(p, arch) < 18 && p.quest === 5)
+  assert.equal(p.quest, 5)
   nav.start(p, 'shop')
   run()
   assert.deepEqual(events, ['Quartermaster'])
@@ -121,19 +119,17 @@ test('all guided hunts end at their own quota and preserve skill preferences', (
     nav.start(p)
     run()
     assert.equal(p.resetSeq, 0, `Hero respawned during hunt ${q} at progress ${p.progress}`)
-    assert.equal(p.quest, Math.min(q + 1, 7))
+    assert.equal(p.quest, q === 3 ? 5 : Math.min(q + 1, 7))
     assert.equal(p.progress, 0)
     assert.ok(!auto.enabled)
     assert.equal(JSON.stringify(auto.settings), saved)
   }
 })
-test('on-foot scouting borrows the trial gryphon, completes and returns it automatically', () => {
+test('on-foot characters skip retired trial without a loan', () => {
   const { p, nav, run } = harness(4)
   p.x = 154
   p.mounts = []
   p.equipped = -1
-  nav.start(p)
-  run()
   assert.equal(p.quest, 5)
   assert.equal(p.riding, -1)
   assert.equal(p.flying, false)

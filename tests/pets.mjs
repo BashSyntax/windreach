@@ -46,7 +46,7 @@ export async function verifyPets(page, db, name) {
   await page.waitForTimeout(350)
   await shot(page, 'panel')
   await layout(page)
-  assert.equal(await page.locator('.petRoster button').count(), 4)
+  assert.equal(await page.locator('.petRoster button').count(), 12)
   for (const id of ['kitsune', 'owl', 'golem']) {
     await page.click('[data-pet=' + id + ']')
     assert.ok(await page.isDisabled('#petAction'))

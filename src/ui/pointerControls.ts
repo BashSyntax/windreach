@@ -86,7 +86,14 @@ export function actionPad(
     { signal },
   )
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const)
-    dock.addEventListener(type, (e) => held.delete(e.pointerId), { signal })
+    dock.addEventListener(
+      type,
+      (e) => {
+        e.stopPropagation()
+        held.delete(e.pointerId)
+      },
+      { signal },
+    )
   dock.addEventListener(
     'click',
     (e) => {

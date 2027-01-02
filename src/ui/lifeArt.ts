@@ -28,5 +28,9 @@ export function lifeArt(type: number, tier: number) {
   if (type === 12)
     shape =
       '<path fill="#57404d" d="M5 39 21 16 39 11 58 29 49 51 24 55Z"/><path fill="#ffd24a" d="M7 39 18 23 32 31 51 19 53 29 33 41 21 34 12 46ZM32 50 48 40 44 50Z"/>'
+  if (type === 13)
+    shape = `<path d="M31 55Q5 46 8 18Q32 24 31 55M32 39Q29 10 56 6Q57 32 32 39" fill="${tier === 3 ? '#ffc461' : '#76c691'}"/><path d="M31 58L35 30L47 17M30 50L18 32" stroke-width="3"/>`
+  if (type === 14)
+    shape = `<path d="M23 7H41V22Q66 43 43 56H21Q-1 43 23 22Z" fill="#57657a"/><path d="M16 34Q29 38 48 31Q59 49 41 53H23Q9 47 16 34Z" fill="${plate[tier]}"/><path d="M21 8H43V16H21Z" fill="#df9842"/><path d="M24 28L19 35M32 34L35 41L42 44L35 46L32 51L29 46L23 44L29 41Z" fill="#fff2b2"/>`
   return `<svg viewBox="0 0 64 64" aria-hidden="true" fill="none" stroke="#ffeabb" stroke-width="1.6" stroke-linejoin="round">${shape}</svg>`
 }
